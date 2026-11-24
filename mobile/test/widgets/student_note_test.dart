@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
@@ -77,12 +78,33 @@ void main() {
       expect(tester.takeException(), isNull);
       final size = tester.getSize(find.byType(StudentNote));
       expect(size.width, lessThanOrEqualTo(320 - 32));
+      expect(find.text(long), findsOneWidget);
+      // It wraps rather than clips: the paragraph lays out on more than one
+      // line, none is cut off, and the note is as tall as every line.
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(long), matching: find.byType(RichText)),
+      );
+      // The same text on one unbroken line, for its height.
+      final oneLine = TextPainter(
+        text: paragraph.text,
+        textDirection: paragraph.textDirection,
+        textScaler: paragraph.textScaler,
+        strutStyle: paragraph.strutStyle,
+        textHeightBehavior: paragraph.textHeightBehavior,
+        locale: paragraph.locale,
+      )..layout();
+      addTearDown(oneLine.dispose);
+      expect(
+        paragraph.size.height,
+        greaterThan(1.5 * oneLine.height),
+        reason: 'the line wraps onto more than one line',
+      );
+      expect(paragraph.didExceedMaxLines, isFalse);
       expect(
         size.height,
-        greaterThan(3 * 20.0),
-        reason: 'it wraps rather than clips',
+        greaterThanOrEqualTo(paragraph.size.height),
+        reason: 'the note is as tall as its text',
       );
-      expect(find.text(long), findsOneWidget);
     });
   }
 }
