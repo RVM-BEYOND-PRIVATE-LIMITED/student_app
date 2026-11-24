@@ -6,18 +6,21 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
 import '../../core/async/observed_future.dart';
+import '../../core/payments/payment_refusals.dart';
 import '../../core/payments/razorpay_checkout.dart';
 import '../../core/api/student_api.dart';
 import '../../core/security/secure_screen.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
+import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/states.dart';
@@ -60,6 +63,10 @@ class _JoinScreenState extends State<JoinScreen> {
   String _idType = 'aadhaar';
   final _idLast4 = TextEditingController();
   final _referral = TextEditingController();
+
+  /// The discount the referral reply named, shown beside the code. It is
+  /// never taken off anything here: the registration's `joining_payment`
+  /// already has it off (contract 0.35.0).
   int? _discountPaise;
   int? _videoSeconds;
   Duration _videoLeft = Duration.zero;
@@ -68,6 +75,13 @@ class _JoinScreenState extends State<JoinScreen> {
   final _payAmount = TextEditingController();
   bool _nonRefundableAccepted = false;
   bool _amountInitialized = false;
+
+  /// `GET /v1/me/payment-terms`: the text beside the tick and the version the
+  /// order sends. Read each time the payment part opens (contract 0.35.0).
+  PaymentTerms? _payTerms;
+  Failure? _payTermsFailure;
+  bool _payTermsLoading = false;
+  bool _paying = false;
 
   @override
   void dispose() {
@@ -135,8 +149,85 @@ class _JoinScreenState extends State<JoinScreen> {
     if (registration == null && _branchId == null && branches.isNotEmpty) {
       _branchId = branches.first.id;
     }
+    if (_offersJoiningPayment(registration)) await _readPaymentTerms();
     return (courses, undertaking, registration, branches, batches);
   }
+
+  /// The payment part shows once the registration is submitted and the
+  /// server still names a joining payment for it.
+  static bool _offersJoiningPayment(Registration? registration) =>
+      registration != null &&
+      registration.submitted &&
+      registration.joiningPayment != null;
+
+  /// Reads the payment terms. Payments closed (503 `MODULE_OFF`) is not an
+  /// error: the payment part says so calmly and offers no Pay button.
+  Future<void> _readPaymentTerms() async {
+    if (_payTermsLoading) return;
+    if (mounted) {
+      setState(() {
+        _payTermsLoading = true;
+        _payTermsFailure = null;
+      });
+    }
+    final (terms, failure) = await getIt<StudentApi>().paymentTermsResult();
+    if (!mounted) return;
+    setState(() {
+      _payTermsLoading = false;
+      if (failure != null && failure.code == 'MODULE_OFF') {
+        _payTerms = null;
+        _paymentsOff = true;
+      } else if (failure != null) {
+        _payTerms = null;
+        _payTermsFailure = failure;
+      } else {
+        // A new text needs a new tick.
+        if (_payTerms?.version != terms!.version) {
+          _nonRefundableAccepted = false;
+        }
+        _payTerms = terms;
+        _paymentsOff = false;
+      }
+    });
+  }
+
+  /// Reads the registration again, for the server's current joining limits
+  /// (after a referral code, or after the server refused an amount).
+  /// [resetAmount] puts the amount back to the new `payable_paise`.
+  Future<void> _rereadRegistration({bool resetAmount = false}) async {
+    final (json, failure) = await getIt<StudentApi>().tryGetJsonResult(
+      '/v1/me/registrations',
+    );
+    if (!mounted) return;
+    if (failure != null || json == null) {
+      _error(failure ?? const UnknownFailure());
+      return;
+    }
+    setState(
+      () => _applyRegistration(
+        Registration.fromJson(json),
+        resetAmount: resetAmount,
+      ),
+    );
+  }
+
+  /// Whole rupees, or rupees and paise, as the student types them (a comma
+  /// is allowed). Null for anything else. Only a unit change: the limits it
+  /// is checked against come from the server.
+  static final _rupeesPattern = RegExp(r'^[0-9]{1,9}(\.[0-9]{1,2})?$');
+
+  static int? _paiseFromRupees(String text) {
+    final value = text.trim().replaceAll(',', '');
+    if (!_rupeesPattern.hasMatch(value)) return null;
+    final parts = value.split('.');
+    final paise = parts.length == 2 ? int.parse(parts[1].padRight(2, '0')) : 0;
+    return int.parse(parts[0]) * 100 + paise;
+  }
+
+  /// [paise] as the amount field shows it: `14000`, or `12345.50`.
+  static String _rupeesText(int paise) => paise % 100 == 0
+      ? '${paise ~/ 100}'
+      : '${paise ~/ 100}.${(paise % 100).toString().padLeft(2, '0')}';
 
   Future<void> _pickDob() async {
     final picked = await PickedDate.pickDate(
@@ -152,7 +243,10 @@ class _JoinScreenState extends State<JoinScreen> {
     });
   }
 
-  void _applyRegistration(Registration? registration) {
+  void _applyRegistration(
+    Registration? registration, {
+    bool resetAmount = false,
+  }) {
     _registration = registration;
     if (registration == null) return;
     _name.text = registration.studentName ?? '';
@@ -175,12 +269,11 @@ class _JoinScreenState extends State<JoinScreen> {
     _terms
       ..clear()
       ..addAll(registration.termsAccepted);
-    if (!_amountInitialized) {
-      final payable = registration.totalPaise - (_discountPaise ?? 0);
-      _payAmount.text =
-          ((payable > 0 ? payable : registration.totalPaise) / 100)
-              .round()
-              .toString();
+    // The first amount is the server's payable amount, with any referral
+    // discount already off; nothing is subtracted here.
+    final payment = registration.joiningPayment;
+    if (payment != null && (resetAmount || !_amountInitialized)) {
+      _payAmount.text = _rupeesText(payment.payablePaise);
       _amountInitialized = true;
     }
     _syncVideoClock();
@@ -317,16 +410,12 @@ class _JoinScreenState extends State<JoinScreen> {
       getIt<StudentApi>().tryPostJson('/v1/me/referral-code', {'code': code}),
     );
     if (result == null || !mounted) return;
-    final discount = (result['discount_paise'] as num?)?.toInt();
-    setState(() => _discountPaise = discount);
-    final total = _registration?.totalPaise;
-    if (total != null && discount != null) {
-      final payable = (total - discount).clamp(0, total).toInt();
-      _payAmount.text = (payable / 100).round().toString();
-      _amountInitialized = true;
-    }
+    final applied = result['applied'] == true;
+    setState(
+      () => _discountPaise = (result['discount_paise'] as num?)?.toInt(),
+    );
     _toast(
-      result['applied'] == true
+      applied
           ? tr(context, 'Referral code applied.', 'रेफ़रल कोड लागू हुआ।')
           : tr(
               context,
@@ -334,6 +423,11 @@ class _JoinScreenState extends State<JoinScreen> {
               'यह कोड लागू नहीं हो सका।',
             ),
     );
+    // The server takes the discount off the registration's joining payment,
+    // so read its new limits instead of subtracting here.
+    if (applied && _registration != null) {
+      await _rereadRegistration(resetAmount: true);
+    }
   }
 
   /// A field left blank is not sent at all. Sending `''` for an optional
@@ -595,11 +689,17 @@ class _JoinScreenState extends State<JoinScreen> {
     );
     if (json == null || !mounted) return;
     setState(() => _applyRegistration(Registration.fromJson(json)));
+    if (_offersJoiningPayment(_registration) && _payTerms == null) {
+      await _readPaymentTerms();
+    }
   }
 
   Future<void> _pay() async {
+    if (_paying) return;
     final registration = _registration;
-    if (registration == null) return;
+    final payment = registration?.joiningPayment;
+    final terms = _payTerms;
+    if (registration == null || payment == null || terms == null) return;
     if (!_nonRefundableAccepted) {
       _toast(
         tr(
@@ -610,33 +710,31 @@ class _JoinScreenState extends State<JoinScreen> {
       );
       return;
     }
-    final maxPaise = (registration.totalPaise - (_discountPaise ?? 0))
-        .clamp(0, registration.totalPaise)
-        .toInt();
-    if (maxPaise < 1) {
+    if (!payment.canPay) {
       _toast(tr(context, 'No amount is due.', 'कोई राशि बाकी नहीं है।'));
       return;
     }
-    final minPaise = maxPaise < 100000 ? maxPaise : 100000;
-    final rupees = int.tryParse(_payAmount.text.trim());
-    final amountPaise = (rupees ?? 0) * 100;
-    if (amountPaise < minPaise || amountPaise > maxPaise) {
+    final amountPaise = _paiseFromRupees(_payAmount.text);
+    if (amountPaise == null ||
+        amountPaise < payment.minPaise ||
+        amountPaise > payment.payablePaise) {
       _toast(
         tr(
           context,
-          'Enter an amount between ₹${(minPaise / 100).round()} and ₹${(maxPaise / 100).round()}.',
-          '₹${(minPaise / 100).round()} से ₹${(maxPaise / 100).round()} के बीच राशि भरें।',
+          'Enter an amount between ${money(payment.minPaise)} and ${money(payment.payablePaise)}.',
+          '${money(payment.minPaise)} से ${money(payment.payablePaise)} के बीच राशि भरें।',
         ),
       );
       return;
     }
+    setState(() => _paying = true);
     try {
       final api = getIt<StudentApi>();
       final orderResult = await api.tryPostJson('/v1/me/payment-orders', {
         'purpose': 'joining',
         'amount_paise': amountPaise,
         'accept_non_refundable': true,
-        'text_version': 1,
+        'text_version': terms.version,
       });
       final failure = orderResult.$2;
       if (failure != null) {
@@ -654,7 +752,22 @@ class _JoinScreenState extends State<JoinScreen> {
           );
           return;
         }
-        _error(failure);
+        final refusal = PaymentRefusal.line(context, failure);
+        if (refusal == null) {
+          _error(failure);
+          return;
+        }
+        _toast(refusal);
+        switch (failure.code) {
+          case PaymentRefusal.acceptanceRequired:
+            // The terms changed: show the new text and ask for a new tick.
+            setState(() => _nonRefundableAccepted = false);
+            await _readPaymentTerms();
+          case PaymentRefusal.amountAboveDue:
+            await _rereadRegistration(resetAmount: true);
+          default:
+            await _rereadRegistration();
+        }
         return;
       }
       final order = orderResult.$1;
@@ -724,6 +837,8 @@ class _JoinScreenState extends State<JoinScreen> {
       }
     } catch (error) {
       _error(error);
+    } finally {
+      if (mounted) setState(() => _paying = false);
     }
   }
 
@@ -850,14 +965,6 @@ class _JoinScreenState extends State<JoinScreen> {
                 final (courses, undertaking, _, branches, batches) =
                     snapshot.data!;
                 final registration = _registration;
-                final maxPayPaise = registration == null
-                    ? 0
-                    : (registration.totalPaise - (_discountPaise ?? 0))
-                          .clamp(0, registration.totalPaise)
-                          .toInt();
-                final minPayPaise = maxPayPaise == 0
-                    ? 0
-                    : (maxPayPaise < 100000 ? maxPayPaise : 100000);
                 Branch? selectedBranch;
                 for (final branch in branches) {
                   if (branch.id == _branchId) selectedBranch = branch;
@@ -1066,6 +1173,7 @@ class _JoinScreenState extends State<JoinScreen> {
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: _idType,
                         decoration: InputDecoration(
                           labelText: tr(context, 'ID type', 'पहचान का प्रकार'),
@@ -1134,62 +1242,7 @@ class _JoinScreenState extends State<JoinScreen> {
                             ),
                           ),
                         ),
-                        Text(
-                          '${tr(context, 'Total', 'कुल')}: ${money(registration.totalPaise)}',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (_discountPaise != null)
-                          Text(
-                            '${tr(context, 'Referral discount', 'रेफ़रल छूट')}: ${money(_discountPaise!)}',
-                            style: TextStyle(color: context.palette.success),
-                          ),
-                        const SizedBox(height: RvmSpacing.sm),
-                        TextField(
-                          controller: _payAmount,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: tr(
-                              context,
-                              'Amount to pay (₹)',
-                              'भुगतान राशि (₹)',
-                            ),
-                            helperText: tr(
-                              context,
-                              'Minimum ₹${(minPayPaise / 100).round()}, up to ₹${(maxPayPaise / 100).round()}.',
-                              'कम से कम ₹${(minPayPaise / 100).round()}, अधिकतम ₹${(maxPayPaise / 100).round()}।',
-                            ),
-                          ),
-                        ),
-                        CheckboxListTile(
-                          value: _nonRefundableAccepted,
-                          onChanged: (value) => setState(
-                            () => _nonRefundableAccepted = value ?? false,
-                          ),
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: Text(
-                            tr(
-                              context,
-                              'Every payment is part of the course fee and is non-refundable and non-transferable in every case.',
-                              'हर भुगतान कोर्स फ़ीस का हिस्सा है और किसी भी स्थिति में वापस नहीं होगा और न ही हस्तांतरित होगा।',
-                            ),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                        if (_paymentsOff)
-                          Text(
-                            tr(
-                              context,
-                              'Payments are not open yet. Your centre will confirm your admission.',
-                              'भुगतान अभी खुला नहीं है। आपका सेंटर आपके एडमिशन की पुष्टि करेगा।',
-                            ),
-                            style: TextStyle(color: context.palette.warning),
-                          )
-                        else
-                          FilledButton(
-                            onPressed: _nonRefundableAccepted ? _pay : null,
-                            child: Text(tr(context, 'Pay', 'भुगतान')),
-                          ),
+                        ..._joiningPayment(registration),
                         if (batches.isNotEmpty) ...[
                           const SizedBox(height: RvmSpacing.md),
                           Text(
@@ -1231,6 +1284,114 @@ class _JoinScreenState extends State<JoinScreen> {
             ),
       ),
     );
+  }
+
+  /// The joining payment, from the server's `joining_payment` and payment
+  /// terms only: the total, the referral discount the server took off, the
+  /// amount from `min_paise` to `payable_paise`, the server's terms text
+  /// beside the tick, and Pay.
+  List<Widget> _joiningPayment(Registration registration) {
+    final payment = registration.joiningPayment;
+    if (payment == null) {
+      // Null once the account has an admission: the fee is on Fees now.
+      if (!registration.admitted) return const [];
+      return [
+        Text(
+          tr(
+            context,
+            'Your fees are now on the Fees screen.',
+            'आपकी फीस अब फीस स्क्रीन पर है।',
+          ),
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: () => context.push(Routes.fees),
+            child: Text(tr(context, 'Open Fees', 'फीस खोलें')),
+          ),
+        ),
+      ];
+    }
+    final textTheme = Theme.of(context).textTheme;
+    final terms = _payTerms;
+    final termsFailure = _payTermsFailure;
+    return [
+      Text(
+        '${tr(context, 'Total', 'कुल')}: ${money(registration.totalPaise)}',
+        style: textTheme.titleMedium,
+      ),
+      if (payment.referralDiscountPaise > 0)
+        Text(
+          '${tr(context, 'Referral discount', 'रेफ़रल छूट')}: ${money(payment.referralDiscountPaise)}',
+          style: TextStyle(color: context.palette.success),
+        ),
+      const SizedBox(height: RvmSpacing.sm),
+      if (_paymentsOff)
+        Text(
+          tr(
+            context,
+            'Payments are not open yet. Your centre will confirm your admission.',
+            'भुगतान अभी खुला नहीं है। आपका सेंटर आपके एडमिशन की पुष्टि करेगा।',
+          ),
+          style: TextStyle(color: context.palette.warning),
+        )
+      else ...[
+        TextField(
+          controller: _payAmount,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: tr(context, 'Amount to pay (₹)', 'भुगतान राशि (₹)'),
+            helperText: tr(
+              context,
+              'Minimum ${money(payment.minPaise)}, up to ${money(payment.payablePaise)}.',
+              'कम से कम ${money(payment.minPaise)}, अधिकतम ${money(payment.payablePaise)}।',
+            ),
+            helperMaxLines: 3,
+          ),
+        ),
+        if (terms != null) ...[
+          CheckboxListTile(
+            value: _nonRefundableAccepted,
+            onChanged: (value) =>
+                setState(() => _nonRefundableAccepted = value ?? false),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(terms.text, style: textTheme.bodySmall),
+          ),
+          FilledButton(
+            onPressed: _nonRefundableAccepted && !_paying ? _pay : null,
+            child: Text(tr(context, 'Pay', 'भुगतान')),
+          ),
+        ] else if (_payTermsLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+            child: ShimmerBox(height: 48, radius: 8),
+          )
+        else ...[
+          Padding(
+            padding: const EdgeInsets.only(top: RvmSpacing.sm),
+            child: Text(
+              termsFailure == null
+                  ? tr(
+                      context,
+                      'The payment terms could not be loaded.',
+                      'भुगतान की शर्तें लोड नहीं हो सकीं।',
+                    )
+                  : failureLine(termsFailure, context.l10n),
+              style: textTheme.bodyMedium,
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _readPaymentTerms,
+              child: Text(context.l10n.retry),
+            ),
+          ),
+        ],
+      ],
+    ];
   }
 
   Widget _field(TextEditingController controller, String label) => Padding(
