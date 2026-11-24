@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
+import '../theme/student_theme.dart';
 import '../theme/student_tokens.dart';
 import 'data_text.dart';
+import 'student_cards.dart';
 
 /// Centres [child] in the space it has, and scrolls when that space is too
 /// short (a small phone, the keyboard open, large text), so a message never
@@ -35,17 +37,23 @@ class ScrollableCenter extends StatelessWidget {
 /// A grey block (surface-2) that shimmers while content loads: a lighter
 /// band sweeps across it, gently, every 1.6 s. When the phone asks for less
 /// motion it is the plain grey block, with no band.
+///
+/// [onShell] draws it for the near-black summary block: the shell's own
+/// grey (shell-surface-2) with its hairline colour as the band, so a
+/// loading line there is neither page grey nor a hole.
 class ShimmerBox extends StatefulWidget {
   const ShimmerBox({
     super.key,
     this.width = double.infinity,
     required this.height,
     this.radius = StudentRadii.sm,
+    this.onShell = false,
   });
 
   final double width;
   final double height;
   final double radius;
+  final bool onShell;
 
   @override
   State<ShimmerBox> createState() => _ShimmerBoxState();
@@ -78,14 +86,13 @@ class _ShimmerBoxState extends State<ShimmerBox>
   Widget build(BuildContext context) {
     final palette = context.palette;
     final radius = BorderRadius.circular(widget.radius);
+    final block = widget.onShell ? palette.shellSurface2 : palette.surface2;
+    final band = widget.onShell ? palette.shellBorder : palette.surface;
     if (MediaQuery.disableAnimationsOf(context)) {
       return Container(
         width: widget.width,
         height: widget.height,
-        decoration: BoxDecoration(
-          color: palette.surface2,
-          borderRadius: radius,
-        ),
+        decoration: BoxDecoration(color: block, borderRadius: radius),
       );
     }
     return AnimatedBuilder(
@@ -100,7 +107,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
             gradient: LinearGradient(
               begin: Alignment(-1 + t, 0),
               end: Alignment(1 + t, 0),
-              colors: [palette.surface2, palette.surface, palette.surface2],
+              colors: [block, band, block],
               stops: const [0.25, 0.5, 0.75],
             ),
           ),
@@ -404,6 +411,108 @@ class StudentErrorState extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One part of a screen that failed, where the screen loads its parts one
+/// by one (Home): the real cause in a card, the server's request id when
+/// the reply carried one, and Try again as the dark pill (the rvm-ds@1
+/// error state's `Try again`, dark-md). The other parts stay as they are.
+class StudentSectionError extends StatelessWidget {
+  const StudentSectionError({
+    super.key,
+    required this.failure,
+    required this.onRetry,
+  });
+
+  final Failure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final copy = FailureCopy.of(failure, l10n);
+    final requestId = failure.requestId;
+    return StudentCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  copy.icon,
+                  color: palette.danger,
+                  size: StudentSizes.iconMd,
+                ),
+              ),
+              const SizedBox(width: RvmSpacing.sm),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(copy.title, style: text.titleSmall),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(copy.body, style: text.bodySmall),
+          if (requestId != null) ...[
+            const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+            RequestIdBox(requestId: requestId),
+          ],
+          const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+          FilledButton.icon(
+            style: StudentButtonStyles.dark(
+              context,
+              size: StudentButtonSize.md,
+              expand: false,
+            ),
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(l10n.retry),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One part of a screen with nothing in it yet: its icon and one muted
+/// line in a card, so the part keeps its place without looking broken.
+class StudentSectionEmpty extends StatelessWidget {
+  const StudentSectionEmpty({
+    super.key,
+    required this.icon,
+    required this.message,
+  });
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return StudentCard(
+      child: Row(
+        children: [
+          StudentIconBox(icon: icon, color: palette.fg2),
+          const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: palette.fg2),
+            ),
+          ),
+        ],
       ),
     );
   }

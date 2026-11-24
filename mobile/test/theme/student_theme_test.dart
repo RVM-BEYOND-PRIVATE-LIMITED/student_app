@@ -572,6 +572,64 @@ void main() {
       });
     }
 
+    for (final (name, theme, p, locale) in themes) {
+      testWidgets('$name: in the summary block the dark pill is the cream '
+          'pill and the outline pill the shell card', (tester) async {
+        await pumpOnPage(
+          tester,
+          Builder(
+            builder: (context) => ColoredBox(
+              color: context.palette.shell,
+              child: Column(
+                children: [
+                  FilledButton(
+                    style: StudentButtonStyles.darkOnShell(
+                      context,
+                      size: StudentButtonSize.md,
+                    ),
+                    onPressed: () {},
+                    child: const Text('Paid'),
+                  ),
+                  OutlinedButton(
+                    style: StudentButtonStyles.outlineOnShell(context),
+                    onPressed: () {},
+                    child: const Text('Language'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          theme: theme,
+          locale: locale,
+        );
+        final dark = find.byType(FilledButton);
+        final darkFill = fillOf(tester, dark);
+        expect(darkFill.color, p.onShell);
+        expectPillShape(darkFill.shape, StudentSizes.controlMd);
+        expect(labelColour(tester, 'Paid'), p.shell);
+        expect(contrastRatio(p.shell, p.onShell), greaterThanOrEqualTo(4.5));
+        expect(tester.getSize(pillOf(dark)).height, StudentSizes.controlMd);
+        expect(
+          tester.getSize(dark).height,
+          greaterThanOrEqualTo(StudentSizes.tapMin),
+        );
+
+        final outline = find.byType(OutlinedButton);
+        final outlineFill = fillOf(tester, outline);
+        expect(outlineFill.color, p.shellSurface);
+        expect(
+          (outlineFill.shape as RoundedRectangleBorder).side.color,
+          p.shellBorder,
+        );
+        expect(labelColour(tester, 'Language'), p.onShell);
+        expect(
+          contrastRatio(p.onShell, p.shellSurface),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(tester.getSize(pillOf(outline)).height, StudentSizes.controlLg);
+      });
+    }
+
     testWidgets('the four sizes: 36, 44, 52 and 58, never under a 48 tap', (
       tester,
     ) async {

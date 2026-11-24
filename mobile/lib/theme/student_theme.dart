@@ -334,6 +334,44 @@ abstract final class StudentButtonStyles {
     expand: expand,
   );
 
+  /// The dark pill inside the summary block (`.hero .btn-dark`): on the
+  /// near-black shell the dark pill turns over, so it is the shell's cream
+  /// with shell-black text, a light pill, in both themes.
+  static ButtonStyle darkOnShell(
+    BuildContext context, {
+    StudentButtonSize size = StudentButtonSize.lg,
+    bool expand = true,
+  }) {
+    final palette = context.palette;
+    return _pill(
+      palette: palette,
+      textStyle: size.labelStyle(Theme.of(context).textTheme),
+      ink: palette.shell,
+      fill: palette.onShell,
+      minimumSize: _minimum(size, expand),
+      padding: _padding(size),
+    );
+  }
+
+  /// The outline pill inside the summary block (`.hero .btn-outline`): the
+  /// shell's own card colour with its hairline, and cream text.
+  static ButtonStyle outlineOnShell(
+    BuildContext context, {
+    StudentButtonSize size = StudentButtonSize.lg,
+    bool expand = true,
+  }) {
+    final palette = context.palette;
+    return _pill(
+      palette: palette,
+      textStyle: size.labelStyle(Theme.of(context).textTheme),
+      ink: palette.onShell,
+      fill: palette.shellSurface,
+      side: BorderSide(color: palette.shellBorder),
+      minimumSize: _minimum(size, expand),
+      padding: _padding(size),
+    );
+  }
+
   /// The danger outline (`.btn-danger-outline`): crimson text and a 1.5 px
   /// crimson border on the page colour, for a step that cannot be undone.
   static ButtonStyle dangerOutline(
