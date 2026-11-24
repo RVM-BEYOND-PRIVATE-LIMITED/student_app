@@ -286,8 +286,12 @@ class _StatusCard extends StatelessWidget {
                 label: account.feeFullyPaid
                     ? tr(context, 'Fee paid', 'फीस जमा')
                     : tr(context, 'Fee balance', 'फीस बाकी'),
-                color: account.feeFullyPaid ? palette.success : palette.danger,
-                background: palette.white,
+                // Good news is a yellow fill with ink on it; yellow and
+                // green are never text (rvm-ds@1).
+                color: account.feeFullyPaid ? palette.onYellow : palette.danger,
+                background: account.feeFullyPaid
+                    ? palette.yellow
+                    : palette.white,
               ),
               StudentPill(
                 icon: account.linkState == LinkState.linked
@@ -378,7 +382,7 @@ class _AtAGlance extends StatelessWidget {
                     ? tr(context, 'Clear', 'पूरी')
                     : tr(context, 'Due', 'बाकी'),
                 label: tr(context, 'course fee', 'कोर्स फीस'),
-                tone: account.feeFullyPaid ? palette.success : palette.danger,
+                tone: account.feeFullyPaid ? palette.fg1 : palette.danger,
               ),
             ],
           ),
@@ -424,7 +428,7 @@ class _QuickActions extends StatelessWidget {
               title: tr(context, 'Language', 'भाषा'),
               detail: tr(context, 'English or हिन्दी', 'English या हिन्दी'),
               route: Routes.language,
-              tone: context.palette.success,
+              tone: context.palette.accentDark,
             ),
             (
               icon: Icons.explore_outlined,
@@ -435,7 +439,7 @@ class _QuickActions extends StatelessWidget {
                 'मुफ़्त विज़िट बुक करें',
               ),
               route: Routes.visitor,
-              tone: context.palette.warning,
+              tone: context.palette.info,
             ),
           ]
         : <
@@ -463,7 +467,7 @@ class _QuickActions extends StatelessWidget {
               title: tr(context, 'Attendance', 'उपस्थिति'),
               detail: tr(context, 'Your class record', 'आपका क्लास रिकॉर्ड'),
               route: Routes.attendance,
-              tone: context.palette.success,
+              tone: context.palette.accentDark,
             ),
             (
               icon: Icons.calendar_month_outlined,
@@ -481,7 +485,7 @@ class _QuickActions extends StatelessWidget {
               title: tr(context, 'Notifications', 'सूचनाएँ'),
               detail: tr(context, 'Alerts and updates', 'अलर्ट और अपडेट'),
               route: Routes.notifications,
-              tone: context.palette.warning,
+              tone: context.palette.info,
             ),
           ];
     return Column(
@@ -547,7 +551,7 @@ class _ExploreModules extends StatelessWidget {
           'आपका प्लेसमेंट प्रमाण, भुगतान खाता और रेफ़रल',
         ),
         Routes.placement,
-        palette.success,
+        palette.accentDark,
       ),
       (
         Icons.forum_outlined,
@@ -569,7 +573,7 @@ class _ExploreModules extends StatelessWidget {
           'सेंटर देखें, मुफ़्त लेक्चर या क्विज़ आज़माएँ',
         ),
         Routes.visitor,
-        palette.warning,
+        palette.info,
       ),
     ];
     return StudentCard(

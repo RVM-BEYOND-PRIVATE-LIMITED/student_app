@@ -468,8 +468,9 @@ class _ProfileHero extends StatelessWidget {
             label: account.feeFullyPaid
                 ? tr(context, 'Fee paid', 'फीस जमा')
                 : tr(context, 'Fee balance', 'फीस बाकी'),
-            color: account.feeFullyPaid ? palette.success : palette.danger,
-            background: palette.white,
+            // Good news is a yellow fill with ink on it (rvm-ds@1).
+            color: account.feeFullyPaid ? palette.onYellow : palette.danger,
+            background: account.feeFullyPaid ? palette.yellow : palette.white,
           ),
           StudentPill(
             icon: account.linkState == LinkState.linked

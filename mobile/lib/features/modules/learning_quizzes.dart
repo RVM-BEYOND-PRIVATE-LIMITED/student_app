@@ -7,8 +7,8 @@ import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
 import '../../injection.dart';
 import '../../l10n/tr.dart';
-import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import 'api_list_screen.dart';
 
 /// One question as the contract sends it: an id, a prompt and its options.
@@ -157,13 +157,12 @@ class _DailyQuizScreenState extends State<DailyQuizScreen> {
                     child: Text(tr(context, 'Send answers', 'जवाब भेजें')),
                   )
                 else if (result?['late'] == true)
-                  Text(
+                  StudentNote(
                     tr(
                       context,
                       'Sent after the time was over; it was not scored.',
                       'समय खत्म होने के बाद भेजा गया; स्कोर नहीं हुआ।',
                     ),
-                    style: TextStyle(color: context.palette.warning),
                   ),
               ],
             ),
@@ -324,13 +323,12 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
                     child: Text(tr(context, 'Send answers', 'जवाब भेजें')),
                   )
                 else if (result['late'] == true)
-                  Text(
+                  StudentNote(
                     tr(
                       context,
                       'Sent after the time was over; it was not scored.',
                       'समय खत्म होने के बाद भेजा गया; स्कोर नहीं हुआ।',
                     ),
-                    style: TextStyle(color: context.palette.warning),
                   ),
               ],
             ),

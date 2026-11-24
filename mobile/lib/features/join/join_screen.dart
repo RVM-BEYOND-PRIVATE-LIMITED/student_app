@@ -21,9 +21,9 @@ import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
-import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import '../modules/api_list_screen.dart';
 
 /// Joining (#3): the courses the app sells, the undertaking, the ID, the
@@ -1028,9 +1028,9 @@ class _JoinScreenState extends State<JoinScreen> {
                       ],
                     ),
                     if (_discountPaise != null)
-                      Text(
+                      StudentNote(
                         '${tr(context, 'Discount', 'छूट')}: ${money(_discountPaise!)}',
-                        style: TextStyle(color: context.palette.success),
+                        tone: StudentNoteTone.good,
                       ),
                     const SizedBox(height: RvmSpacing.md),
                     if (registration == null) ...[
@@ -1164,13 +1164,12 @@ class _JoinScreenState extends State<JoinScreen> {
                       if (_videoLeft > Duration.zero)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Text(
+                          child: StudentNote(
                             tr(
                               context,
                               'Watch the full video: ${_mmss(_videoLeft)} left.',
                               'पूरा वीडियो देखें: ${_mmss(_videoLeft)} बाकी।',
                             ),
-                            style: TextStyle(color: context.palette.warning),
                           ),
                         ),
                       for (final term in undertaking.terms)
@@ -1240,11 +1239,10 @@ class _JoinScreenState extends State<JoinScreen> {
                         ),
                       ),
                       const SizedBox(height: RvmSpacing.md),
-                      if (registration.missing.isNotEmpty)
-                        Text(
-                          _missingMessage(registration.missing),
-                          style: TextStyle(color: context.palette.warning),
-                        ),
+                      if (registration.missing.isNotEmpty) ...[
+                        StudentNote(_missingMessage(registration.missing)),
+                        const SizedBox(height: RvmSpacing.sm),
+                      ],
                       FilledButton(
                         onPressed:
                             registration.submitted ||
@@ -1350,21 +1348,20 @@ class _JoinScreenState extends State<JoinScreen> {
         style: textTheme.titleMedium,
       ),
       if (payment.referralDiscountPaise > 0)
-        Text(
+        StudentNote(
           '${tr(context, 'Referral discount', 'रेफ़रल छूट')}: ${money(payment.referralDiscountPaise)}',
-          style: TextStyle(color: context.palette.success),
+          tone: StudentNoteTone.good,
         ),
       const SizedBox(height: RvmSpacing.sm),
       if (!payment.canPay)
         Text(_noPaymentLine(payment), style: textTheme.bodyMedium)
       else if (_paymentsOff)
-        Text(
+        StudentNote(
           tr(
             context,
             'Payments are not open yet. Your centre will confirm your admission.',
             'भुगतान अभी खुला नहीं है। आपका सेंटर आपके एडमिशन की पुष्टि करेगा।',
           ),
-          style: TextStyle(color: context.palette.warning),
         )
       else ...[
         TextField(

@@ -44,7 +44,7 @@ class MoreTab extends StatelessWidget {
               'कक्षा-वार रिकॉर्ड और सुधार',
             ),
             Routes.attendance,
-            palette.success,
+            palette.accentDark,
           ),
           _Module(
             Icons.calendar_month_outlined,
@@ -76,7 +76,7 @@ class MoreTab extends StatelessWidget {
               'सूचनाएँ, छुट्टियाँ और कैंपस अपडेट',
             ),
             Routes.announcements,
-            palette.warning,
+            palette.info,
           ),
           _Module(
             Icons.notifications_outlined,
@@ -130,7 +130,7 @@ class MoreTab extends StatelessWidget {
               'सेंटर विज़िट बुक करें या मुफ़्त क्लास आज़माएँ',
             ),
             Routes.visitor,
-            palette.success,
+            palette.accentDark,
           ),
         ],
       ),
@@ -151,7 +151,7 @@ class MoreTab extends StatelessWidget {
               'प्लेसमेंट प्रमाण, भुगतान खाता और रेफ़रल',
             ),
             Routes.placement,
-            palette.success,
+            palette.accentDark,
           ),
           _Module(
             Icons.play_circle_outline_rounded,

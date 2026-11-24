@@ -19,6 +19,7 @@ import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import 'api_list_screen.dart';
 import '../join/join_screen.dart';
 import 'learning_quizzes.dart';
@@ -2452,9 +2453,11 @@ class _LearningScreenState extends State<LearningScreen> {
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         if (video['locked_reason'] != null)
-                          Text(
-                            serverText(context, '${video['locked_reason']}'),
-                            style: TextStyle(color: context.palette.warning),
+                          Padding(
+                            padding: const EdgeInsets.only(top: RvmSpacing.xs),
+                            child: StudentNote(
+                              serverText(context, '${video['locked_reason']}'),
+                            ),
                           ),
                       ],
                     ),
@@ -2593,9 +2596,11 @@ class _LearningScreenState extends State<LearningScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 if (reason == 'fee_hold')
-                  Text(
-                    tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
-                    style: TextStyle(color: context.palette.warning),
+                  Padding(
+                    padding: const EdgeInsets.only(top: RvmSpacing.xs),
+                    child: StudentNote(
+                      tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
+                    ),
                   ),
               ],
             ),

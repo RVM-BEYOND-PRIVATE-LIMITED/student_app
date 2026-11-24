@@ -245,6 +245,50 @@ class StudentPill extends StatelessWidget {
   }
 }
 
+/// What a [StudentNote] says: good news, or something the student must do
+/// or know before going on.
+enum StudentNoteTone { good, attention }
+
+/// A short line on a soft tint, for the lines that used to be green or
+/// yellow text. In rvm-ds@1 the green and the yellow are fills only (as text
+/// on white they are under 2:1) and green is for WhatsApp only, so the tint
+/// carries the tone and the text stays ink (`fg1`). The line wraps, so it
+/// fits a narrow phone and large text.
+class StudentNote extends StatelessWidget {
+  const StudentNote(
+    this.text, {
+    super.key,
+    this.tone = StudentNoteTone.attention,
+  });
+
+  final String text;
+  final StudentNoteTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: RvmSpacing.sm + 2,
+        vertical: RvmSpacing.xs + 2,
+      ),
+      decoration: BoxDecoration(
+        color: switch (tone) {
+          StudentNoteTone.good => palette.successSoft,
+          StudentNoteTone.attention => palette.warningSoft,
+        },
+        borderRadius: BorderRadius.circular(RvmRadii.sm + 2),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(
+          context,
+        ).textTheme.bodyMedium?.copyWith(color: palette.fg1),
+      ),
+    );
+  }
+}
+
 /// One number with a label, for the "at a glance" row on Home.
 class StudentStat extends StatelessWidget {
   const StudentStat({

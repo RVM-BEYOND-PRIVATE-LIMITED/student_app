@@ -107,8 +107,9 @@ class _Allowed extends StatelessWidget {
               StudentPill(
                 icon: Icons.check_circle_rounded,
                 label: tr(context, 'Full access', 'पूरा एक्सेस'),
-                color: palette.success,
-                background: palette.white,
+                // Good news is a yellow fill with ink on it (rvm-ds@1).
+                color: palette.onYellow,
+                background: palette.yellow,
               ),
               StudentPill(
                 icon: Icons.login_rounded,
@@ -250,7 +251,7 @@ class _Benefit extends StatelessWidget {
               color: palette.successSoft,
               borderRadius: BorderRadius.circular(RvmRadii.xs + 2),
             ),
-            child: Icon(icon, size: 18, color: palette.success),
+            child: Icon(icon, size: 18, color: palette.fg1),
           ),
           const SizedBox(width: RvmSpacing.sm + 2),
           Expanded(
@@ -341,10 +342,7 @@ class _Closed extends StatelessWidget {
                       color: palette.warningSoft,
                       borderRadius: BorderRadius.circular(RvmRadii.md),
                     ),
-                    child: Icon(
-                      Icons.lock_outline_rounded,
-                      color: palette.warning,
-                    ),
+                    child: Icon(Icons.lock_outline_rounded, color: palette.fg1),
                   ),
                   const SizedBox(width: RvmSpacing.sm + 2),
                   Expanded(

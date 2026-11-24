@@ -46,7 +46,9 @@ class _DeviceRefusedScreenState extends State<DeviceRefusedScreen> {
               Icon(
                 Icons.phonelink_erase_rounded,
                 size: 44,
-                color: context.palette.warning,
+                // A refusal is bad news: danger, not the yellow, which is
+                // a fill for good news only (rvm-ds@1).
+                color: context.palette.danger,
               ),
               const SizedBox(height: RvmSpacing.md),
               Text(
