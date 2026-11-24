@@ -46,6 +46,10 @@ class _CrashLogView extends StatelessWidget {
               await context.read<CrashLogStore>().clear();
               bloc.add(const LoadRefreshed());
             },
+            // On the shell app bar the text button takes the shell's text.
+            style: TextButton.styleFrom(
+              foregroundColor: context.palette.onShell,
+            ),
             child: Text(l10n.devCrashLogClear),
           ),
         ],

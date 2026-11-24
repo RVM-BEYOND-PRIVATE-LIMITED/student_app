@@ -9,6 +9,7 @@ import '../../core/api/student_api.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
+import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
@@ -225,6 +226,7 @@ class _ProfileTabState extends State<ProfileTab> {
         const SizedBox(height: RvmSpacing.lg),
         OutlinedButton.icon(
           onPressed: _busy ? null : _requestDeletion,
+          style: StudentButtonStyles.dangerOutline(context),
           icon: const Icon(Icons.delete_outline_rounded),
           label: Text(l10n.profileDeleteRequest),
         ),
@@ -243,6 +245,7 @@ class _ProfileTabState extends State<ProfileTab> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      sheetAnimationStyle: StudentTheme.sheetAnimation(context),
       builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(
           child: Padding(
@@ -408,10 +411,7 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: context.palette.danger,
-              foregroundColor: Theme.of(context).colorScheme.onPrimary,
-            ),
+            style: StudentButtonStyles.dangerOutline(context),
             child: Text(l10n.profileSignOutConfirmAction),
           ),
         ],

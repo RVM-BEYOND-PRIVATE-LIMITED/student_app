@@ -32,14 +32,15 @@ class ScrollableCenter extends StatelessWidget {
   }
 }
 
-/// A grey block that shimmers while content loads. It stands still when the
-/// phone asks for less motion.
+/// A grey block (surface-2) that shimmers while content loads: a lighter
+/// band sweeps across it, gently, every 1.6 s. When the phone asks for less
+/// motion it is the plain grey block, with no band.
 class ShimmerBox extends StatefulWidget {
   const ShimmerBox({
     super.key,
     this.width = double.infinity,
     required this.height,
-    this.radius = 6,
+    this.radius = StudentRadii.sm,
   });
 
   final double width;
@@ -75,6 +76,18 @@ class _ShimmerBoxState extends State<ShimmerBox>
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final radius = BorderRadius.circular(widget.radius);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: palette.surface2,
+          borderRadius: radius,
+        ),
+      );
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
@@ -83,15 +96,11 @@ class _ShimmerBoxState extends State<ShimmerBox>
           width: widget.width,
           height: widget.height,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
+            borderRadius: radius,
             gradient: LinearGradient(
               begin: Alignment(-1 + t, 0),
               end: Alignment(1 + t, 0),
-              colors: [
-                context.palette.surface2,
-                context.palette.surface,
-                context.palette.surface2,
-              ],
+              colors: [palette.surface2, palette.surface, palette.surface2],
               stops: const [0.25, 0.5, 0.75],
             ),
           ),
@@ -101,62 +110,31 @@ class _ShimmerBoxState extends State<ShimmerBox>
   }
 }
 
-/// A card-shaped placeholder: a tile, two lines and two chips.
+/// One loading placeholder (rvm-ds@1 `state` loading): a short line, a
+/// card-sized block and a longer line, grey on the page. A line (`.sk`) is
+/// 16 high at radius 8, the block (`.sk.big`) 88 high at the card radius.
 class SkeletonCard extends StatelessWidget {
   const SkeletonCard({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(RvmSpacing.md - 1),
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        border: Border.all(color: context.palette.border),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              ShimmerBox(width: 46, height: 46, radius: 12),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FractionallySizedBox(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: 0.75,
-                      child: ShimmerBox(height: 14),
-                    ),
-                    SizedBox(height: 8),
-                    FractionallySizedBox(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: 0.5,
-                      child: ShimmerBox(height: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 14),
-          FractionallySizedBox(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 0.6,
-            child: ShimmerBox(height: 12),
-          ),
-          SizedBox(height: 12),
-          Row(
-            children: [
-              ShimmerBox(width: 60, height: 22, radius: 7),
-              SizedBox(width: 6),
-              ShimmerBox(width: 60, height: 22, radius: 7),
-            ],
-          ),
-        ],
-      ),
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FractionallySizedBox(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 0.55,
+          child: ShimmerBox(height: 16),
+        ),
+        SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+        ShimmerBox(height: 88, radius: StudentRadii.card),
+        SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+        FractionallySizedBox(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 0.8,
+          child: ShimmerBox(height: 16),
+        ),
+      ],
     );
   }
 }
@@ -178,7 +156,7 @@ class SkeletonList extends StatelessWidget {
           padding: const EdgeInsets.all(RvmSpacing.md),
           physics: const NeverScrollableScrollPhysics(),
           itemCount: count,
-          separatorBuilder: (_, _) => const SizedBox(height: RvmSpacing.sm + 4),
+          separatorBuilder: (_, _) => const SizedBox(height: RvmSpacing.md),
           itemBuilder: (_, _) => const SkeletonCard(),
         ),
       ),

@@ -1019,9 +1019,15 @@ class _JoinScreenState extends State<JoinScreen> {
                         OutlinedButton(
                           onPressed: _applyReferral,
                           // The button theme's minimum width is infinite, which
-                          // is invalid beside the Expanded text field.
+                          // is invalid beside the Expanded text field. Beside
+                          // another control a pill keeps 8 either side
+                          // (rvm-ds@1 `.hstack > .btn`), so it fits a narrow
+                          // phone at large text.
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: RvmSpacing.sm,
+                            ),
                           ),
                           child: Text(tr(context, 'Apply', 'लागू करें')),
                         ),

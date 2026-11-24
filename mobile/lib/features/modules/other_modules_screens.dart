@@ -16,6 +16,7 @@ import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
+import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/states.dart';
@@ -132,6 +133,7 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      sheetAnimationStyle: StudentTheme.sheetAnimation(context),
       builder: (context) => _ComplaintDetail(id: '${complaint['id']}'),
     );
     _reload();
@@ -600,6 +602,7 @@ class _GroupPostsState extends State<_GroupPosts> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      sheetAnimationStyle: StudentTheme.sheetAnimation(context),
       builder: (_) => _PostComments(postId: '${post['id']}'),
     );
   }

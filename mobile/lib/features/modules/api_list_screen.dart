@@ -101,7 +101,9 @@ class _ApiListScreenState extends State<ApiListScreen> {
   }
 }
 
-/// The card every module list uses.
+/// The card every module list uses (rvm-ds@1 `list`, rows in a card): the
+/// card grey at radius 18, no border, 16 inside. A card that opens
+/// something ends in a chevron, as a list row does.
 class ModuleCard extends StatelessWidget {
   const ModuleCard({super.key, required this.child, this.onTap});
 
@@ -110,23 +112,33 @@ class ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(RvmSpacing.md),
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        border: Border.all(color: context.palette.border),
-      ),
-      child: child,
-    );
-    if (onTap == null) return content;
+    final palette = context.palette;
+    final radius = BorderRadius.circular(StudentRadii.card);
+    if (onTap == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(RvmSpacing.md),
+        decoration: BoxDecoration(color: palette.surface, borderRadius: radius),
+        child: child,
+      );
+    }
+    // The Material carries the colour, so the tap's ripple shows on it.
     return Material(
-      color: Colors.transparent,
+      color: palette.surface,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(RvmRadii.md),
         onTap: onTap,
-        child: content,
+        child: Padding(
+          padding: const EdgeInsets.all(RvmSpacing.md),
+          child: Row(
+            children: [
+              Expanded(child: child),
+              const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+              Icon(Icons.chevron_right_rounded, size: 18, color: palette.fg2),
+            ],
+          ),
+        ),
       ),
     );
   }

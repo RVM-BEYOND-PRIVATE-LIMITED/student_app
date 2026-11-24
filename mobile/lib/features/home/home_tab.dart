@@ -586,13 +586,15 @@ class _ExploreModules extends StatelessWidget {
             title: tr(context, 'Explore', 'खोजें'),
           ),
           const SizedBox(height: RvmSpacing.xs),
-          for (final (icon, title, detail, route, tone) in items)
+          for (final (index, (icon, title, detail, route, tone))
+              in items.indexed)
             StudentModuleTile(
               icon: icon,
               title: title,
               detail: detail,
               tone: tone,
               onTap: () => context.push(route),
+              showDivider: index < items.length - 1,
             ),
         ],
       ),

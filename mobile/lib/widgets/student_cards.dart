@@ -8,6 +8,11 @@ import '../widgets/brand_mark.dart';
 /// (near-black shell, white working area, soft grey cards, orange action) in
 /// one place so a screen only describes what it shows, never how it is
 /// painted.
+///
+/// The card (`.card`): the card grey, radius 18, no border and no shadow.
+/// [tint] gives the highlight (`note`, the orange tint) or good-news (the
+/// yellow tint) card. [borderColor] draws a hairline only where a screen
+/// still asks for one; the design system's cards have none.
 class StudentCard extends StatelessWidget {
   const StudentCard({
     super.key,
@@ -24,20 +29,12 @@ class StudentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: tint ?? palette.surface,
-        borderRadius: BorderRadius.circular(RvmRadii.lg),
-        border: Border.all(color: borderColor ?? palette.border),
-        boxShadow: [
-          BoxShadow(
-            color: palette.navy.withValues(alpha: 0.04),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        color: tint ?? context.palette.surface,
+        borderRadius: BorderRadius.circular(StudentRadii.card),
+        border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: child,
     );
@@ -186,48 +183,71 @@ class StudentSectionHeading extends StatelessWidget {
   }
 }
 
-/// A compact status pill, used over the shell band and inside cards.
+/// The four looks of a [StudentPill] (components.html `pill`).
+enum StudentPillTone {
+  /// Surface-2 with ink: a plain fact.
+  neutral,
+
+  /// The yellow tint with ink: good news (paid, placed).
+  good,
+
+  /// The danger tint with danger text: overdue, missed.
+  bad,
+
+  /// The dark pill: a state in progress.
+  inverse,
+}
+
+/// A compact status pill (`.pill`): 24 high, round, 12 px at 700, used over
+/// the shell band and inside cards. [color] and [background] replace the
+/// [tone]'s colours (a pill on the shell has its own).
 class StudentPill extends StatelessWidget {
   const StudentPill({
     super.key,
     required this.label,
     this.icon,
+    this.tone = StudentPillTone.neutral,
     this.color,
     this.background,
   });
 
   final String label;
   final IconData? icon;
+  final StudentPillTone tone;
   final Color? color;
   final Color? background;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final ink = color ?? palette.accentDark;
+    final (toneFill, toneInk) = switch (tone) {
+      StudentPillTone.neutral => (palette.surface2, palette.fg1),
+      StudentPillTone.good => (palette.yellowTint, palette.fg1),
+      StudentPillTone.bad => (palette.dangerSoft, palette.danger),
+      StudentPillTone.inverse => (palette.secondary, palette.onSecondary),
+    };
+    final ink = color ?? toneInk;
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: RvmSpacing.sm + 2,
-        vertical: 6,
-      ),
+      constraints: const BoxConstraints(minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: background ?? palette.accentTint,
-        borderRadius: BorderRadius.circular(RvmRadii.xs + 4),
+        color: background ?? toneFill,
+        borderRadius: BorderRadius.circular(StudentRadii.full),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
             Icon(icon, size: 14, color: ink),
-            const SizedBox(width: 5),
+            const SizedBox(width: RvmSpacing.xs),
           ],
           Flexible(
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: ink,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -328,7 +348,9 @@ class StudentStat extends StatelessWidget {
   }
 }
 
-/// A large, tappable shortcut with an icon, title and one line of detail.
+/// A tappable shortcut card for a grid: the icon in its box (`.row .ic`:
+/// 40 x 40, radius 12, surface-2), a title and one line of detail, on the
+/// card grey at radius 18.
 class StudentActionTile extends StatelessWidget {
   const StudentActionTile({
     super.key,
@@ -343,40 +365,30 @@ class StudentActionTile extends StatelessWidget {
   final String title;
   final String detail;
   final VoidCallback onTap;
+
+  /// The icon's colour; ink when not given.
   final Color? tone;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
-    final ink = tone ?? palette.accentDark;
+    final radius = BorderRadius.circular(StudentRadii.card);
     return Material(
       color: palette.surface,
-      borderRadius: BorderRadius.circular(RvmRadii.lg),
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(RvmRadii.lg),
-        child: Container(
+        child: Padding(
           padding: const EdgeInsets.all(RvmSpacing.md),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RvmRadii.lg),
-            border: Border.all(color: palette.border),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: ink.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(RvmRadii.sm + 2),
-                ),
-                child: Icon(icon, color: ink, size: 20),
-              ),
-              const SizedBox(height: RvmSpacing.sm + 2),
+              StudentIconBox(icon: icon, color: tone),
+              const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
               Text(title, style: text.titleSmall),
-              const SizedBox(height: 3),
+              const SizedBox(height: 2),
               Text(
                 detail,
                 maxLines: 2,
@@ -391,7 +403,9 @@ class StudentActionTile extends StatelessWidget {
   }
 }
 
-/// A list row with an icon, a title, an optional detail and a trailing arrow.
+/// A list row (`.row`): at least 56 high, the icon in its box, a 700 title,
+/// a muted detail and, when it opens something, a chevron. Rows in one card
+/// are split by a hairline: [showDivider] on every row but the last.
 class StudentModuleTile extends StatelessWidget {
   const StudentModuleTile({
     super.key,
@@ -400,63 +414,97 @@ class StudentModuleTile extends StatelessWidget {
     this.detail,
     this.onTap,
     this.tone,
+    this.showDivider = false,
   });
 
   final IconData icon;
   final String title;
   final String? detail;
   final VoidCallback? onTap;
+
+  /// The icon's colour; ink when not given.
   final Color? tone;
+
+  /// A hairline under the row, for every row but the last in a card.
+  final bool showDivider;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
-    final ink = tone ?? palette.accentDark;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(RvmRadii.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: RvmSpacing.sm,
-          vertical: RvmSpacing.sm + 2,
-        ),
+    Widget row = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.sm),
+      child: ConstrainedBox(
+        // 56 with the padding above and below.
+        constraints: const BoxConstraints(minHeight: 56 - 2 * RvmSpacing.sm),
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: ink.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(RvmRadii.sm + 2),
-              ),
-              child: Icon(icon, color: ink, size: 21),
-            ),
-            const SizedBox(width: RvmSpacing.md),
+            StudentIconBox(icon: icon, color: tone),
+            const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: text.titleSmall),
-                  if (detail != null) ...[
-                    const SizedBox(height: 2),
+                  if (detail != null)
                     Text(
                       detail!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: text.bodySmall?.copyWith(color: palette.fg2),
                     ),
-                  ],
                 ],
               ),
             ),
             if (onTap != null) ...[
-              const SizedBox(width: RvmSpacing.sm),
-              Icon(Icons.arrow_forward_rounded, size: 18, color: palette.fg3),
+              const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+              Icon(Icons.chevron_right_rounded, size: 18, color: palette.fg2),
             ],
           ],
         ),
       ),
+    );
+    if (showDivider) {
+      row = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+            child: Divider(),
+          ),
+        ],
+      );
+    }
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(StudentRadii.md),
+      child: row,
+    );
+  }
+}
+
+/// The icon box of a list row or tile (`.row .ic`): 40 x 40, radius 12,
+/// surface-2, a 20 px icon in [color] (ink when not given).
+class StudentIconBox extends StatelessWidget {
+  const StudentIconBox({super.key, required this.icon, this.color});
+
+  final IconData icon;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: palette.surface2,
+        borderRadius: BorderRadius.circular(StudentRadii.md),
+      ),
+      child: Icon(icon, color: color ?? palette.fg1, size: StudentSizes.iconMd),
     );
   }
 }

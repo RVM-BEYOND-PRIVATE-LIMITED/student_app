@@ -883,6 +883,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         actions: [
           TextButton(
             onPressed: _markRead,
+            // On the shell app bar the text button takes the shell's text.
+            style: TextButton.styleFrom(
+              foregroundColor: context.palette.onShell,
+            ),
             child: Text(tr(context, 'Read all', 'सभी पढ़ें')),
           ),
         ],

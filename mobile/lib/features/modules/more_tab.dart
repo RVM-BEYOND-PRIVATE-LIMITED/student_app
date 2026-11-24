@@ -211,6 +211,7 @@ class MoreTab extends StatelessWidget {
                       detail: module.detail,
                       tone: module.tone,
                       onTap: () => context.push(module.route),
+                      showDivider: module != group.modules.last,
                     ),
                 ],
               ),
