@@ -308,6 +308,31 @@ abstract final class StudentButtonStyles {
     );
   }
 
+  /// The orange fade (`.btn-primary`, "the fade": primary-from to
+  /// primary-to, left to right, ink text) for the one main action on a
+  /// screen; StudentFadeButton (lib/widgets/fade_button.dart) wears it.
+  /// [busy] keeps the fade while the action runs, although the button takes
+  /// no taps.
+  static ButtonStyle fade(
+    BuildContext context, {
+    StudentButtonSize size = StudentButtonSize.lg,
+    bool expand = true,
+    bool busy = false,
+  }) {
+    final palette = context.palette;
+    return _pill(
+      palette: palette,
+      textStyle: size.labelStyle(Theme.of(context).textTheme),
+      ink: palette.onAccent,
+      gradient: LinearGradient(
+        colors: [palette.primaryFrom, palette.primaryTo],
+      ),
+      minimumSize: _minimum(size, expand),
+      padding: _padding(size),
+      keepLookWhenDisabled: busy,
+    );
+  }
+
   static ButtonStyle _dark(
     StudentPalette palette,
     TextTheme text, {
