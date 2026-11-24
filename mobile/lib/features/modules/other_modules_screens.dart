@@ -19,12 +19,35 @@ import '../../router/app_router.dart';
 import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
 import 'api_list_screen.dart';
 import '../join/join_screen.dart';
 import 'learning_quizzes.dart';
 import 'video_player_screen.dart';
+
+/// A screen's one main action pinned under its content, in the page
+/// colour, with the list's 24 px sides. It sits in the Scaffold's bottom
+/// slot, so the list ends above it and no row hides under it; an open
+/// keyboard covers it instead of lifting it over the content.
+class _MainActionBar extends StatelessWidget {
+  const _MainActionBar({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    minimum: const EdgeInsets.fromLTRB(
+      RvmSpacing.lg,
+      RvmSpacing.sm,
+      RvmSpacing.lg,
+      RvmSpacing.md,
+    ),
+    child: child,
+  );
+}
 
 /* ── Complaints (#5) ────────────────────────────────────────────────────── */
 
@@ -143,10 +166,14 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Complaints', 'शिकायतें'))),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _raise,
-        icon: const Icon(Icons.add_rounded),
-        label: Text(tr(context, 'New', 'नई')),
+      // The screen's one main action, full width under the list (rvm-ds@1
+      // has no floating button), so it stays in reach and covers no row.
+      bottomNavigationBar: _MainActionBar(
+        child: StudentFadeButton(
+          onPressed: _raise,
+          icon: Icons.add_rounded,
+          child: Text(tr(context, 'New', 'नई')),
+        ),
       ),
       body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
@@ -1687,7 +1714,8 @@ class _QuizScreenState extends State<_QuizScreen> {
                 ),
                 const SizedBox(height: 8),
               ],
-              FilledButton(
+              // The quiz's one main action.
+              StudentFadeButton(
                 onPressed: _submit,
                 child: Text(tr(context, 'Submit', 'जमा करें')),
               ),
@@ -2025,11 +2053,15 @@ class _PlacementScreenState extends State<PlacementScreen> {
             tr(context, 'Placement and referral', 'प्लेसमेंट और रेफ़रल'),
           ),
         ),
-        floatingActionButton: _gateDone && gateFailure == null
-            ? FloatingActionButton.extended(
-                onPressed: _sendProof,
-                icon: const Icon(Icons.upload_file_rounded),
-                label: Text(tr(context, 'Proof', 'प्रमाण')),
+        // The screen's one main action, full width under the list, once
+        // the module is open (as the floating button was).
+        bottomNavigationBar: _gateDone && gateFailure == null
+            ? _MainActionBar(
+                child: StudentFadeButton(
+                  onPressed: _sendProof,
+                  icon: Icons.upload_file_rounded,
+                  child: Text(tr(context, 'Proof', 'प्रमाण')),
+                ),
               )
             : null,
         body: gateFailure != null

@@ -6,6 +6,7 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/core/security/secure_window.dart';
 import 'package:rvm_student/features/modules/other_modules_screens.dart';
 import 'package:rvm_student/injection.dart';
+import 'package:rvm_student/widgets/fade_button.dart';
 
 import '../../support/screen.dart';
 
@@ -82,5 +83,14 @@ void main() {
     expect(find.text('Placement and referral is not open yet'), findsNothing);
     expect(find.text('Add'), findsOneWidget);
     expect(find.text('Proof'), findsOneWidget);
+    // Proof is the screen's one main action (rvm-ds@1, #102); Add is not.
+    expect(find.byType(StudentFadeButton), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Proof'),
+        matching: find.byType(StudentFadeButton),
+      ),
+      findsOneWidget,
+    );
   });
 }
