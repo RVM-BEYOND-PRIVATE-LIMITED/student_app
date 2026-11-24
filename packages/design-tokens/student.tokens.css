@@ -180,3 +180,30 @@
     --student-yellow-tint: #2E2808;
   }
 }
+
+/* Radii, sizes and motion: the same in both themes. */
+:root {
+  --student-radius-sm: 8px;
+  --student-radius-md: 12px;
+  --student-radius-lg: 16px;
+  --student-radius-xl: 22px;
+  --student-radius-card: 18px;
+  --student-radius-hero: 26px;
+  --student-radius-full: 9999px;
+  --student-size-control-sm: 36px;
+  --student-size-control-md: 44px;
+  --student-size-control-lg: 52px;
+  --student-size-control-xl: 58px;
+  --student-size-tap-min-app: 48px;
+  --student-size-tap-min-web: 44px;
+  --student-size-icon-sm: 16px;
+  --student-size-icon-md: 20px;
+  --student-size-icon-lg: 24px;
+  --student-size-app-bar: 56px;
+  --student-size-tab-bar: 62px;
+  --student-size-field: 56px;
+  --student-motion-fast: 120ms;
+  --student-motion-base: 200ms;
+  --student-motion-slow: 320ms;
+  --student-motion-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

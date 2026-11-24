@@ -21,6 +21,70 @@ abstract final class StudentFonts {
   static const fallback = [devanagari];
 }
 
+/// rvm-ds@1 corner radii in logical pixels (student_app #102), from
+/// `packages/design-tokens/student.tokens.json`. Use these, not core_ui's
+/// `RvmRadii`, for the new look: its md (14) and xl (24) differ from the
+/// design system's 12 and 22.
+abstract final class StudentRadii {
+  static const sm = StudentDimensionValues.radiusSm;
+  static const md = StudentDimensionValues.radiusMd;
+  static const lg = StudentDimensionValues.radiusLg;
+
+  /// The floating tab bar.
+  static const xl = StudentDimensionValues.radiusXl;
+
+  /// Cards: soft grey, no border, no shadow.
+  static const card = StudentDimensionValues.radiusCard;
+
+  /// A field (the design system's field radius is [lg]).
+  static const field = lg;
+
+  /// The bottom corners of the summary block under the app bar.
+  static const hero = StudentDimensionValues.radiusHero;
+
+  /// Pills and pill buttons.
+  static const full = StudentDimensionValues.radiusFull;
+}
+
+/// rvm-ds@1 sizes in logical pixels (student_app #102).
+abstract final class StudentSizes {
+  /// Button heights: small, secondary, standard, and the main action in a
+  /// summary block.
+  static const controlSm = StudentDimensionValues.sizeControlSm;
+  static const controlMd = StudentDimensionValues.sizeControlMd;
+  static const controlLg = StudentDimensionValues.sizeControlLg;
+  static const controlXl = StudentDimensionValues.sizeControlXl;
+
+  /// The smallest tap target in the app.
+  static const tapMin = StudentDimensionValues.sizeTapMinApp;
+
+  static const iconSm = StudentDimensionValues.sizeIconSm;
+  static const iconMd = StudentDimensionValues.sizeIconMd;
+  static const iconLg = StudentDimensionValues.sizeIconLg;
+  static const appBar = StudentDimensionValues.sizeAppBar;
+
+  /// The floating tab bar's item height.
+  static const tabBar = StudentDimensionValues.sizeTabBar;
+
+  /// A field's minimum height.
+  static const field = StudentDimensionValues.sizeField;
+}
+
+/// rvm-ds@1 motion (student_app #102): a button press [fast], a screen
+/// change [base], a bottom sheet [slow], all on [easing]. A screen that
+/// animates still checks `MediaQuery.disableAnimationsOf` (reduce motion).
+abstract final class StudentMotion {
+  static const fast = Duration(milliseconds: StudentDimensionValues.motionFast);
+  static const base = Duration(milliseconds: StudentDimensionValues.motionBase);
+  static const slow = Duration(milliseconds: StudentDimensionValues.motionSlow);
+  static const easing = Cubic(
+    StudentDimensionValues.motionEasingX1,
+    StudentDimensionValues.motionEasingY1,
+    StudentDimensionValues.motionEasingX2,
+    StudentDimensionValues.motionEasingY2,
+  );
+}
+
 /// The student palette: the rvm-ds@1 design system (student_app #102). Dark
 /// shell, light work: the shell (status bar, app bar, summary block, tab bar)
 /// is near-black, the working area is white with soft grey cards, and orange

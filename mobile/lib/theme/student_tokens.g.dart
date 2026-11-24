@@ -123,3 +123,35 @@ abstract final class StudentTokenValues {
     'yellowTint': 0xFF2E2808,
   };
 }
+
+// Radii and sizes in logical pixels, motion in whole milliseconds: the same
+// in both themes. lib/theme/student_tokens.dart names them for the screens
+// (StudentRadii, StudentSizes, StudentMotion).
+abstract final class StudentDimensionValues {
+  static const radiusSm = 8.0;
+  static const radiusMd = 12.0;
+  static const radiusLg = 16.0;
+  static const radiusXl = 22.0;
+  static const radiusCard = 18.0;
+  static const radiusHero = 26.0;
+  static const radiusFull = 9999.0;
+  static const sizeControlSm = 36.0;
+  static const sizeControlMd = 44.0;
+  static const sizeControlLg = 52.0;
+  static const sizeControlXl = 58.0;
+  static const sizeTapMinApp = 48.0;
+  static const sizeTapMinWeb = 44.0;
+  static const sizeIconSm = 16.0;
+  static const sizeIconMd = 20.0;
+  static const sizeIconLg = 24.0;
+  static const sizeAppBar = 56.0;
+  static const sizeTabBar = 62.0;
+  static const sizeField = 56.0;
+  static const motionFast = 120;
+  static const motionBase = 200;
+  static const motionSlow = 320;
+  static const motionEasingX1 = 0.2;
+  static const motionEasingY1 = 0.8;
+  static const motionEasingX2 = 0.2;
+  static const motionEasingY2 = 1.0;
+}

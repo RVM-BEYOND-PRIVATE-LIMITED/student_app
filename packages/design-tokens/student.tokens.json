@@ -115,5 +115,42 @@
     "photo": "#26221F",
     "onPhoto": "#FFFFFF",
     "paper": "#F4EEE3"
+  },
+  "dimensions": {
+    "$comment": "rvm-ds@1 radii and sizes in logical pixels (px on the web) and motion in whole milliseconds, the same in both themes. Names are the design system's in camelCase (its size.control-sm is size.controlSm here, generated as radiusCard, sizeControlSm and --student-size-control-sm); radius.hero is the summary block's bottom corners, which the design system gives in its notes only. motion.easing is the cubic-bezier's four numbers.",
+    "radius": {
+      "sm": 8,
+      "md": 12,
+      "lg": 16,
+      "xl": 22,
+      "card": 18,
+      "hero": 26,
+      "full": 9999
+    },
+    "size": {
+      "controlSm": 36,
+      "controlMd": 44,
+      "controlLg": 52,
+      "controlXl": 58,
+      "tapMinApp": 48,
+      "tapMinWeb": 44,
+      "iconSm": 16,
+      "iconMd": 20,
+      "iconLg": 24,
+      "appBar": 56,
+      "tabBar": 62,
+      "field": 56
+    },
+    "motion": {
+      "fast": 120,
+      "base": 200,
+      "slow": 320,
+      "easing": [
+        0.2,
+        0.8,
+        0.2,
+        1
+      ]
+    }
   }
 }
