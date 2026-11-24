@@ -1027,11 +1027,13 @@ class _JoinScreenState extends State<JoinScreen> {
                         ),
                       ],
                     ),
-                    if (_discountPaise != null)
+                    if (_discountPaise != null) ...[
+                      const SizedBox(height: RvmSpacing.sm),
                       StudentNote(
                         '${tr(context, 'Discount', 'छूट')}: ${money(_discountPaise!)}',
                         tone: StudentNoteTone.good,
                       ),
+                    ],
                     const SizedBox(height: RvmSpacing.md),
                     if (registration == null) ...[
                       Text(
@@ -1347,11 +1349,13 @@ class _JoinScreenState extends State<JoinScreen> {
         '${tr(context, 'Total', 'कुल')}: ${money(registration.totalPaise)}',
         style: textTheme.titleMedium,
       ),
-      if (payment.referralDiscountPaise > 0)
+      if (payment.referralDiscountPaise > 0) ...[
+        const SizedBox(height: RvmSpacing.sm),
         StudentNote(
           '${tr(context, 'Referral discount', 'रेफ़रल छूट')}: ${money(payment.referralDiscountPaise)}',
           tone: StudentNoteTone.good,
         ),
+      ],
       const SizedBox(height: RvmSpacing.sm),
       if (!payment.canPay)
         Text(_noPaymentLine(payment), style: textTheme.bodyMedium)

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:core_network/core_network.dart';
+import 'package:core_ui/core_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/join/join_screen.dart';
 import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/widgets/student_cards.dart';
 
 import '../../support/screen.dart';
 
@@ -257,6 +259,55 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Enter your email address'), findsOneWidget);
+  });
+
+  group('a discount note is set apart from the line above (#102)', () {
+    // A tinted StudentNote touching the row above it looks cramped.
+    double gapAbove(WidgetTester tester, Finder note, Finder above) =>
+        tester.getTopLeft(note).dy - tester.getBottomLeft(above).dy;
+
+    testWidgets('under the referral row', (tester) async {
+      await _open(tester, _FakeApi());
+      await tester.enterText(
+        find.widgetWithText(TextField, "A friend's code"),
+        'FRIEND10',
+      );
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+
+      final note = find.ancestor(
+        of: find.text('Discount: ₹1000'),
+        matching: find.byType(StudentNote),
+      );
+      expect(note, findsOneWidget);
+      expect(
+        gapAbove(tester, note, find.widgetWithText(OutlinedButton, 'Apply')),
+        greaterThanOrEqualTo(RvmSpacing.sm),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('under the total', (tester) async {
+      await _open(
+        tester,
+        _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 1350000, min: 50000, discount: 100000),
+          ),
+        ),
+      );
+      await _scrollTo(tester, find.text('Referral discount: ₹1000'));
+
+      final note = find.ancestor(
+        of: find.text('Referral discount: ₹1000'),
+        matching: find.byType(StudentNote),
+      );
+      expect(note, findsOneWidget);
+      expect(
+        gapAbove(tester, note, find.text('Total: ₹15000')),
+        greaterThanOrEqualTo(RvmSpacing.sm),
+      );
+    });
   });
 
   group('joining payment (student_app #102)', () {
