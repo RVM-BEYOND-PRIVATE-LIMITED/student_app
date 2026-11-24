@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../router/app_router.dart';
 import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
@@ -117,18 +118,13 @@ class _SignInScreenState extends State<SignInScreen> {
                       ),
                     ),
                     const SizedBox(height: RvmSpacing.md),
-                    FilledButton(
-                      onPressed: sending ? null : () => _submit(context),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                      ),
-                      child: sending
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(l10n.signInSendCode),
+                    // The screen's one main action. While the code is sent
+                    // it keeps the fade and shows a spinner; the label stays
+                    // for the screen reader.
+                    StudentFadeButton(
+                      onPressed: () => _submit(context),
+                      busy: sending,
+                      child: Text(l10n.signInSendCode),
                     ),
                     const SizedBox(height: RvmSpacing.md),
                     Row(

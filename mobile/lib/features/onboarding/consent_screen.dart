@@ -8,6 +8,7 @@ import '../../core/api/student_api.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../auth/bloc/auth_bloc.dart';
 import 'bloc/consent_bloc.dart';
@@ -111,22 +112,14 @@ class _ConsentView extends StatelessWidget {
                           ),
                         ],
                         const SizedBox(height: RvmSpacing.xl),
-                        FilledButton(
+                        // The screen's one main action: disabled until the
+                        // required lines are ticked, a spinner while saving.
+                        StudentFadeButton(
                           onPressed: state.canSubmit
                               ? () => bloc.add(const ConsentSubmitted())
                               : null,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          child: state.saving
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Text(l10n.consentContinue),
+                          busy: state.saving,
+                          child: Text(l10n.consentContinue),
                         ),
                       ],
                     ),

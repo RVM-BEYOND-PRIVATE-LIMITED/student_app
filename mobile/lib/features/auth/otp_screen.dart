@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
@@ -161,28 +162,18 @@ class _OtpScreenState extends State<OtpScreen> {
                             ),
                           ),
                         const SizedBox(height: RvmSpacing.md),
-                        FilledButton(
-                          onPressed: verifying
-                              ? null
-                              : () {
-                                  if (_code.text.length == 6) {
-                                    context.read<AuthBloc>().add(
-                                      AuthOtpSubmitted(_code.text),
-                                    );
-                                  }
-                                },
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          child: verifying
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Text(l10n.otpVerify),
+                        // The screen's one main action; a spinner while the
+                        // code is checked.
+                        StudentFadeButton(
+                          onPressed: () {
+                            if (_code.text.length == 6) {
+                              context.read<AuthBloc>().add(
+                                AuthOtpSubmitted(_code.text),
+                              );
+                            }
+                          },
+                          busy: verifying,
+                          child: Text(l10n.otpVerify),
                         ),
                         Center(
                           child: TextButton(

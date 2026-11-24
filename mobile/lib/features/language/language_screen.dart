@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../l10n/l10n.dart';
 import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import 'bloc/language_bloc.dart';
 
 /// Language (student_app #1, item 8): English or Hindi.
@@ -84,7 +85,8 @@ class LanguageScreen extends StatelessWidget {
                     RvmSpacing.lg,
                     RvmSpacing.md,
                   ),
-                  child: FilledButton(
+                  // The screen's one main action.
+                  child: StudentFadeButton(
                     onPressed: () => _continue(context, state),
                     child: Text(l10n.languageContinue),
                   ),

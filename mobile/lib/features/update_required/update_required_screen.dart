@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/app_info.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../startup/bloc/startup_bloc.dart';
 
@@ -73,21 +74,15 @@ class UpdateRequiredScreen extends StatelessWidget {
                           body: l10n.updateRequiredHowBody,
                         ),
                         const SizedBox(height: RvmSpacing.lg),
-                        FilledButton.icon(
-                          onPressed: state.rechecking
-                              ? null
-                              : () => context.read<StartupBloc>().add(
-                                  const StartupRetried(),
-                                ),
-                          icon: state.rechecking
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.refresh_rounded, size: 20),
-                          label: Text(l10n.updateRequiredCheckAgain),
+                        // The screen's one main action; a spinner while the
+                        // check runs again.
+                        StudentFadeButton(
+                          onPressed: () => context.read<StartupBloc>().add(
+                            const StartupRetried(),
+                          ),
+                          busy: state.rechecking,
+                          icon: Icons.refresh_rounded,
+                          child: Text(l10n.updateRequiredCheckAgain),
                         ),
                       ],
                     ),

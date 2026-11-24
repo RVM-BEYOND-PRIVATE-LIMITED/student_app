@@ -8,8 +8,10 @@ import '../../core/env/student_env.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
+import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/brand_mark.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/student_cards.dart';
 
 /// Where the app lands after the language choice, until sign-in
@@ -96,11 +98,13 @@ class WelcomeScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: RvmSpacing.lg),
-                    FilledButton(
+                    // The screen's one main action: the fade at the summary
+                    // block's size (58), the arrow after the label.
+                    StudentFadeButton(
                       onPressed: () => context.push(Routes.signIn),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                      ),
+                      size: StudentButtonSize.xl,
+                      icon: Icons.arrow_forward_rounded,
+                      iconAlignment: IconAlignment.end,
                       child: Text(l10n.welcomeSignIn),
                     ),
                     const SizedBox(height: RvmSpacing.sm + 2),
