@@ -392,6 +392,32 @@ class Installment {
   final String status;
 }
 
+/// `GET /v1/me/attendance`, its `overall` summary: the % of marked sessions
+/// by the rule of record (default: the last 60 days). [percent] is the
+/// server's number, null while nothing is marked; the app never works it
+/// out.
+class AttendanceOverall {
+  const AttendanceOverall({
+    required this.present,
+    required this.marked,
+    required this.percent,
+  });
+
+  factory AttendanceOverall.fromJson(Map<String, dynamic> json) {
+    final overall = asMap(json['overall']);
+    final percent = overall['percent'];
+    return AttendanceOverall(
+      present: asInt(overall['present']),
+      marked: asInt(overall['marked']),
+      percent: percent is num ? percent : null,
+    );
+  }
+
+  final int present;
+  final int marked;
+  final num? percent;
+}
+
 /// `/v1/consent-texts`.
 class ConsentText {
   const ConsentText({

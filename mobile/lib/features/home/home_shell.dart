@@ -16,14 +16,16 @@ import 'student_tab_bar.dart';
 
 /// The signed-in shell (student_app #2, item 6): Home, Jobs, More and Profile.
 /// The server's stage decides what each tab says; the Alumni label comes
-/// from `Me.is_alumni`.
+/// from `Me.is_alumni`. Jobs, More and Profile show the shell's summary
+/// block under the app bar; Home shows its own (HomeTab).
 ///
 /// Only the selected tab is built, so the Jobs gate runs again every time
 /// the tab opens, as the contract asks.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
-  /// The summary block under the app bar (for tests).
+  /// The summary block under the app bar on Jobs, More and Profile (for
+  /// tests).
   @visibleForTesting
   static const summaryKey = ValueKey('home-shell-summary');
 
@@ -101,24 +103,42 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       body: LayoutBuilder(
-        builder: (context, constraints) => Column(
-          children: [
-            // At most 40 % of the space, so large text or an open keyboard
-            // still leaves room for the tab; past that it scrolls.
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: constraints.maxHeight * _summaryShare,
+        builder: (context, constraints) {
+          // Home draws its own summary block, the first thing in its
+          // scroll (the hand-drawn Home), so the shell's block shows on the
+          // other tabs only.
+          final Widget summary = _index == 0
+              ? const SizedBox(width: double.infinity)
+              : _ShellSummary(
+                  key: HomeShell.summaryKey,
+                  eyebrow: tr(context, _eyebrows[_index], _hiEyebrows[_index]),
+                  title: titles[_index],
+                  subtitle: subtitles[_index],
+                );
+          final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+          return Column(
+            children: [
+              // At most 40 % of the space, so large text or an open keyboard
+              // still leaves room for the tab; past that it scrolls. It
+              // grows and folds away with the tab change (200 ms); with less
+              // motion it just changes.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: constraints.maxHeight * _summaryShare,
+                ),
+                child: still
+                    ? summary
+                    : AnimatedSize(
+                        duration: StudentMotion.base,
+                        curve: StudentMotion.easing,
+                        alignment: Alignment.topCenter,
+                        child: summary,
+                      ),
               ),
-              child: _ShellSummary(
-                key: HomeShell.summaryKey,
-                eyebrow: tr(context, _eyebrows[_index], _hiEyebrows[_index]),
-                title: titles[_index],
-                subtitle: subtitles[_index],
-              ),
-            ),
-            Expanded(child: _TabBody(index: _index)),
-          ],
-        ),
+              Expanded(child: _TabBody(index: _index)),
+            ],
+          );
+        },
       ),
       bottomNavigationBar: StudentTabBar(
         selectedIndex: _index,

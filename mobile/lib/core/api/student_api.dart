@@ -43,6 +43,7 @@ class StudentApi {
   static const consentRequestsPath = '/v1/me/consent-requests';
   static const pushTokenPath = '/v1/me/push-token';
   static const paymentTermsPath = '/v1/me/payment-terms';
+  static const attendancePath = '/v1/me/attendance';
 
   /// The paths this client calls, for the contract drift test.
   static const paths = {
@@ -378,6 +379,26 @@ class StudentApi {
       throw Failure.fromResponse(response);
     }
     return Admission.fromJson(asMap(response.data));
+  }
+
+  /// The linked admission, or the refusal, never thrown: Home shows the
+  /// rest of the student's summary either way (a 404 before the admission
+  /// is linked, a slow network).
+  Future<(Admission?, Failure?)> admissionResult() async {
+    final (data, failure) = await tryGetJsonResult(admissionPath);
+    if (failure != null) return (null, failure);
+    return (Admission.fromJson(data ?? const <String, dynamic>{}), null);
+  }
+
+  /// The attendance summary of the last 60 days (the server's default), or
+  /// the refusal, never thrown.
+  Future<(AttendanceOverall?, Failure?)> attendanceResult() async {
+    final (data, failure) = await tryGetJsonResult(attendancePath);
+    if (failure != null) return (null, failure);
+    return (
+      AttendanceOverall.fromJson(data ?? const <String, dynamic>{}),
+      null,
+    );
   }
 
   Future<List<ConsentText>> consentTexts() async {

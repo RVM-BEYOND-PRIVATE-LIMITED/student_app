@@ -71,7 +71,24 @@ void main() {
           .first,
     );
     expect((tabBar.decoration as ShapeDecoration).color, dark.shell);
-    // The summary block is the shell too, with its words on it.
+    expect(
+      Theme.of(tester.element(find.byType(HomeTab))).brightness,
+      Brightness.dark,
+    );
+    // Home's own summary block is the shell.
+    final hero = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byKey(HomeTab.heroKey),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect((hero.decoration as BoxDecoration).color, dark.shell);
+
+    // So is the shell's summary block on the other tabs, with its words.
+    await tester.tap(_tabLabel('Jobs'));
+    await tester.pumpAndSettle();
     final summary = tester.widget<DecoratedBox>(
       find
           .descendant(
@@ -83,13 +100,9 @@ void main() {
     expect((summary.decoration as BoxDecoration).color, dark.shell);
     final title = find.descendant(
       of: find.byKey(HomeShell.summaryKey),
-      matching: find.text('Home'),
+      matching: find.text('Jobs'),
     );
     expect(tester.widget<Text>(title).style?.color, dark.onShell);
-    expect(
-      Theme.of(tester.element(find.byType(HomeTab))).brightness,
-      Brightness.dark,
-    );
   });
 
   testWidgets('the tabs follow today\'s order and build only the open one', (
@@ -113,6 +126,12 @@ void main() {
       await tester.tap(_tabLabel(label));
       await tester.pumpAndSettle();
       expect(find.byType(tab), findsOneWidget);
+      if (tab == HomeTab) {
+        // Home draws its own summary block; the shell shows none.
+        expect(find.byKey(HomeShell.summaryKey), findsNothing);
+        expect(find.byKey(HomeTab.heroKey), findsOneWidget);
+        continue;
+      }
       // The summary block names the open tab, and only that one.
       expect(
         find.descendant(
@@ -217,8 +236,8 @@ void main() {
 
   // The tab change's switcher used to lay tabs out loosely and centred, so
   // a tab shorter than the space (More on a tablet) floated in the middle.
-  testWidgets('on a tablet every tab fills the space under the summary, '
-      'top first', (tester) async {
+  testWidgets('on a tablet every tab fills the space under the summary '
+      '(Home: under the app bar), top first', (tester) async {
     await _signIn(tester);
     useSurface(tester, const Size(1024, 1366));
     await tester.pumpAndSettle();
@@ -232,9 +251,12 @@ void main() {
     ]) {
       await tester.tap(_tabLabel(label));
       await tester.pumpAndSettle();
-      final summary = tester.getRect(find.byKey(HomeShell.summaryKey));
+      // Home starts right under the app bar (its own block is in it).
+      final top = tab == HomeTab
+          ? tester.getRect(find.byType(AppBar)).bottom
+          : tester.getRect(find.byKey(HomeShell.summaryKey)).bottom;
       final body = tester.getRect(find.byType(tab));
-      expect(body.top, summary.bottom, reason: label);
+      expect(body.top, top, reason: label);
       expect(body.bottom, barTop, reason: label);
       expect(body.left, 0, reason: label);
       expect(body.right, 1024, reason: label);
