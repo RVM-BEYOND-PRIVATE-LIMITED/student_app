@@ -66,6 +66,7 @@ void main() {
         'fg2 on accentTint': (p.fg2, p.accentTint),
         'fg1 on successSoft': (p.fg1, p.successSoft),
         'fg1 on yellowTint': (p.fg1, p.yellowTint),
+        // warningSoft is provisional (Q-S3): the orange tint for now.
         'fg1 on warningSoft': (p.fg1, p.warningSoft),
         'fg1 on dangerSoft': (p.fg1, p.dangerSoft),
         'fg1 on infoSoft': (p.fg1, p.infoSoft),
@@ -127,16 +128,29 @@ void main() {
     expect(l.accentDark, l.fg1, reason: 'links on white are ink');
   });
 
-  test('where the design system fails, the passing colour is used', () {
+  test('where the design system fails, the passing colour is used '
+      '(provisional, pending Q-S4 and Q-S5)', () {
     final l = StudentPalette.light;
     final d = StudentPalette.dark;
     // The focus orange is under 3:1 on white: the light ring is ink.
     expect(_contrast(l.focus, l.bg), lessThan(3));
-    expect(l.focusRing, l.fg1);
+    expect(
+      l.focusRing,
+      l.fg1,
+      reason:
+          'provisional, pending Q-S5: ink is the safe default on light '
+          'grounds until the design owner answers',
+    );
     expect(d.focusRing, d.focus);
     // The dark onDanger is made for the flat dark danger, not the fade.
     expect(_contrast(d.onDanger, d.dangerTo), lessThan(4.5));
-    expect(d.onDangerFade, d.white);
+    expect(
+      d.onDangerFade,
+      d.white,
+      reason:
+          'provisional, pending Q-S4: white is the safe default on the '
+          'danger fade until the design owner answers',
+    );
     // onYellow on the dark yellow tint is 1.28:1: ink goes there instead.
     expect(_contrast(d.onYellow, d.yellowTint), lessThan(4.5));
   });

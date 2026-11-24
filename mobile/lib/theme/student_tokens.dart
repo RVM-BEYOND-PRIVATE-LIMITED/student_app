@@ -117,6 +117,17 @@ abstract final class StudentMotion {
 ///
 /// Where a design-system colour fails, the passing one is named here:
 /// [focusRing] and [onDangerFade].
+///
+/// Provisional: three values answer open questions for the design owner,
+/// not the design system, and stay safe defaults until they are answered:
+/// * [focusRing] is ink on light grounds (Q-S5): the design system's focus
+///   orange is under 3:1 on white.
+/// * [onDangerFade] is white in both themes (Q-S4): the design system's dark
+///   on-danger fails on the danger fade.
+/// * [warningSoft] is the orange tint (Q-S3): the design system has no
+///   warning tint, and the yellow tint is for good news.
+/// Each is the accessible choice. Change it here (and [warningSoft] in
+/// student.tokens.json) once answered, with palette_contrast_test.
 @immutable
 class StudentPalette extends ThemeExtension<StudentPalette> {
   const StudentPalette({
@@ -262,6 +273,9 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
   final Color success;
   final Color successSoft;
   final Color warning;
+
+  /// The tint behind a line that needs the student. Provisional (Q-S3): the
+  /// orange tint, the same as [accentTint].
   final Color warningSoft;
   final Color danger;
   final Color dangerSoft;
@@ -362,12 +376,15 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
   /// The focus ring. The design system's `focus` orange is 2.74:1 on white,
   /// under the 3:1 a control's outline needs, so a light ground takes ink
   /// (fg1, 18.91:1); on the dark ground the orange is 6.89:1.
+  /// Provisional (Q-S5): ink is the safe default until the design owner
+  /// answers. The design system's own check box border is ink too.
   Color get focusRing => bg.computeLuminance() > 0.5 ? fg1 : focus;
 
   /// Text on the danger fade ([dangerFrom] to [dangerTo]) in both themes.
   /// The design system's dark `onDanger` (#14100F, made for the flat dark
   /// danger) is 4.14:1 and 2.18:1 on the fade's ends; white is 4.56:1 and
-  /// 8.66:1.
+  /// 8.66:1. Provisional (Q-S4): white is the safe default until the design
+  /// owner answers.
   Color get onDangerFade => white;
 
   /// The palette of the nearest [Theme]; the light one when none is set (the
