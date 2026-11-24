@@ -20,7 +20,6 @@ import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
-import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import 'api_list_screen.dart';
 
@@ -265,18 +264,6 @@ class _FeesScreenState extends State<FeesScreen> {
           final plan = (fees['plan'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
-          bool payable(Map<String, dynamic> row) =>
-              (row['balance_due_paise'] as num?)?.toInt() != 0;
-          // One fade per screen (rvm-ds@1): the instalment due first, by its
-          // date, wears it; any later one is a dark pill.
-          Map<String, dynamic>? next;
-          for (final row in plan.where(payable)) {
-            final due = '${row['due_date'] ?? ''}';
-            if (next == null ||
-                due.compareTo('${next['due_date'] ?? ''}') < 0) {
-              next = row;
-            }
-          }
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
@@ -359,15 +346,9 @@ class _FeesScreenState extends State<FeesScreen> {
                               ],
                             ),
                           ),
-                          if (identical(row, next))
-                            StudentFadeButton(
-                              onPressed: _paying ? null : () => _pay(row),
-                              // As wide as its label, beside the Expanded
-                              // column.
-                              expand: false,
-                              child: Text(tr(context, 'Pay', 'भुगतान')),
-                            )
-                          else if (payable(row))
+                          // Each instalment's Pay is the dark pill:
+                          // rvm-ds@1's Fees has no fade button.
+                          if ((row['balance_due_paise'] as num?)?.toInt() != 0)
                             FilledButton(
                               onPressed: _paying ? null : () => _pay(row),
                               // The button theme sets an infinite minimum

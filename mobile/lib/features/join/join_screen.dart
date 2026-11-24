@@ -1400,12 +1400,10 @@ class _JoinScreenState extends State<JoinScreen> {
             controlAffinity: ListTileControlAffinity.leading,
             title: Text(terms.text, style: textTheme.bodySmall),
           ),
-          // Once the registration is submitted, paying is the one main
-          // action: Save and continue is gone and Submit is done, so this
-          // is the only fade on screen.
-          StudentFadeButton(
-            onPressed: _nonRefundableAccepted ? _pay : null,
-            busy: _paying,
+          // The dark pill: rvm-ds@1's Join gives the fade only to Save and
+          // continue, and draws Pay dark.
+          FilledButton(
+            onPressed: _nonRefundableAccepted && !_paying ? _pay : null,
             child: Text(tr(context, 'Pay', 'भुगतान')),
           ),
         ] else if (_payTermsLoading)

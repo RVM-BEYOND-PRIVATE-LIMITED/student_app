@@ -9,6 +9,7 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/join/join_screen.dart';
 import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 
@@ -95,6 +96,12 @@ class _FakeApi extends StudentApi {
   /// While set, the order reply waits for it (an order in flight).
   Completer<void>? orderGate;
 
+  /// While set, a registration save waits for it (a save in flight).
+  Completer<void>? saveGate;
+
+  /// Every registration save sent (POST /v1/me/registrations).
+  final saves = <Map<String, dynamic>>[];
+
   /// What happens after a refusal, before the screen reads again.
   void Function(_FakeApi api)? onRefusal;
 
@@ -160,6 +167,20 @@ class _FakeApi extends StudentApi {
       }
       return (
         <String, dynamic>{'applied': true, 'discount_paise': 100000},
+        null,
+      );
+    }
+    if (path == '/v1/me/registrations') {
+      saves.add(Map<String, dynamic>.from(body! as Map));
+      final gate = saveGate;
+      if (gate != null) await gate.future;
+      return (
+        _registration(
+          status: 'draft',
+          termsAccepted: const [],
+          idLast4: null,
+          missing: const ['undertaking', 'id_document'],
+        ),
         null,
       );
     }
@@ -889,7 +910,45 @@ void main() {
       expect(fadeWith('Apply'), findsNothing);
     });
 
-    testWidgets('a submitted registration: Pay, not Submit or the terms', (
+    testWidgets('Save and continue shows the spinner while the save runs '
+        'and takes no second tap', (tester) async {
+      final gate = Completer<void>();
+      final api = await _open(tester, _FakeApi()..saveGate = gate);
+      await tester.tap(find.text('AutoCAD'));
+      await tester.pumpAndSettle();
+      final email = find.widgetWithText(TextField, 'Email');
+      await _scrollTo(tester, email);
+      await tester.enterText(email, 'student@example.com');
+      await _scrollTo(tester, find.text('Save and continue'));
+      final save = fadeWith('Save and continue');
+      Finder inSave(Type type) =>
+          find.descendant(of: save, matching: find.byType(type));
+
+      expect(inSave(CircularProgressIndicator), findsNothing);
+      await tester.tap(save);
+      await tester.pump();
+      expect(api.saves, hasLength(1));
+      // The fade stays, a spinner takes the label's place, and the
+      // button takes no taps.
+      expect(inSave(CircularProgressIndicator), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(inSave(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.tap(save, warnIfMissed: false);
+      await tester.pump();
+      expect(api.saves, hasLength(1));
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(api.saves, hasLength(1));
+      expect(find.text('Saved.'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    // rvm-ds@1's Join gives the fade only to Save and continue (C12) and
+    // draws Pay (C22), Submit (C20) and Accept terms (C16) as dark pills.
+    testWidgets('a submitted registration: no fade; Pay is the dark pill', (
       tester,
     ) async {
       await _open(
@@ -906,8 +965,25 @@ void main() {
       expect(fadeWith('Accept terms'), findsNothing);
 
       await _scrollTo(tester, find.text('Pay'));
-      expect(fadeWith('Pay'), findsOneWidget);
-      expect(find.byType(StudentFadeButton), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile).last);
+      await tester.pumpAndSettle();
+      await _scrollTo(tester, find.text('Pay'));
+      expect(fadeWith('Pay'), findsNothing);
+      expect(find.byType(StudentFadeButton), findsNothing);
+      final pay = find.widgetWithText(FilledButton, 'Pay');
+      expect(tester.widget<FilledButton>(pay).onPressed, isNotNull);
+      final fill =
+          find
+                  .descendant(of: pay, matching: find.byType(DecoratedBox))
+                  .evaluate()
+                  .map((e) => e.widget as DecoratedBox)
+                  .firstWhere(
+                    (box) => box.position == DecorationPosition.background,
+                  )
+                  .decoration
+              as ShapeDecoration;
+      expect(fill.color, StudentPalette.light.secondary);
+      expect(fill.gradient, isNull);
     });
   });
 }

@@ -6,6 +6,7 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/modules/core_modules_screens.dart';
 import 'package:rvm_student/features/modules/other_modules_screens.dart';
 import 'package:rvm_student/injection.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
 
 import '../../support/screen.dart';
@@ -139,7 +140,9 @@ void main() {
       expect(_fadeWith('Submit'), findsOneWidget);
     });
 
-    testWidgets('Fees: only the instalment due first wears the fade', (
+    // rvm-ds@1's Fees draws list rows and a tonal icon button, no fade
+    // button, so every instalment's Pay stays the dark pill (#102).
+    testWidgets('Fees: every Pay is the dark pill, none wears the fade', (
       tester,
     ) async {
       useSurface(tester, smallPhone);
@@ -149,7 +152,6 @@ void main() {
           'paid_paise': 0,
           'due_paise': 1500000,
           'plan': [
-            // Listed out of date order on purpose.
             {
               'due_date': '2027-01-05',
               'amount_paise': 500000,
@@ -162,8 +164,9 @@ void main() {
               'balance_due_paise': 0,
               'status': 'paid',
             },
+            // An instalment with no date is still payable, the same way.
             {
-              'due_date': '2026-12-05',
+              'due_date': null,
               'amount_paise': 500000,
               'balance_due_paise': 500000,
               'status': 'pending',
@@ -174,15 +177,28 @@ void main() {
       });
 
       expect(tester.takeException(), isNull);
-      // Two unpaid instalments, two Pay buttons, one fade.
-      expect(find.text('Pay'), findsNWidgets(2));
-      expect(find.byType(StudentFadeButton), findsOneWidget);
-      final fade = tester.getRect(find.byType(StudentFadeButton));
-      final december = tester.getRect(find.text('2026-12-05'));
-      final january = tester.getRect(find.text('2027-01-05'));
-      // On December's row, not January's.
-      expect(fade.center.dy, closeTo(december.center.dy, 30));
-      expect((fade.center.dy - january.center.dy).abs(), greaterThan(30));
+      // Two unpaid instalments, two Pay buttons, no fade.
+      expect(find.byType(StudentFadeButton), findsNothing);
+      final pays = find.widgetWithText(FilledButton, 'Pay');
+      expect(pays, findsNWidgets(2));
+      final palette = StudentPalette.light;
+      for (final pay in pays.evaluate()) {
+        final fill =
+            find
+                    .descendant(
+                      of: find.byWidget(pay.widget),
+                      matching: find.byType(DecoratedBox),
+                    )
+                    .evaluate()
+                    .map((e) => e.widget as DecoratedBox)
+                    .firstWhere(
+                      (box) => box.position == DecorationPosition.background,
+                    )
+                    .decoration
+                as ShapeDecoration;
+        expect(fill.color, palette.secondary);
+        expect(fill.gradient, isNull);
+      }
     });
   });
 }
