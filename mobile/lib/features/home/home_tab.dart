@@ -287,11 +287,12 @@ class _StatusCard extends StatelessWidget {
                     ? tr(context, 'Fee paid', 'फीस जमा')
                     : tr(context, 'Fee balance', 'फीस बाकी'),
                 // Good news is a yellow fill with ink on it; yellow and
-                // green are never text (rvm-ds@1).
+                // green are never text. A balance is danger on its tint,
+                // which passes in both themes (rvm-ds@1).
                 color: account.feeFullyPaid ? palette.onYellow : palette.danger,
                 background: account.feeFullyPaid
                     ? palette.yellow
-                    : palette.white,
+                    : palette.dangerSoft,
               ),
               StudentPill(
                 icon: account.linkState == LinkState.linked
