@@ -153,12 +153,23 @@ class _JoinScreenState extends State<JoinScreen> {
     return (courses, undertaking, registration, branches, batches);
   }
 
-  /// The payment part shows once the registration is submitted and the
-  /// server still names a joining payment for it.
+  /// The payment part offers Pay once the registration is submitted and the
+  /// server's limits leave an amount to pay (only then are the terms read).
   static bool _offersJoiningPayment(Registration? registration) =>
       registration != null &&
       registration.submitted &&
-      registration.joiningPayment != null;
+      (registration.joiningPayment?.canPay ?? false);
+
+  /// Why the server's limits allow no first payment: nothing is payable, or
+  /// the payable amount is below the server's minimum (the server refuses
+  /// every amount then: below `min_paise` or above `payable_paise`).
+  String _noPaymentLine(JoiningPayment payment) => payment.payablePaise < 1
+      ? tr(context, 'No amount is due.', 'कोई राशि बाकी नहीं है।')
+      : tr(
+          context,
+          'This amount cannot be paid in the app. Ask your centre.',
+          'यह राशि ऐप में नहीं चुकाई जा सकती। अपने सेंटर से पूछें।',
+        );
 
   /// Reads the payment terms. Payments closed (503 `MODULE_OFF`) is not an
   /// error: the payment part says so calmly and offers no Pay button.
@@ -711,7 +722,7 @@ class _JoinScreenState extends State<JoinScreen> {
       return;
     }
     if (!payment.canPay) {
-      _toast(tr(context, 'No amount is due.', 'कोई राशि बाकी नहीं है।'));
+      _toast(_noPaymentLine(payment));
       return;
     }
     final amountPaise = _paiseFromRupees(_payAmount.text);
@@ -1327,7 +1338,9 @@ class _JoinScreenState extends State<JoinScreen> {
           style: TextStyle(color: context.palette.success),
         ),
       const SizedBox(height: RvmSpacing.sm),
-      if (_paymentsOff)
+      if (!payment.canPay)
+        Text(_noPaymentLine(payment), style: textTheme.bodyMedium)
+      else if (_paymentsOff)
         Text(
           tr(
             context,

@@ -535,6 +535,47 @@ void main() {
       expect(find.text('Pay'), findsOneWidget);
     });
 
+    testWidgets('nothing payable: no amount field, no terms read, no Pay', (
+      tester,
+    ) async {
+      final api = await _open(
+        tester,
+        _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 0, min: 100000, discount: 1500000),
+          ),
+        ),
+      );
+      await _scrollTo(tester, find.text('No amount is due.'));
+
+      expect(_amountField, findsNothing);
+      expect(find.text('Pay'), findsNothing);
+      expect(api.termsReads, 0);
+    });
+
+    testWidgets('a payable amount below the server\'s minimum is not offered', (
+      tester,
+    ) async {
+      final api = await _open(
+        tester,
+        _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 50000, min: 100000, discount: 1450000),
+          ),
+        ),
+      );
+      await _scrollTo(
+        tester,
+        find.text('This amount cannot be paid in the app. Ask your centre.'),
+      );
+
+      // The server refuses every amount then (below min_paise or above
+      // payable_paise), so no "Minimum ₹1000, up to ₹500." is shown.
+      expect(_amountField, findsNothing);
+      expect(find.text('Pay'), findsNothing);
+      expect(api.termsReads, 0);
+    });
+
     testWidgets('an admission (joining_payment null) points to Fees', (
       tester,
     ) async {
