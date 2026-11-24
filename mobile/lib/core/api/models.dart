@@ -418,6 +418,71 @@ class AttendanceOverall {
   final num? percent;
 }
 
+/// `GET /v1/visitor/lectures`: one free lecture (an unlisted YouTube video
+/// for now), open to every stage, with whether this student watched it.
+class FreeLecture {
+  const FreeLecture({
+    required this.id,
+    required this.topic,
+    required this.title,
+    required this.description,
+    required this.youtubeId,
+    required this.durationMinutes,
+    required this.watched,
+  });
+
+  factory FreeLecture.fromJson(Map<String, dynamic> json) => FreeLecture(
+    id: asString(json['id']),
+    topic: asString(json['topic']),
+    title: asString(json['title']),
+    description: asStringOrNull(json['description']),
+    youtubeId: asString(json['video_youtube_id']),
+    durationMinutes: json['duration_minutes'] is num
+        ? asInt(json['duration_minutes'])
+        : null,
+    watched: asBool(json['watched']),
+  );
+
+  final String id;
+  final String topic;
+  final String title;
+  final String? description;
+  final String youtubeId;
+  final int? durationMinutes;
+  final bool watched;
+
+  /// Where the lecture plays.
+  Uri get youtubeUri => Uri.parse('https://www.youtube.com/watch?v=$youtubeId');
+}
+
+/// `GET /v1/visitor/quizzes`: one quiz. [questions] is how many it has.
+class VisitorQuiz {
+  const VisitorQuiz({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.description,
+    required this.questions,
+  });
+
+  factory VisitorQuiz.fromJson(Map<String, dynamic> json) => VisitorQuiz(
+    id: asString(json['id']),
+    kind: asString(json['kind']),
+    title: asString(json['title']),
+    description: asStringOrNull(json['description']),
+    questions: asInt(json['questions']),
+  );
+
+  final String id;
+  final String kind;
+  final String title;
+  final String? description;
+  final int questions;
+
+  /// The course quiz: its attempt names a course on sale.
+  bool get suggestsCourse => kind == 'course_suggestion';
+}
+
 /// `/v1/consent-texts`.
 class ConsentText {
   const ConsentText({

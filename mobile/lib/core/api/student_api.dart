@@ -44,6 +44,9 @@ class StudentApi {
   static const pushTokenPath = '/v1/me/push-token';
   static const paymentTermsPath = '/v1/me/payment-terms';
   static const attendancePath = '/v1/me/attendance';
+  static const visitorLecturesPath = '/v1/visitor/lectures';
+  static const visitorQuizzesPath = '/v1/visitor/quizzes';
+  static const publicBranchesPath = '/v1/public/branches';
 
   /// The paths this client calls, for the contract drift test.
   static const paths = {
@@ -397,6 +400,48 @@ class StudentApi {
     if (failure != null) return (null, failure);
     return (
       AttendanceOverall.fromJson(data ?? const <String, dynamic>{}),
+      null,
+    );
+  }
+
+  /// The free lectures (`student_visitor` module), or the refusal, never
+  /// thrown.
+  Future<(List<FreeLecture>?, Failure?)> freeLecturesResult() async {
+    final (data, failure) = await tryGetJsonResult(visitorLecturesPath);
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final row in asList(data?['lectures']))
+          FreeLecture.fromJson(asMap(row)),
+      ],
+      null,
+    );
+  }
+
+  /// The visitor quizzes (`student_visitor` module), or the refusal, never
+  /// thrown.
+  Future<(List<VisitorQuiz>?, Failure?)> visitorQuizzesResult() async {
+    final (data, failure) = await tryGetJsonResult(visitorQuizzesPath);
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final row in asList(data?['quizzes']))
+          VisitorQuiz.fromJson(asMap(row)),
+      ],
+      null,
+    );
+  }
+
+  /// The centres anyone may see (id and name), for booking a visit, or the
+  /// refusal, never thrown.
+  Future<(List<Branch>?, Failure?)> publicBranchesResult() async {
+    final (data, failure) = await tryGetJsonResult(publicBranchesPath);
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final row in asList(data?['branches']))
+          Branch.fromJson(asMap(row)),
+      ],
       null,
     );
   }

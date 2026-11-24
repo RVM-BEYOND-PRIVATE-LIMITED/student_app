@@ -26,6 +26,8 @@ import 'api_list_screen.dart';
 import '../join/join_screen.dart';
 import 'learning_quizzes.dart';
 import 'video_player_screen.dart';
+import '../visitor/visitor_actions.dart';
+import '../visitor/visitor_quiz_screen.dart';
 
 /// A screen's one main action pinned under its content, in the page
 /// colour, with the list's 24 px sides. It sits in the Scaffold's bottom
@@ -1261,119 +1263,10 @@ class _VisitorScreenState extends State<VisitorScreen> {
   }
 
   Future<void> _book(List<Map<String, dynamic>> branches) async {
-    if (branches.isEmpty) return;
-    final at = TextEditingController();
-    var kind = 'demo_class';
-    var locationId = (branches.first['id'] as num?)?.toInt();
-    DateTime? preferred;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: Text(tr(context, 'Book a visit', 'विज़िट बुक करें')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: kind,
-                decoration: InputDecoration(
-                  labelText: tr(context, 'Kind', 'प्रकार'),
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'demo_class',
-                    child: Text(tr(context, 'Demo class', 'डेमो क्लास')),
-                  ),
-                  DropdownMenuItem(
-                    value: 'centre_visit',
-                    child: Text(tr(context, 'Centre visit', 'सेंटर विज़िट')),
-                  ),
-                  DropdownMenuItem(
-                    value: 'counsellor_call',
-                    child: Text(tr(context, 'Counsellor call', 'काउंसलर कॉल')),
-                  ),
-                ],
-                onChanged: (value) =>
-                    setDialog(() => kind = value ?? 'demo_class'),
-              ),
-              DropdownButtonFormField<int>(
-                initialValue: locationId,
-                decoration: InputDecoration(
-                  labelText: tr(context, 'Centre', 'सेंटर'),
-                ),
-                items: [
-                  for (final branch in branches)
-                    DropdownMenuItem(
-                      value: (branch['id'] as num?)?.toInt(),
-                      child: Text('${branch['name'] ?? ''}'),
-                    ),
-                ],
-                onChanged: (value) => setDialog(() => locationId = value),
-              ),
-              TextField(
-                controller: at,
-                readOnly: true,
-                decoration: InputDecoration(
-                  labelText: tr(context, 'When', 'कब'),
-                  suffixIcon: const Icon(Icons.calendar_month_rounded),
-                ),
-                onTap: () async {
-                  final day = await PickedDate.pickDate(
-                    context,
-                    first: DateTime.now(),
-                    last: DateTime.now().add(const Duration(days: 90)),
-                  );
-                  if (day == null || !context.mounted) return;
-                  final time = await showTimePicker(
-                    context: context,
-                    initialTime: const TimeOfDay(hour: 10, minute: 0),
-                    helpText: tr(context, 'Pick a time', 'समय चुनें'),
-                  );
-                  if (time == null) return;
-                  final picked = DateTime(
-                    day.year,
-                    day.month,
-                    day.day,
-                    time.hour,
-                    time.minute,
-                  );
-                  setDialog(() {
-                    preferred = picked;
-                    at.text =
-                        '${PickedDate.show(context, picked)}, '
-                        '${PickedDate.showTime(context, time)}';
-                  });
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr(context, 'Cancel', 'रद्द')),
-            ),
-            FilledButton(
-              onPressed: preferred == null || locationId == null
-                  ? null
-                  : () => Navigator.pop(context, true),
-              child: Text(tr(context, 'Book', 'बुक')),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || preferred == null || locationId == null) return;
-    final result = await getIt<StudentApi>().tryPostJson('/v1/visitor/visits', {
-      'kind': kind,
-      'location_id': locationId,
-      'preferred_at': PickedDate.isoDateTimeIst(preferred!),
-    });
-    if (!mounted) return;
-    final failure = result.$2;
-    if (failure != null) {
-      showFailureSnackBar(context, failure);
-      return;
-    }
+    final booked = await bookVisit(context, [
+      for (final branch in branches) Branch.fromJson(branch),
+    ]);
+    if (!mounted || !booked) return;
     setState(() {
       _future = _load().observed();
     });
@@ -1448,19 +1341,8 @@ class _VisitorScreenState extends State<VisitorScreen> {
                                 const [])
                             .whereType<Map<String, dynamic>>())
                       ModuleCard(
-                        onTap: () async {
-                          final opened = await launchUrl(
-                            Uri.parse(
-                              'https://www.youtube.com/watch?v=${lecture['video_youtube_id']}',
-                            ),
-                          );
-                          final id = '${lecture['id'] ?? ''}';
-                          if (opened && id.isNotEmpty) {
-                            await getIt<StudentApi>().markVisitorLectureWatched(
-                              id,
-                            );
-                          }
-                        },
+                        onTap: () =>
+                            openFreeLecture(FreeLecture.fromJson(lecture)),
                         child: Row(
                           children: [
                             const Icon(Icons.play_circle_outline_rounded),
@@ -1478,7 +1360,7 @@ class _VisitorScreenState extends State<VisitorScreen> {
                       ModuleCard(
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => _QuizScreen(
+                            builder: (_) => VisitorQuizScreen(
                               id: '${quiz['id']}',
                               title: '${quiz['title'] ?? ''}',
                             ),
@@ -1585,145 +1467,6 @@ class _VisitorScreenState extends State<VisitorScreen> {
         .map((day) => names[day])
         .join(', ');
     return days;
-  }
-}
-
-class _QuizScreen extends StatefulWidget {
-  const _QuizScreen({required this.id, required this.title});
-  final String id;
-  final String title;
-  @override
-  State<_QuizScreen> createState() => _QuizScreenState();
-}
-
-class _QuizScreenState extends State<_QuizScreen> {
-  late final Future<(Map<String, dynamic>?, Failure?)> _future =
-      getIt<StudentApi>()
-          .tryGetJsonResult('/v1/visitor/quizzes/${widget.id}')
-          .observed();
-  final Map<String, String> _answers = {};
-  String? _result;
-  Map<String, dynamic>? _suggested;
-
-  Future<void> _submit() async {
-    final reply = await getIt<StudentApi>().tryPostJson(
-      '/v1/visitor/quizzes/${widget.id}/attempts',
-      {'answers': _answers},
-    );
-    if (!mounted) return;
-    final failure = reply.$2;
-    if (failure != null) {
-      showFailureSnackBar(context, failure);
-      return;
-    }
-    final result = reply.$1 ?? const <String, dynamic>{};
-    final suggested = asMap(result['suggested_course']);
-    setState(() {
-      _result = '${result['score'] ?? 0}/${result['max_score'] ?? 0}';
-      _suggested = suggested.isEmpty ? null : suggested;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-        future: _future,
-        builder: (context, snapshot) {
-          final (data, failure) = snapshot.data ?? (null, null);
-          if (failure != null) {
-            return StudentErrorState(failure: failure);
-          }
-          if (data == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final questions = (data['questions'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.lg),
-            children: [
-              for (final question in questions) ...[
-                Text(
-                  '${question['prompt'] ?? ''}',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                RadioGroup<String>(
-                  groupValue: _answers['${question['id']}'],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() => _answers['${question['id']}'] = value);
-                  },
-                  child: Column(
-                    children: [
-                      for (final option
-                          in (question['options'] as List<dynamic>? ?? const [])
-                              .whereType<Map<String, dynamic>>())
-                        RadioListTile<String>(
-                          value: '${option['key']}',
-                          title: Text('${option['label'] ?? ''}'),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              if (_result != null)
-                Text('${tr(context, 'Score', 'स्कोर')}: $_result'),
-              if (_suggested != null) ...[
-                ModuleCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tr(context, 'A course for you', 'आपके लिए एक कोर्स'),
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${_suggested!['name'] ?? ''} · '
-                        '${money((_suggested!['price_paise'] as num?)?.toInt() ?? 0)}',
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          onPressed: () async {
-                            await getIt<StudentApi>()
-                                .tryPostJson('/v1/visitor/events', {
-                                  'kind': 'want_to_join',
-                                  'course_id': '${_suggested!['id'] ?? ''}',
-                                });
-                            if (!context.mounted) return;
-                            await Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const JoinScreen(),
-                              ),
-                            );
-                          },
-                          child: Text(
-                            tr(
-                              context,
-                              'Join this course',
-                              'इस कोर्स में जुड़ें',
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              // The quiz's one main action.
-              StudentFadeButton(
-                onPressed: _submit,
-                child: Text(tr(context, 'Submit', 'जमा करें')),
-              ),
-            ],
-          );
-        },
-      ),
-    );
   }
 }
 

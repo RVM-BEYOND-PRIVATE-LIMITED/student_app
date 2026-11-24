@@ -1,5 +1,4 @@
 import 'package:core_bloc/core_bloc.dart';
-import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -23,6 +22,7 @@ import '../auth/bloc/auth_bloc.dart';
 import 'bloc/home_bloc.dart';
 import 'home_copy.dart';
 import 'home_parts.dart';
+import 'visitor_sections.dart';
 
 /// Home (student_app #2, items 4 and 12; the hand-drawn rvm-ds@1 Home of
 /// #102 and #103): the two doors for a student who has not linked an
@@ -38,7 +38,7 @@ class HomeTab extends StatefulWidget {
 
   /// The summary block (for tests).
   @visibleForTesting
-  static const heroKey = ValueKey('home-hero');
+  static const heroKey = HomeLayout.heroKey;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -78,181 +78,32 @@ class _HomeView extends StatelessWidget {
   }
 }
 
-/// Runs a read that returns its refusal, and throws the refusal, so a
-/// [LoadBloc] shows it.
-Future<T> _orThrow<T>(Future<(T?, Failure?)> read) async {
-  final (data, failure) = await read;
-  if (failure != null) throw failure;
-  if (data == null) throw const UnknownFailure();
-  return data;
-}
-
 /* ── Visitor (#103: step 16) ───────────────────────────────────────────── */
 
+/// Home for a visitor (not linked to an admission): the summary block with
+/// the two doors, the free lessons and "Before you join", each loading on
+/// its own (visitor_sections.dart), then the server's cards and the Explore
+/// list kept from today's Home.
 class _VisitorHome extends StatelessWidget {
   const _VisitorHome();
 
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        RvmSpacing.md,
-        RvmSpacing.md,
-        RvmSpacing.md,
-        RvmSpacing.xl,
-      ),
+      padding: const EdgeInsets.only(bottom: RvmSpacing.md),
       children: const [
-        _DoorsHero(),
-        SizedBox(height: RvmSpacing.md),
-        _TwoDoors(),
-        _Cards(fade: false),
-        SizedBox(height: RvmSpacing.sm),
-        _Explore(),
-      ],
-    );
-  }
-}
-
-class _DoorsHero extends StatelessWidget {
-  const _DoorsHero();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return StudentHero(
-      key: HomeTab.heroKey,
-      eyebrow: tr(context, 'Start here', 'यहाँ से शुरू करें'),
-      title: l10n.doorsTitle,
-      subtitle: l10n.doorsIntro,
-      showMark: true,
-    );
-  }
-}
-
-class _TwoDoors extends StatelessWidget {
-  const _TwoDoors();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _DoorCard(
-          step: '01',
-          icon: Icons.receipt_long_rounded,
-          title: l10n.doorPaidTitle,
-          body: l10n.doorPaidBody,
-          action: tr(context, 'Find my admission', 'मेरा एडमिशन खोजें'),
-          tone: context.palette.accentDark,
-          onTap: () => context.push(Routes.alreadyPaid),
-        ),
-        const SizedBox(height: RvmSpacing.md),
-        _DoorCard(
-          step: '02',
-          icon: Icons.school_rounded,
-          title: l10n.doorJoinTitle,
-          body: l10n.doorJoinBody,
-          action: tr(context, 'See courses and join', 'कोर्स देखें और जुड़ें'),
-          tone: context.palette.info,
-          onTap: () => context.push(Routes.joinHolding),
+        VisitorHero(),
+        HomeBody(
+          children: [
+            FreeLessonsSection(),
+            BeforeYouJoinSection(),
+            // The visitor's Home draws no cards; when the server sends one
+            // it shows here, after the drawn parts, with no skeleton.
+            _Cards(fade: false, quietWhileLoading: true),
+            _Explore(),
+          ],
         ),
       ],
-    );
-  }
-}
-
-class _DoorCard extends StatelessWidget {
-  const _DoorCard({
-    required this.step,
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.action,
-    required this.tone,
-    required this.onTap,
-  });
-
-  final String step;
-  final IconData icon;
-  final String title;
-  final String body;
-  final String action;
-  final Color tone;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = context.palette;
-    return Material(
-      color: palette.surface,
-      borderRadius: BorderRadius.circular(RvmRadii.lg),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(RvmRadii.lg),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(RvmSpacing.md),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RvmRadii.lg),
-            border: Border.all(color: palette.border),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: tone.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(RvmRadii.md),
-                ),
-                child: Icon(icon, color: tone, size: 23),
-              ),
-              const SizedBox(width: RvmSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          step,
-                          style: text.labelSmall?.copyWith(
-                            color: palette.fg3,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                        const Spacer(),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 18,
-                          color: tone,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(title, style: text.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(
-                      body,
-                      style: text.bodySmall?.copyWith(color: palette.fg2),
-                    ),
-                    const SizedBox(height: RvmSpacing.sm),
-                    Text(
-                      action,
-                      style: text.labelMedium?.copyWith(
-                        color: tone,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -277,13 +128,13 @@ class _LinkedHome extends StatelessWidget {
       providers: [
         BlocProvider(
           create: (_) =>
-              LoadBloc<Admission>(() => _orThrow(api.admissionResult()))
+              LoadBloc<Admission>(() => orThrow(api.admissionResult()))
                 ..add(const LoadRequested()),
         ),
         BlocProvider(
-          create: (_) => LoadBloc<AttendanceOverall>(
-            () => _orThrow(api.attendanceResult()),
-          )..add(const LoadRequested()),
+          create: (_) =>
+              LoadBloc<AttendanceOverall>(() => orThrow(api.attendanceResult()))
+                ..add(const LoadRequested()),
         ),
       ],
       child: ListView(
@@ -311,7 +162,7 @@ class _LinkedHero extends StatelessWidget {
     final l10n = context.l10n;
     final palette = context.palette;
     return HomeHero(
-      key: HomeTab.heroKey,
+      key: HomeLayout.heroKey,
       children: [
         HomeEndOrBelow(
           main: _Greeting(account: account),
@@ -760,16 +611,21 @@ class _HeroNumber extends StatelessWidget {
 /// Try again (C12), which reads the whole summary again.
 ///
 /// [fade]: the first proof card's Upload wears the screen's one fade (on
-/// the visitor's Home the doors already have it).
+/// the visitor's Home the "I want to join" door already has it).
 class _Cards extends StatelessWidget {
-  const _Cards({required this.fade});
+  const _Cards({required this.fade, this.quietWhileLoading = false});
 
   final bool fade;
+
+  /// No skeleton while the cards load (where cards are rare, a skeleton
+  /// that vanishes would make the page jump).
+  final bool quietWhileLoading;
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<HomeBloc>().state;
     if (state.loading) {
+      if (quietWhileLoading) return const SizedBox.shrink();
       return HomeSection(
         child: Semantics(
           label: context.l10n.loading,

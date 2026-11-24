@@ -1,7 +1,22 @@
+import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/student_tokens.dart';
+
+/// A refusal that means "this part is switched off for you" (the server's
+/// module switch), not a fault: the part hides instead of showing an error.
+bool isSwitchedOff(Failure? failure) =>
+    failure?.code == 'MODULE_OFF' || failure?.code == 'NOT_READY';
+
+/// Runs a read that returns its refusal and throws the refusal instead, so
+/// a LoadBloc shows it.
+Future<T> orThrow<T>(Future<(T?, Failure?)> read) async {
+  final (data, failure) = await read;
+  if (failure != null) throw failure;
+  if (data == null) throw const UnknownFailure();
+  return data;
+}
 
 /// The pieces of the hand-drawn Home (rvm-ds@1 `student.home_shell`): the
 /// summary block under the app bar, the light working area under it, and
@@ -16,6 +31,9 @@ abstract final class HomeLayout {
   /// The widest Home's content grows on a tablet; the shell block itself
   /// still runs edge to edge.
   static const maxWidth = 640.0;
+
+  /// The summary block, visitor's or linked (for tests).
+  static const heroKey = ValueKey('home-hero');
 }
 
 /// Keeps [child] to [HomeLayout.maxWidth], centred.
@@ -168,6 +186,56 @@ class HomeEndOrBelow extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// A section's heading in the working area (`.sect`): the h3 title and, on
+/// the far side, a muted caption. When both do not fit one line the
+/// caption goes under the title.
+class HomeSectionTitle extends StatelessWidget {
+  const HomeSectionTitle({super.key, required this.title, this.caption});
+
+  final String title;
+  final String? caption;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.end,
+      spacing: RvmSpacing.sm + RvmSpacing.xs,
+      runSpacing: 2,
+      children: [
+        Semantics(header: true, child: Text(title, style: text.titleLarge)),
+        if (caption != null) Text(caption!, style: text.labelSmall),
+      ],
+    );
+  }
+}
+
+/// Fades a section from its skeleton to what it shows (200 ms, the design
+/// system's easing); with less motion it just changes. [stateKey] names the
+/// state, so the fade runs only when the state changes.
+class HomeReveal extends StatelessWidget {
+  const HomeReveal({super.key, required this.stateKey, required this.child});
+
+  final Object stateKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return AnimatedSwitcher(
+      duration: still ? Duration.zero : StudentMotion.base,
+      switchInCurve: StudentMotion.easing,
+      switchOutCurve: StudentMotion.easing,
+      layoutBuilder: (current, previous) => Stack(
+        alignment: AlignmentDirectional.topStart,
+        children: [...previous, ?current],
+      ),
+      child: KeyedSubtree(key: ValueKey(stateKey), child: child),
     );
   }
 }
