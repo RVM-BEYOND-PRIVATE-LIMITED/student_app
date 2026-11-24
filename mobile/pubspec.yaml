@@ -92,37 +92,43 @@ flutter:
 
   assets:
     # The fonts' licences, shown on the app's licence page.
-    - assets/fonts/Geist/OFL.txt
-    - assets/fonts/Fraunces/OFL.txt
+    - assets/fonts/Outfit/OFL.txt
+    - assets/fonts/Inter/OFL.txt
+    - assets/fonts/JetBrainsMono/OFL.txt
     - assets/fonts/NotoSansDevanagari/OFL.txt
 
   # Bundled, never downloaded (item 8). Each file is declared once, at its
   # real weight: a weight without its own file is matched to the nearest real
-  # one instead of being drawn from the wrong outlines.
+  # one instead of being drawn from the wrong outlines. The weights are
+  # rvm-ds@1's (student_app #102); nothing else is bundled.
   # Sources and checksums: assets/fonts/SOURCES.md.
   fonts:
-    - family: Geist
+    - family: Outfit
       fonts:
-        - asset: assets/fonts/Geist/Geist-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Geist/Geist-Medium.ttf
+        - asset: assets/fonts/Outfit/Outfit-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Geist/Geist-SemiBold.ttf
+        - asset: assets/fonts/Outfit/Outfit-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/Geist/Geist-Bold.ttf
-          weight: 700
-    - family: GeistMono
+    - family: Inter
       fonts:
-        - asset: assets/fonts/GeistMono/GeistMono-Medium.ttf
-          weight: 500
-    - family: Fraunces
-      fonts:
-        - asset: assets/fonts/Fraunces/Fraunces9pt-Regular.ttf
+        - asset: assets/fonts/Inter/Inter-Regular.ttf
           weight: 400
+        - asset: assets/fonts/Inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Inter/Inter-ExtraBold.ttf
+          weight: 800
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono/JetBrainsMono-Bold.ttf
+          weight: 700
     - family: NotoSansDevanagari
       fonts:
-        - asset: assets/fonts/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf
-          weight: 400
         - asset: assets/fonts/NotoSansDevanagari/NotoSansDevanagari-Medium.ttf
           weight: 500
         - asset: assets/fonts/NotoSansDevanagari/NotoSansDevanagari-SemiBold.ttf

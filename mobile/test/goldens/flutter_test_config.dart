@@ -7,10 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Set-up for every test in test/goldens/ (student_app #11).
 ///
-/// 1. The app's bundled fonts are loaded, so the goldens show real Geist,
-///    Fraunces and Noto Sans Devanagari letters and Material icons. Without
-///    this, flutter_test draws every letter as the same square box, and a
-///    clipped Hindi vowel sign could never show.
+/// 1. The app's bundled fonts are loaded, so the goldens show real Outfit,
+///    Inter, JetBrains Mono and Noto Sans Devanagari letters and Material
+///    icons. Without this, flutter_test draws every letter as the same
+///    square box, and a clipped Hindi vowel sign could never show.
 /// 2. Images are compared with a small tolerance for anti-aliasing noise.
 ///    The goldens are made and checked on Linux only (the CI runner's OS):
 ///    other systems draw text a little differently.

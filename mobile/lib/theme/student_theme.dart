@@ -6,92 +6,88 @@ import 'package:flutter/services.dart';
 
 import 'student_tokens.dart';
 
-/// The student app's type scale: the handoff's families (Geist for UI text,
-/// Fraunces for English screen titles) on core_ui's text-theme roles.
+/// The student app's type scale: rvm-ds@1's (student_app #102) on
+/// Material's text-theme roles. Headings are Outfit, all other text Inter,
+/// and Noto Sans Devanagari draws Hindi in every family (the fallback).
+///
+/// | Role | rvm-ds@1 | Font, size/line, weight, tracking |
+/// | --- | --- | --- |
+/// | displaySmall | display | Outfit 40/44, 600, -0.02 em |
+/// | headlineMedium | h1 | Outfit 28/32, 600, -0.02 em |
+/// | headlineSmall | h2 | Outfit 22/26, 600, -0.02 em |
+/// | titleLarge | h3 | Outfit 18/22, 600, -0.01 em |
+/// | titleMedium, titleSmall | body, strong | Inter 15/22, 700 |
+/// | bodyLarge, bodyMedium | body | Inter 15/22, 500 |
+/// | bodySmall | body-sm | Inter 13/19, 500, muted |
+/// | labelLarge | button | Inter 15/22, 700 |
+/// | labelMedium | label | Inter 13/16, 700, muted |
+/// | labelSmall | caption | Inter 12/16, 600, muted |
+///
+/// The design system has no 14 px text, so Material's medium roles take
+/// its body size; a strong line (a card's heading, a list row's title) is
+/// body at 700.
 ///
 /// Hindi needs more room than English: Devanagari vowel signs rise above
 /// the letters and below the line. A Hindi theme therefore uses taller
-/// lines, no tight letter spacing (it would crowd joined letters), and Geist
-/// instead of Fraunces for titles, since titles are Devanagari there anyway.
+/// lines and no tight letter spacing (it would crowd joined letters).
 abstract final class StudentType {
   static TextTheme textTheme({
     required bool devanagari,
     StudentPalette? palette,
   }) {
     final p = palette ?? StudentPalette.light;
-    final titleFamily = devanagari ? StudentFonts.sans : StudentFonts.serif;
-    final titleWeight = devanagari ? FontWeight.w600 : FontWeight.w400;
 
+    // Size and line in logical pixels and tracking in em, as the design
+    // system gives them.
     TextStyle style(
       String family,
       double size,
-      FontWeight weight,
-      double height, {
-      double spacing = 0,
+      double line,
+      FontWeight weight, {
+      double tracking = 0,
       Color? color,
     }) => TextStyle(
       fontFamily: family,
       fontFamilyFallback: StudentFonts.fallback,
       fontSize: size,
       fontWeight: weight,
-      height: devanagari ? math.max(height + 0.1, 1.4) : height,
+      height: devanagari ? math.max(line / size + 0.1, 1.4) : line / size,
       leadingDistribution: TextLeadingDistribution.even,
-      letterSpacing: devanagari ? 0 : spacing,
+      letterSpacing: devanagari ? 0 : tracking * size,
       color: color ?? p.fg1,
     );
 
+    const display = StudentFonts.display;
+    const sans = StudentFonts.sans;
     return TextTheme(
-      displaySmall: style(titleFamily, 30, titleWeight, 1.15, spacing: -0.6),
-      headlineMedium: style(titleFamily, 26, titleWeight, 1.15, spacing: -0.5),
-      headlineSmall: style(titleFamily, 22, titleWeight, 1.2, spacing: -0.3),
-      titleLarge: style(
-        StudentFonts.sans,
-        18,
-        FontWeight.w600,
-        1.3,
-        spacing: -0.2,
-      ),
-      titleMedium: style(StudentFonts.sans, 15, FontWeight.w600, 1.35),
-      titleSmall: style(StudentFonts.sans, 14, FontWeight.w600, 1.35),
-      bodyLarge: style(StudentFonts.sans, 15, FontWeight.w400, 1.55),
-      bodyMedium: style(StudentFonts.sans, 14, FontWeight.w400, 1.55),
-      bodySmall: style(
-        StudentFonts.sans,
-        12.5,
-        FontWeight.w400,
-        1.5,
-        color: p.fg2,
-      ),
-      labelLarge: style(StudentFonts.sans, 15, FontWeight.w600, 1.3),
-      labelMedium: style(
-        StudentFonts.sans,
-        12.5,
-        FontWeight.w500,
-        1.35,
-        color: p.fg2,
-      ),
-      labelSmall: style(
-        StudentFonts.mono,
-        11,
-        FontWeight.w500,
-        1.4,
-        spacing: 0.3,
-        color: p.fg2,
-      ),
+      displaySmall: style(display, 40, 44, FontWeight.w600, tracking: -0.02),
+      headlineMedium: style(display, 28, 32, FontWeight.w600, tracking: -0.02),
+      headlineSmall: style(display, 22, 26, FontWeight.w600, tracking: -0.02),
+      titleLarge: style(display, 18, 22, FontWeight.w600, tracking: -0.01),
+      titleMedium: style(sans, 15, 22, FontWeight.w700),
+      titleSmall: style(sans, 15, 22, FontWeight.w700),
+      bodyLarge: style(sans, 15, 22, FontWeight.w500),
+      bodyMedium: style(sans, 15, 22, FontWeight.w500),
+      bodySmall: style(sans, 13, 19, FontWeight.w500, color: p.fg2),
+      labelLarge: style(sans, 15, 22, FontWeight.w700),
+      labelMedium: style(sans, 13, 16, FontWeight.w700, color: p.fg2),
+      labelSmall: style(sans, 12, 16, FontWeight.w600, color: p.fg2),
     );
   }
 
-  /// Technical values (request ids, versions, addresses) in Geist Mono.
+  /// Numbers that must line up and technical values (request ids,
+  /// versions, addresses) in JetBrains Mono: the design system's mono,
+  /// caption size, 700.
   static TextStyle data({
-    double size = 13,
+    double size = 12,
     Color? color,
     StudentPalette? palette,
   }) => TextStyle(
     fontFamily: StudentFonts.mono,
     fontFamilyFallback: StudentFonts.fallback,
     fontSize: size,
-    fontWeight: FontWeight.w500,
-    height: 1.4,
+    fontWeight: FontWeight.w700,
+    height: 16 / 12,
     color: color ?? (palette ?? StudentPalette.light).fg1,
   );
 }

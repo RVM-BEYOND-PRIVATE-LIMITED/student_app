@@ -2,20 +2,24 @@ import 'package:flutter/material.dart';
 
 import 'student_tokens.g.dart';
 
-/// The bundled font families (pubspec.yaml, assets/fonts/SOURCES.md).
+/// The bundled font families (pubspec.yaml, assets/fonts/SOURCES.md): the
+/// rvm-ds@1 fonts (student_app #102).
 abstract final class StudentFonts {
-  /// UI text: every English word and every digit.
-  static const sans = 'Geist';
+  /// Headings and big numbers (Outfit 500 and 600).
+  static const display = 'Outfit';
 
-  /// Technical values: request ids, versions, addresses.
-  static const mono = 'GeistMono';
+  /// Body text, buttons and labels: every other English word and digit
+  /// (Inter 400 to 800).
+  static const sans = 'Inter';
 
-  /// Screen titles in English.
-  static const serif = 'Fraunces';
+  /// Numbers that must line up and technical values: request ids,
+  /// versions, addresses, times (JetBrains Mono 500 and 700).
+  static const mono = 'JetBrainsMono';
 
-  /// Hindi. Geist and Fraunces have no Devanagari, and Noto Sans Devanagari
-  /// has no Latin letters, so every style lists this as its fallback: each
-  /// character is drawn from the first family that has it.
+  /// Hindi (Noto Sans Devanagari 500 to 700). Outfit, Inter and JetBrains
+  /// Mono have no Devanagari, and Outfit and JetBrains Mono no rupee sign,
+  /// so every style lists this as its fallback: each character is drawn
+  /// from the first family that has it.
   static const devanagari = 'NotoSansDevanagari';
 
   static const fallback = [devanagari];

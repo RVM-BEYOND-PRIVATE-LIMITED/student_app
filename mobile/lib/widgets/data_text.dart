@@ -4,8 +4,8 @@ import '../theme/student_theme.dart';
 import '../theme/student_tokens.dart';
 
 /// A technical value (a request id, a version, an address, an issue number)
-/// in Geist Mono. It is data, not wording, so it is shown as it is in every
-/// language, and the student can select it to copy it.
+/// in JetBrains Mono. It is data, not wording, so it is shown as it is in
+/// every language, and the student can select it to copy it.
 class DataText extends StatelessWidget {
   const DataText(
     this.value, {

@@ -103,6 +103,9 @@ void main() {
       final phone = FakeSecureStore({LanguageStore.key: 'en'});
       await AppHarness(store: phone).launch(tester);
 
+      // Welcome scrolls: the button can sit below the fold.
+      await tester.ensureVisible(find.text(l10n.en.changeLanguage));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.en.changeLanguage));
       await tester.pumpAndSettle();
       await tester.tap(find.text('हिन्दी'));
@@ -111,7 +114,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.text(l10n.hi.welcomeTitle), findsOneWidget);
+      // Welcome keeps its scroll position, so the title may be above it.
+      expect(
+        find.text(l10n.hi.welcomeTitle, skipOffstage: false),
+        findsOneWidget,
+      );
       expect(phone.values[LanguageStore.key], 'hi');
     });
   });
@@ -359,6 +366,8 @@ void main() {
       ).launch(tester);
 
       await _send(tester);
+      await tester.ensureVisible(find.text(l10n.en.changeLanguage));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.en.changeLanguage));
       await tester.pumpAndSettle();
       await tester.tap(find.text('हिन्दी'));

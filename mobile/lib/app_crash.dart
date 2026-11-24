@@ -262,8 +262,10 @@ class SafeErrorView extends StatelessWidget {
                   style: TextStyle(
                     fontFamily: StudentFonts.sans,
                     fontFamilyFallback: StudentFonts.fallback,
+                    // The design system's body: 15/22, 500.
                     fontSize: 15,
-                    height: 1.5,
+                    fontWeight: FontWeight.w500,
+                    height: 22 / 15,
                     color: context.palette.fg1,
                   ),
                 ),

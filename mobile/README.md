@@ -338,9 +338,9 @@ inside the App Bundle.
   (`l10n.yaml` writes `build/untranslated_messages.json`; it must stay `{}`).
 - The language is chosen on first launch, saved on the phone (survives a
   restart) and sent as `Accept-Language` on every request.
-- Fonts are bundled, never downloaded: Geist, Geist Mono, Fraunces and Noto
-  Sans Devanagari, all SIL OFL 1.1. Sources, pinned versions and checksums:
-  `assets/fonts/SOURCES.md`.
+- Fonts are bundled, never downloaded: Outfit, Inter, JetBrains Mono and
+  Noto Sans Devanagari (rvm-ds@1, #102), all SIL OFL 1.1. Sources, pinned
+  versions and checksums: `assets/fonts/SOURCES.md`.
 - Hindi wording is a draft until the Hindi reviewer reads it (student_app
   #1).
 
