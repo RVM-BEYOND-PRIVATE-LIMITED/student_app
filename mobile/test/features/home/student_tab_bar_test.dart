@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/features/home/student_tab_bar.dart';
 import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
 
+import '../../support/bundled_fonts.dart';
 import '../../support/screen.dart';
 
 const _english = [
@@ -92,6 +94,26 @@ Color? _labelColour(WidgetTester tester, String label) =>
 FontWeight? _labelWeight(WidgetTester tester, String label) =>
     tester.widget<Text>(find.text(label)).style?.fontWeight;
 
+/// The size a label is drawn at: its font size times the text scaler it
+/// is laid out with, times any shrink from the guard around it.
+double _drawnSize(WidgetTester tester, String label) {
+  final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+  final laidOut = paragraph.textScaler.scale(paragraph.text.style!.fontSize!);
+  // On screen, so a shrink from the FittedBox counts.
+  final drawn = tester.getRect(find.text(label)).height;
+  final natural = paragraph.size.height;
+  return laidOut * drawn / natural;
+}
+
+/// The press tint on [label]'s tab, if any.
+Color? _tint(WidgetTester tester, String label) => tester
+    .widgetList<DecoratedBox>(
+      find.descendant(of: _tab(label), matching: find.byType(DecoratedBox)),
+    )
+    .where((box) => box.position == DecorationPosition.foreground)
+    .map((box) => (box.decoration as ShapeDecoration).color)
+    .single;
+
 void _lessMotion(WidgetTester tester) {
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
@@ -100,6 +122,10 @@ void _lessMotion(WidgetTester tester) {
 
 void main() {
   final light = StudentPalette.light;
+
+  // Real Inter and Noto Sans Devanagari letters, so the widths the labels
+  // are fitted to are the phone's, not flutter_test's square boxes.
+  setUpAll(loadBundledFonts);
 
   group('the look (rvm-ds@1 tab bar)', () {
     testWidgets('a dark bar with rounded ends, 12 in and 4 up, tabs 62 high', (
@@ -222,6 +248,30 @@ void main() {
       await press.up();
       await tester.pumpAndSettle();
       expect(scaleOf().scale, 1);
+    });
+
+    testWidgets('with less motion a press tints the tab instead', (
+      tester,
+    ) async {
+      _lessMotion(tester);
+      await tester.pumpWidget(_screen());
+      expect(_tint(tester, 'Jobs'), isNull);
+
+      final press = await tester.startGesture(
+        tester.getCenter(find.text('Jobs')),
+      );
+      await tester.pump();
+      final scale = tester.widget<AnimatedScale>(
+        find.descendant(of: _tab('Jobs'), matching: find.byType(AnimatedScale)),
+      );
+      expect(scale.scale, 1);
+      expect(_tint(tester, 'Jobs'), light.onShell.withValues(alpha: 0.12));
+      expect(_tint(tester, 'Home'), isNull);
+
+      await press.up();
+      await tester.pump();
+      expect(_tint(tester, 'Jobs'), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
     });
 
     testWidgets('the keyboard reaches each tab and Enter opens it', (
@@ -348,6 +398,79 @@ void main() {
         });
       }
     }
+
+    // One size for all four labels: a long one shrinks every label alike,
+    // and the size stops growing at 1.3 times (#102 review).
+    for (final (name, tabs, locale) in [
+      ('English', _english, english),
+      ('Hindi', _hindi, hindi),
+      ('long Hindi', _long, hindi),
+    ]) {
+      for (final scale in [2.0, 3.0]) {
+        testWidgets('$name at 320 x 568 and ${scale}x text: every label is '
+            'drawn at the same size, at most 1.3 times 11 px', (tester) async {
+          useSurface(tester, const Size(320, 568));
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpWidget(_screen(tabs: tabs, locale: locale));
+          await tester.pumpAndSettle();
+
+          final sizes = [for (final tab in tabs) _drawnSize(tester, tab.label)];
+          for (final size in sizes) {
+            expect(size, closeTo(sizes.first, 0.01), reason: '$sizes');
+            expect(
+              size,
+              lessThanOrEqualTo(
+                StudentTabBar.labelFontSize * StudentTabBar.maxLabelTextScale +
+                    0.01,
+              ),
+            );
+          }
+          final heights = {
+            for (final tab in tabs)
+              tester.getRect(find.text(tab.label)).height.toStringAsFixed(2),
+          };
+          expect(heights, hasLength(1));
+
+          // Opening another tab (800 in place of 600) changes no size.
+          await tester.tap(find.text(tabs[3].label));
+          await tester.pumpAndSettle();
+          for (final tab in tabs) {
+            expect(_drawnSize(tester, tab.label), closeTo(sizes.first, 0.01));
+          }
+        });
+      }
+    }
+
+    testWidgets('English at 360 x 640 and 3x text: the labels grow to 1.3 '
+        'times, no further', (tester) async {
+      useSurface(tester, const Size(360, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(_screen());
+      await tester.pumpAndSettle();
+
+      for (final tab in _english) {
+        expect(
+          _drawnSize(tester, tab.label),
+          closeTo(
+            StudentTabBar.labelFontSize * StudentTabBar.maxLabelTextScale,
+            0.01,
+          ),
+        );
+      }
+    });
+
+    testWidgets('at 1x text the labels are the design system\'s 11 px', (
+      tester,
+    ) async {
+      useSurface(tester, const Size(360, 640));
+      await tester.pumpWidget(_screen(tabs: _hindi, locale: hindi));
+
+      for (final tab in _hindi) {
+        expect(_drawnSize(tester, tab.label), closeTo(11, 0.01));
+      }
+    });
 
     testWidgets('a phone inset at the bottom lifts the bar above it', (
       tester,
