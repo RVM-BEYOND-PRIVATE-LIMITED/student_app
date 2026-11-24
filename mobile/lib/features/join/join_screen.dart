@@ -205,7 +205,12 @@ class _JoinScreenState extends State<JoinScreen> {
   /// Reads the registration again, for the server's current joining limits
   /// (after a referral code, or after the server refused an amount).
   /// [resetAmount] puts the amount back to the new `payable_paise`.
-  Future<void> _rereadRegistration({bool resetAmount = false}) async {
+  ///
+  /// Only the payment part takes the new reply ([_applyJoiningPayment]): a
+  /// referral code can be applied at any time before admission, and what the
+  /// student has ticked or typed and not saved yet (the undertaking terms,
+  /// the ID type, the ID's last 4) must not be put back to the server's copy.
+  Future<void> _rereadJoiningPayment({bool resetAmount = false}) async {
     final (json, failure) = await getIt<StudentApi>().tryGetJsonResult(
       '/v1/me/registrations',
     );
@@ -215,11 +220,28 @@ class _JoinScreenState extends State<JoinScreen> {
       return;
     }
     setState(
-      () => _applyRegistration(
+      () => _applyJoiningPayment(
         Registration.fromJson(json),
         resetAmount: resetAmount,
       ),
     );
+  }
+
+  /// Takes a fresh registration for its `joining_payment` only. The form's
+  /// fields, the ticked terms, the ID type and the ID's last 4 keep what the
+  /// student has on screen.
+  void _applyJoiningPayment(Registration fresh, {bool resetAmount = false}) {
+    _registration = fresh;
+    _setPayAmount(fresh.joiningPayment, reset: resetAmount);
+  }
+
+  /// The first amount is the server's payable amount, with any referral
+  /// discount already off; nothing is subtracted here. It is set once, and
+  /// again only when [reset] asks for the new `payable_paise`.
+  void _setPayAmount(JoiningPayment? payment, {bool reset = false}) {
+    if (payment == null || (!reset && _amountInitialized)) return;
+    _payAmount.text = _rupeesText(payment.payablePaise);
+    _amountInitialized = true;
   }
 
   /// Whole rupees, or rupees and paise, as the student types them (a comma
@@ -254,10 +276,7 @@ class _JoinScreenState extends State<JoinScreen> {
     });
   }
 
-  void _applyRegistration(
-    Registration? registration, {
-    bool resetAmount = false,
-  }) {
+  void _applyRegistration(Registration? registration) {
     _registration = registration;
     if (registration == null) return;
     _name.text = registration.studentName ?? '';
@@ -280,13 +299,7 @@ class _JoinScreenState extends State<JoinScreen> {
     _terms
       ..clear()
       ..addAll(registration.termsAccepted);
-    // The first amount is the server's payable amount, with any referral
-    // discount already off; nothing is subtracted here.
-    final payment = registration.joiningPayment;
-    if (payment != null && (resetAmount || !_amountInitialized)) {
-      _payAmount.text = _rupeesText(payment.payablePaise);
-      _amountInitialized = true;
-    }
+    _setPayAmount(registration.joiningPayment);
     _syncVideoClock();
   }
 
@@ -437,7 +450,7 @@ class _JoinScreenState extends State<JoinScreen> {
     // The server takes the discount off the registration's joining payment,
     // so read its new limits instead of subtracting here.
     if (applied && _registration != null) {
-      await _rereadRegistration(resetAmount: true);
+      await _rereadJoiningPayment(resetAmount: true);
     }
   }
 
@@ -775,9 +788,9 @@ class _JoinScreenState extends State<JoinScreen> {
             setState(() => _nonRefundableAccepted = false);
             await _readPaymentTerms();
           case PaymentRefusal.amountAboveDue:
-            await _rereadRegistration(resetAmount: true);
+            await _rereadJoiningPayment(resetAmount: true);
           default:
-            await _rereadRegistration();
+            await _rereadJoiningPayment();
         }
         return;
       }
@@ -1302,10 +1315,14 @@ class _JoinScreenState extends State<JoinScreen> {
   /// amount from `min_paise` to `payable_paise`, the server's terms text
   /// beside the tick, and Pay.
   List<Widget> _joiningPayment(Registration registration) {
+    if (!registration.submitted) return const [];
     final payment = registration.joiningPayment;
     if (payment == null) {
-      // Null once the account has an admission: the fee is on Fees now.
-      if (!registration.admitted) return const [];
+      // Null once the account has an admission: the fee is on Fees now. The
+      // server says so as soon as the account is linked to an admission
+      // ("I have already paid"), while this registration can still read
+      // 'submitted' (Scheduler_Backend `student/routes/joining.js`,
+      // `joiningPayment`), so not only for an 'admitted' one.
       return [
         Text(
           tr(

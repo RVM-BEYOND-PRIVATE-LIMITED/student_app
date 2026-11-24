@@ -10,11 +10,12 @@ const hindi = Locale('hi');
 /// A small phone, so a widget that overflows on cheap hardware fails here.
 const smallPhone = Size(320, 640);
 
-/// Wraps [child] in the app's theme and translations for [locale].
-Widget localized(Widget child, {Locale locale = english}) {
+/// Wraps [child] in the app's theme and translations for [locale]. [theme]
+/// replaces the light theme, for example `StudentTheme.dark()`.
+Widget localized(Widget child, {Locale locale = english, ThemeData? theme}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: StudentTheme.forLanguageCode(locale.languageCode),
+    theme: theme ?? StudentTheme.forLanguageCode(locale.languageCode),
     locale: locale,
     supportedLocales: AppLocalizations.supportedLocales,
     localizationsDelegates: AppLocalizations.localizationsDelegates,

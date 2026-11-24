@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:core_network/core_network.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -5,14 +7,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/join/join_screen.dart';
 import 'package:rvm_student/injection.dart';
+import 'package:rvm_student/theme/student_theme.dart';
 
 import '../../support/screen.dart';
 
 /// A submitted registration, as `GET /v1/me/registrations` answers it, with
 /// the server's joining limits (contract 0.35.0) when [payment] is given.
+/// A 'draft' one has no submitted_at; [termsAccepted], [idLast4] and
+/// [missing] are the server's copy of the undertaking and ID parts.
 Map<String, dynamic> _registration({
   Map<String, dynamic>? payment,
   String status = 'submitted',
+  List<String> termsAccepted = const ['fees'],
+  String? idLast4 = '1234',
+  List<String> missing = const [],
 }) => {
   'id': '11111111-1111-4111-8111-111111111111',
   'status': status,
@@ -33,11 +41,11 @@ Map<String, dynamic> _registration({
     'version': 1,
     'video_started_at': '2026-11-20T09:00:00Z',
     'video_completed_at': '2026-11-20T09:10:00Z',
-    'terms_accepted': ['fees'],
+    'terms_accepted': termsAccepted,
   },
-  'id_document': {'last4': '1234'},
-  'submitted_at': '2026-11-20T10:00:00Z',
-  'missing': <String>[],
+  'id_document': idLast4 == null ? null : {'last4': idLast4},
+  'submitted_at': status == 'draft' ? null : '2026-11-20T10:00:00Z',
+  'missing': missing,
   'joining_payment': payment,
 };
 
@@ -67,6 +75,7 @@ class _FakeApi extends StudentApi {
     this.termsFailure,
     this.registrationAfterReferral,
     List<Failure>? orderFailures,
+    this.undertakingTerm = 'Fees are non-refundable.',
   }) : terms = terms ?? _terms(1, 'Server terms, version 1.'),
        orderFailures = orderFailures ?? [],
        super(Dio());
@@ -76,6 +85,12 @@ class _FakeApi extends StudentApi {
   Failure? termsFailure;
   final Map<String, dynamic>? registrationAfterReferral;
   final List<Failure> orderFailures;
+
+  /// The undertaking's one term, as `GET /v1/undertaking/current` names it.
+  final String undertakingTerm;
+
+  /// While set, the order reply waits for it (an order in flight).
+  Completer<void>? orderGate;
 
   /// What happens after a refusal, before the screen reads again.
   void Function(_FakeApi api)? onRefusal;
@@ -95,7 +110,7 @@ class _FakeApi extends StudentApi {
       'version': 1,
       'video': {'youtube_id': 'abcDEF12345', 'seconds': 420},
       'terms': [
-        {'key': 'fees', 'text': 'Fees are non-refundable.', 'required': true},
+        {'key': 'fees', 'text': undertakingTerm, 'required': true},
       ],
     },
     '/v1/branches' => {
@@ -147,6 +162,8 @@ class _FakeApi extends StudentApi {
     }
     if (path == '/v1/me/payment-orders') {
       orders.add(Map<String, dynamic>.from(body! as Map));
+      final gate = orderGate;
+      if (gate != null) await gate.future;
       if (orderFailures.isNotEmpty) {
         final failure = orderFailures.removeAt(0);
         onRefusal?.call(this);
@@ -172,12 +189,15 @@ Future<_FakeApi> _open(
   WidgetTester tester,
   _FakeApi api, {
   Locale locale = english,
+  ThemeData? theme,
 }) async {
   useSurface(tester, smallPhone);
   await getIt.reset();
   addTearDown(getIt.reset);
   getIt.registerSingleton<StudentApi>(api);
-  await tester.pumpWidget(localized(const JoinScreen(), locale: locale));
+  await tester.pumpWidget(
+    localized(const JoinScreen(), locale: locale, theme: theme),
+  );
   await tester.pumpAndSettle();
   return api;
 }
@@ -246,8 +266,10 @@ void main() {
       await _open(
         tester,
         _FakeApi(
+          // payable_paise is not the total less the discount, so a limit
+          // worked out in the app (₹15000 - ₹1000) cannot pass.
           registration: _registration(
-            payment: _limits(payable: 1400000, min: 50000, discount: 100000),
+            payment: _limits(payable: 1350000, min: 50000, discount: 100000),
           ),
         ),
       );
@@ -255,10 +277,11 @@ void main() {
 
       // The server's numbers, as given: not the app's old ₹1000 minimum and
       // not the total less a discount worked out here.
-      expect(find.text('Minimum ₹500, up to ₹14000.'), findsOneWidget);
+      expect(find.text('Minimum ₹500, up to ₹13500.'), findsOneWidget);
+      expect(find.textContaining('₹14000'), findsNothing);
       expect(find.text('Referral discount: ₹1000'), findsOneWidget);
       expect(find.text('Total: ₹15000'), findsOneWidget);
-      expect(tester.widget<TextField>(_amountField).controller!.text, '14000');
+      expect(tester.widget<TextField>(_amountField).controller!.text, '13500');
       expect(tester.takeException(), isNull);
     });
 
@@ -343,8 +366,10 @@ void main() {
           registration: _registration(
             payment: _limits(payable: 1500000, min: 100000),
           ),
+          // The code's reply names a ₹1000 discount; the server's new
+          // payable is not ₹15000 less that, so only a re-read shows ₹13500.
           registrationAfterReferral: _registration(
-            payment: _limits(payable: 1400000, min: 100000, discount: 100000),
+            payment: _limits(payable: 1350000, min: 100000, discount: 100000),
           ),
         ),
       );
@@ -356,9 +381,58 @@ void main() {
 
       expect(api.registrationReads, readsBefore + 1);
       await _scrollTo(tester, _amountField);
-      expect(find.text('Minimum ₹1000, up to ₹14000.'), findsOneWidget);
+      expect(find.text('Minimum ₹1000, up to ₹13500.'), findsOneWidget);
+      expect(find.textContaining('₹14000'), findsNothing);
       expect(find.text('Referral discount: ₹1000'), findsOneWidget);
-      expect(tester.widget<TextField>(_amountField).controller!.text, '14000');
+      expect(tester.widget<TextField>(_amountField).controller!.text, '13500');
+    });
+
+    testWidgets('a referral code on a draft keeps the unsaved tick and ID', (
+      tester,
+    ) async {
+      // A code can be applied at any time before admission. Re-reading the
+      // limits must not put the undertaking and ID parts back to the
+      // server's copy while the student has not saved them yet.
+      Map<String, dynamic> draft(int payable, int discount) => _registration(
+        status: 'draft',
+        payment: _limits(payable: payable, min: 100000, discount: discount),
+        termsAccepted: const [],
+        idLast4: null,
+        missing: const ['terms', 'id_document'],
+      );
+      final api = await _open(
+        tester,
+        _FakeApi(
+          registration: draft(1500000, 0),
+          registrationAfterReferral: draft(1350000, 100000),
+        ),
+      );
+      final term = find.widgetWithText(
+        CheckboxListTile,
+        'Fees are non-refundable.',
+      );
+      final last4 = find.widgetWithText(
+        TextField,
+        'Last 4 characters of the ID',
+      );
+      await _scrollTo(tester, term);
+      await tester.tap(term);
+      await tester.pumpAndSettle();
+      await _scrollTo(tester, last4);
+      await tester.enterText(last4, '9876');
+      await tester.pumpAndSettle();
+
+      await _scrollTo(tester, find.text('Apply'), delta: -200);
+      await tester.enterText(find.byType(TextField).first, 'RVMA2B3C4');
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+
+      expect(api.registrationReads, 2);
+      await _scrollTo(tester, term);
+      expect(tester.widget<CheckboxListTile>(term).value, isTrue);
+      await _scrollTo(tester, last4);
+      expect(tester.widget<TextField>(last4).controller!.text, '9876');
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('ACCEPTANCE_REQUIRED reads the terms again and unticks', (
@@ -468,8 +542,14 @@ void main() {
     ) async {
       final api = _FakeApi(
         registration: _registration(
-          payment: _limits(payable: 1500000, min: 100000),
+          payment: _limits(payable: 1500000, min: 100000, discount: 100000),
         ),
+        terms: {
+          'version': 1,
+          'language': 'hi',
+          'text': 'हर भुगतान कोर्स फ़ीस का हिस्सा है।',
+        },
+        undertakingTerm: 'फ़ीस वापस नहीं होती।',
         orderFailures: [
           _refusal(
             400,
@@ -484,6 +564,13 @@ void main() {
 
       expect(find.text('यह राशि कोर्स फ़ीस से ज़्यादा है।'), findsOneWidget);
       expect(find.text('That is more than the course fee.'), findsNothing);
+      // The payment part and the refusal are all Hindi. 'PDF' (the signed
+      // undertaking's button) and the ID type 'Aadhaar' sit above the
+      // payment part and are not part of this change.
+      expect(
+        englishOnScreen(tester, allowed: {'RVM', 'PDF', 'Aadhaar'}),
+        isEmpty,
+      );
     });
 
     testWidgets('payments closed (MODULE_OFF) is said calmly, with no Pay', (
@@ -593,6 +680,85 @@ void main() {
       expect(api.termsReads, 0);
     });
 
+    testWidgets('a submitted registration linked to an admission points to '
+        'Fees', (tester) async {
+      // "I have already paid" links the account to an admission while the
+      // registration still reads 'submitted'; the server then sends no
+      // joining_payment.
+      final api = await _open(
+        tester,
+        _FakeApi(registration: _registration(status: 'submitted')),
+      );
+      await _scrollTo(tester, find.text('Open Fees'));
+
+      expect(
+        find.text('Your fees are now on the Fees screen.'),
+        findsOneWidget,
+      );
+      expect(_amountField, findsNothing);
+      expect(find.text('Pay'), findsNothing);
+      expect(api.termsReads, 0);
+    });
+
+    testWidgets('a second tap while the order is in flight sends nothing', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final api = await _open(
+        tester,
+        _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 1500000, min: 100000),
+          ),
+        )..orderGate = gate,
+      );
+      await _scrollTo(tester, find.text('Pay'));
+      await tester.tap(find.byType(CheckboxListTile).last);
+      await tester.pumpAndSettle();
+      await _scrollTo(tester, find.text('Pay'));
+      final pay = find.widgetWithText(FilledButton, 'Pay');
+
+      await tester.tap(pay);
+      await tester.pump();
+      expect(api.orders, hasLength(1));
+      expect(tester.widget<FilledButton>(pay).onPressed, isNull);
+      await tester.tap(pay, warnIfMissed: false);
+      await tester.pump();
+      expect(api.orders, hasLength(1));
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(api.orders, hasLength(1));
+      expect(
+        find.text('Payment is not live yet. Your centre will confirm it.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(pay).onPressed, isNotNull);
+    });
+
+    testWidgets('the payment part in the dark theme', (tester) async {
+      await _open(
+        tester,
+        _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 1350000, min: 100000, discount: 100000),
+          ),
+        ),
+        theme: StudentTheme.dark(),
+      );
+      await _scrollTo(tester, find.text('Pay'));
+
+      expect(
+        Theme.of(tester.element(find.text('Pay'))).brightness,
+        Brightness.dark,
+      );
+      expect(find.text('Referral discount: ₹1000'), findsOneWidget);
+      expect(find.text('Server terms, version 1.'), findsOneWidget);
+      await _scrollTo(tester, _amountField, delta: -200);
+      expect(find.text('Minimum ₹1000, up to ₹13500.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the payment part fits a small phone at three times text', (
       tester,
     ) async {
@@ -649,6 +815,9 @@ void main() {
         delta: -200,
       );
       expect(tester.takeException(), isNull);
+      // Nothing in the payment part is English: the total, the discount, the
+      // amount and its limits, the server's Hindi terms and Pay.
+      expect(englishOnScreen(tester), isEmpty);
     });
   });
 }
