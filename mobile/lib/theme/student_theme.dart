@@ -123,6 +123,27 @@ abstract final class StudentTheme {
     final line = palette.border;
     final primary = palette.accent;
     final onPrimary = palette.onAccent;
+    // What shows a control's state (a ticked box, a chosen radio, the
+    // focused field's line and label, the cursor) needs 3:1 on its ground
+    // (WCAG 1.4.11), and a label 4.5:1. The orange is 2.74:1 on white, so
+    // these take the focus ring instead of colorScheme.primary: ink on
+    // light, the orange on dark (provisional, Q-S5). The design system's
+    // own check box border and chosen chip are ink.
+    final indicator = palette.focusRing;
+    final onIndicator = palette.onFocusRing;
+    bool chosen(Set<WidgetState> states) =>
+        states.contains(WidgetState.selected) &&
+        !states.contains(WidgetState.disabled) &&
+        !states.contains(WidgetState.error);
+    // Disabled and error labels keep Material's faded and danger colours.
+    final fieldLabel = WidgetStateTextStyle.resolveWith(
+      (states) =>
+          states.contains(WidgetState.focused) &&
+              !states.contains(WidgetState.disabled) &&
+              !states.contains(WidgetState.error)
+          ? TextStyle(color: indicator)
+          : const TextStyle(),
+    );
 
     final base = ColorScheme.fromSeed(
       seedColor: primary,
@@ -238,6 +259,29 @@ abstract final class StudentTheme {
           ),
         ),
       ),
+      // Every field draws Material's default underline; only the focused
+      // line and label change colour here (the shape comes in the field
+      // restyle).
+      inputDecorationTheme: InputDecorationThemeData(
+        focusedBorder: UnderlineInputBorder(
+          borderSide: BorderSide(color: indicator, width: 2),
+        ),
+        floatingLabelStyle: fieldLabel,
+        labelStyle: fieldLabel,
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => chosen(states) ? indicator : null,
+        ),
+        checkColor: WidgetStateProperty.resolveWith(
+          (states) => chosen(states) ? onIndicator : null,
+        ),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => chosen(states) ? indicator : null,
+        ),
+      ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(foregroundColor: ink),
       ),
@@ -274,9 +318,9 @@ abstract final class StudentTheme {
         textStyle: text.bodySmall?.copyWith(color: palette.white),
       ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: primary,
+        cursorColor: indicator,
         selectionColor: primary.withValues(alpha: 0.22),
-        selectionHandleColor: primary,
+        selectionHandleColor: indicator,
       ),
     );
   }

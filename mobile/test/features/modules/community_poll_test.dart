@@ -3,12 +3,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/modules/other_modules_screens.dart';
+import 'package:flutter/material.dart';
 import 'package:rvm_student/injection.dart';
+import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
 
+import '../../support/contrast.dart';
 import '../../support/screen.dart';
 
 class _FakeApi extends StudentApi {
-  _FakeApi() : super(Dio());
+  _FakeApi({this.myVote}) : super(Dio());
+
+  /// The option this student already voted for, if any.
+  final String? myVote;
 
   @override
   Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(
@@ -55,7 +62,7 @@ class _FakeApi extends StudentApi {
           'hidden': false,
           'poll': {
             'vote_count': 3,
-            'my_vote': null,
+            'my_vote': myVote,
             'options': [
               {'id': 'o1', 'label': 'Saturday', 'vote_count': 2},
               {'id': 'o2', 'label': 'Sunday', 'vote_count': 1},
@@ -97,4 +104,34 @@ void main() {
     expect(vote, hasLength(1));
     expect(vote.single.$2['option_id'], 'o2');
   });
+
+  for (final (name, theme, p) in [
+    ('Light', StudentTheme.light(), StudentPalette.light),
+    ('Dark', StudentTheme.dark(), StudentPalette.dark),
+  ]) {
+    testWidgets('$name: the chosen answer reaches 3:1 on the card', (
+      tester,
+    ) async {
+      // student_app #102: the orange is 2.74:1 on white and 2.51:1 on the
+      // grey card, so the chosen mark is accentDark (ink on light).
+      await getIt.reset();
+      addTearDown(getIt.reset);
+      getIt.registerSingleton<StudentApi>(_FakeApi(myVote: 'o1'));
+      await tester.pumpWidget(localized(const CommunityScreen(), theme: theme));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AutoCAD'));
+      await tester.pumpAndSettle();
+
+      final chosen = tester.widget<Icon>(
+        find.byIcon(Icons.radio_button_checked_rounded),
+      );
+      for (final (ground, colour) in [('card', p.surface), ('bg', p.bg)]) {
+        expect(
+          contrastRatio(chosen.color!, colour),
+          greaterThanOrEqualTo(3),
+          reason: 'the chosen answer on the $ground in $name',
+        );
+      }
+    });
+  }
 }

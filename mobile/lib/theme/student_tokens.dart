@@ -380,6 +380,10 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
   /// answers. The design system's own check box border is ink too.
   Color get focusRing => bg.computeLuminance() > 0.5 ? fg1 : focus;
 
+  /// A tick or dot drawn on a [focusRing] fill (a ticked check box): white
+  /// on the light ink (18.91:1), ink on the dark orange (6.90:1).
+  Color get onFocusRing => bg.computeLuminance() > 0.5 ? bg : onAccent;
+
   /// Text on the danger fade ([dangerFrom] to [dangerTo]) in both themes.
   /// The design system's dark `onDanger` (#14100F, made for the flat dark
   /// danger) is 4.14:1 and 2.18:1 on the fade's ends; white is 4.56:1 and

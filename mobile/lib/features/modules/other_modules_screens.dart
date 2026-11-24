@@ -739,8 +739,10 @@ class _Poll extends StatelessWidget {
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_unchecked_rounded,
                     size: 18,
+                    // The chosen option reaches 3:1 on the card: ink on
+                    // light (the orange is under 3:1 there), orange on dark.
                     color: myVote == '${option['id']}'
-                        ? Theme.of(context).colorScheme.primary
+                        ? context.palette.accentDark
                         : context.palette.fg2,
                   ),
                   const SizedBox(width: 8),

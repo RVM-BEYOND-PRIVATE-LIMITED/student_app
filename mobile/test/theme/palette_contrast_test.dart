@@ -98,13 +98,23 @@ void main() {
       }, theme);
     });
 
-    test('$theme outlines and the focus ring reach 3:1', () {
+    test('$theme outlines, the focus ring and state indicators reach 3:1', () {
       final p = _palette(light);
       _expectAtLeast(3, {
         'outline on bg': (p.outline, p.bg),
         'outline on surface': (p.outline, p.surface),
+        // The theme's indicator: a ticked box, a chosen radio, the focused
+        // field's line, the cursor (student_theme.dart).
         'focusRing on bg': (p.focusRing, p.bg),
         'focusRing on surface': (p.focusRing, p.surface),
+        'focusRing on accentTint': (p.focusRing, p.accentTint),
+        'onFocusRing (the tick) on focusRing': (p.onFocusRing, p.focusRing),
+        // A screen's own chosen-option mark: the chosen language's border
+        // and tick (on bg and on accentTint), the chosen poll answer (on a
+        // card).
+        'accentDark on bg': (p.accentDark, p.bg),
+        'accentDark on surface': (p.accentDark, p.surface),
+        'accentDark on accentTint': (p.accentDark, p.accentTint),
       }, theme);
     });
   }

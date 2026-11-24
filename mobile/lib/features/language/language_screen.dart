@@ -140,10 +140,15 @@ class _LanguageOption extends StatelessWidget {
       excludeSemantics: true,
       child: Material(
         color: selected ? context.palette.accentTint : context.palette.surface,
+        // The chosen language shows by its border and tick, so both reach
+        // 3:1: accentDark is ink on light (the orange is 2.74:1 on white)
+        // and the orange on dark.
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: BorderSide(
-            color: selected ? context.palette.accent : context.palette.border,
+            color: selected
+                ? context.palette.accentDark
+                : context.palette.border,
             width: selected ? 1.6 : 1,
           ),
         ),
@@ -171,7 +176,7 @@ class _LanguageOption extends StatelessWidget {
                         ? Icons.check_circle_rounded
                         : Icons.radio_button_unchecked_rounded,
                     color: selected
-                        ? context.palette.accent
+                        ? context.palette.accentDark
                         : context.palette.fg3,
                   ),
                 ],
