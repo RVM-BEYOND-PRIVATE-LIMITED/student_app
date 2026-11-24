@@ -96,11 +96,10 @@ abstract final class StudentType {
   );
 }
 
-/// The student app's theme (student_app #1 and #57): the RVM brand kit's
-/// tokens (Ironwood, Forge Orange, Ivory) laid on core_ui's `RvmTheme`
-/// structure (the same component themes, core_ui's `RvmSpacing` and
-/// `RvmRadii`). Light is white first; dark is built on Ironwood, as in the
-/// Team RVM app.
+/// The student app's theme (student_app #1, #57 and #102): the rvm-ds@1
+/// tokens laid on core_ui's `RvmTheme` structure (the same component themes,
+/// core_ui's `RvmSpacing` and `RvmRadii`). Light is the default; in Dark the
+/// working area turns dark under a still darker shell.
 abstract final class StudentTheme {
   /// The light theme for a language: Hindi gets the Devanagari type scale.
   static ThemeData forLanguageCode(String languageCode) =>
@@ -150,7 +149,7 @@ abstract final class StudentTheme {
       outline: palette.outline,
       outlineVariant: line,
       error: palette.danger,
-      onError: brightness == Brightness.dark ? palette.navyDeep : palette.white,
+      onError: palette.onDanger,
       errorContainer: palette.dangerSoft,
       onErrorContainer: palette.danger,
     );

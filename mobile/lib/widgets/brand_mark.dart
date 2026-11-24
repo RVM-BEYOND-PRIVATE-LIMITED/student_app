@@ -5,7 +5,7 @@ import '../theme/student_tokens.dart';
 
 /// The RVM logo (September 2026 rebrand): the lowercase blocky "rvm"
 /// wordmark, drawn from the vector of the brand guidelines (the Team RVM
-/// design system, assets › Logos), in Forge Orange (`palette.accent`). It is
+/// design system, assets › Logos), in the logo orange (`palette.accent`). It is
 /// never retyped, stretched or recoloured. The launcher icon
 /// (android/app/src/main/res/drawable/ic_launcher_foreground.xml) draws the
 /// same shape on Ironwood.
@@ -91,7 +91,7 @@ class _RvmMarkPainter extends CustomPainter {
 }
 
 /// The product name beside or under the rvm mark (the House of RVM lockup:
-/// rvm · Student), in white on the Ironwood band and splash. It is read out
+/// rvm · Student), in white on the shell band and splash. It is read out
 /// as the app's whole name.
 class StudentWordmark extends StatelessWidget {
   const StudentWordmark({super.key, this.size = 30, this.color});
@@ -119,30 +119,4 @@ class StudentWordmark extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The faint graph-paper grid of the Ironwood headers (the brand's dashed
-/// construction grid).
-class GridPaperPainter extends CustomPainter {
-  const GridPaperPainter({required this.color, this.gap = 26});
-
-  final Color color;
-  final double gap;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    for (double x = 0; x <= size.width; x += gap) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y <= size.height; y += gap) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(GridPaperPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.gap != gap;
 }

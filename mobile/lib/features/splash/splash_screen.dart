@@ -18,48 +18,32 @@ class SplashScreen extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: context.palette.splashGradient[1],
-        body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(0, -0.55),
-              radius: 1.1,
-              colors: context.palette.splashGradient,
-              stops: const [0, 0.45, 1],
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: GridPaperPainter(color: context.palette.headerGrid),
-                ),
-              ),
-              SafeArea(
-                child: ScrollableCenter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(RvmSpacing.lg),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const RvmMark(size: 168),
-                        const SizedBox(height: RvmSpacing.lg + 4),
-                        const StudentWordmark(size: 30),
-                        const SizedBox(height: RvmSpacing.lg),
-                        const _DotProgress(),
-                        const SizedBox(height: RvmSpacing.sm + 4),
-                        Text(
-                          l10n.splashLoading,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: context.palette.fg3),
-                        ),
-                      ],
+        // The flat shell: rvm-ds@1 has no gradient and no grid.
+        backgroundColor: context.palette.shell,
+        body: SafeArea(
+          child: ScrollableCenter(
+            child: Padding(
+              padding: const EdgeInsets.all(RvmSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const RvmMark(size: 168),
+                  const SizedBox(height: RvmSpacing.lg + 4),
+                  const StudentWordmark(size: 30),
+                  const SizedBox(height: RvmSpacing.lg),
+                  const _DotProgress(),
+                  const SizedBox(height: RvmSpacing.sm + 4),
+                  Text(
+                    l10n.splashLoading,
+                    textAlign: TextAlign.center,
+                    // Muted text on the shell (7.19:1); fg3 is for white.
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: context.palette.shellMuted,
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

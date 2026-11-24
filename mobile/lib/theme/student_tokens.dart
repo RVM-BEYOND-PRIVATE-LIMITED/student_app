@@ -21,29 +21,38 @@ abstract final class StudentFonts {
   static const fallback = [devanagari];
 }
 
-/// The student palette: the RVM brand kit (September 2026 rebrand), as in the
-/// Team RVM app (Prakash, 18 Nov 2026): Ironwood, Forge Orange and Ivory.
-/// Light is white first; Dark is built on Ironwood, never navy or black. The
-/// role names are the handoff's: `navy` and `navyDeep` hold Ironwood now.
+/// The student palette: the rvm-ds@1 design system (student_app #102). Dark
+/// shell, light work: the shell (status bar, app bar, summary block, tab bar)
+/// is near-black, the working area is white with soft grey cards, and orange
+/// marks the one main action. In Dark the working area turns dark and the
+/// shell goes one step darker, so the two still read apart.
 ///
 /// The values live in `packages/design-tokens/student.tokens.json`, one source
-/// for the app and the web version. Every text pair below meets WCAG AA; fg3
-/// (hints and placeholders, Ironwood 40 %) is 3.17:1 on white, for large or
-/// secondary text only. Labels on Forge Orange are Ironwood (`onAccent`):
-/// white on it is 3.4:1.
+/// for the app and the web version. The older role names stay: `navy` and
+/// `navyDeep` hold the shell, `accent` is the orange, `accentDark` its
+/// text-safe partner, `fg1`-`fg3` the two text colours (the design system has
+/// two). Every text pair below meets WCAG AA (palette_contrast_test.dart).
 ///
 /// Light (on bg #FFFFFF unless said):
-/// * fg1 #331714 16.49:1, fg2 #6B5A56 6.52:1
-/// * accentDark #C2361A 5.47:1; onAccent on accent 4.80:1
-/// * success #1B7F3B 5.07:1, warning #8A5300 6.33:1,
-///   danger #B3261E 6.54:1, info #2457C5 6.47:1
+/// * fg1 #14100F 18.91:1 (15.84 on surface2), fg2 = fg3 #5E6068 6.27:1
+/// * onAccent #14100F on accent #FE7300 6.90:1, on the fade's ends 8.92 and
+///   5.58. Orange text on white is 2.74:1, so `accentDark` is ink here.
+/// * danger #B3202A 6.65:1, info #5E6068 6.27:1
+/// * on the shell #0E0D0C: onShell 16.99:1, shellMuted 7.19:1, accent 7.09:1
+/// * fills only: the green `success` (1.96:1) and the yellow `warning` and
+///   `yellow` (1.45:1) are never text; onYellow on yellow 13.05:1, fg1 on the
+///   yellow tint `successSoft` 15.55:1. Green is for WhatsApp only.
 ///
-/// Dark (on bg #1C0E0B unless said):
-/// * fg1 #F3F5F4 17.17:1, fg2 #CDBFBB 10.53:1, fg3 #B7A7A2 8.11:1
-/// * accent #F84E28 5.47:1; onAccent on accent 4.80:1
-/// * accentDark #FF8A66 on surface #26130F 7.68:1
-/// * success #7BD88F 10.80:1, warning #FFC864 12.26:1,
-///   danger #FFB4AB 11.07:1, info #A8C7FA 10.94:1
+/// Dark (on bg #121110 unless said):
+/// * fg1 #F3EEE6 16.33:1, fg2 = fg3 #A39A8F 6.80:1
+/// * accent = accentDark #FE7300 6.89:1 (6.33 on surface)
+/// * danger #F28A91 7.92:1, info #A39A8F 6.80:1
+/// * on the shell #070606: onShell 17.70:1, shellMuted 7.50:1
+/// * fg1 on the yellow tint #2E2808 12.78:1 (onYellow on it is 1.28:1, so
+///   onYellow goes on the solid yellow only).
+///
+/// Where a design-system colour fails, the passing one is named here:
+/// [focusRing] and [onDangerFade].
 @immutable
 class StudentPalette extends ThemeExtension<StudentPalette> {
   const StudentPalette({
@@ -60,7 +69,6 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
     required this.splashEnd,
     required this.headerStart,
     required this.headerEnd,
-    required this.headerGrid,
     required this.success,
     required this.successSoft,
     required this.warning,
@@ -122,7 +130,6 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
       splashEnd: at('splashEnd'),
       headerStart: at('headerStart'),
       headerEnd: at('headerEnd'),
-      headerGrid: at('headerGrid'),
       success: at('success'),
       successSoft: at('successSoft'),
       warning: at('warning'),
@@ -169,10 +176,10 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
     );
   }
 
-  /// The light palette: white first, Ironwood ink, Forge Orange accents.
+  /// The light palette: white working area, near-black shell, orange action.
   static final light = StudentPalette.fromValues(StudentTokenValues.light);
 
-  /// The dark palette, built on Ironwood (the Team RVM app's dark theme).
+  /// The dark palette: a dark working area under a still darker shell.
   static final dark = StudentPalette.fromValues(StudentTokenValues.dark);
 
   final Color navy;
@@ -188,7 +195,6 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
   final Color splashEnd;
   final Color headerStart;
   final Color headerEnd;
-  final Color headerGrid;
   final Color success;
   final Color successSoft;
   final Color warning;
@@ -289,12 +295,16 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
   /// The design system's warm paper colour (no student screen uses it yet).
   final Color paper;
 
-  /// The splash's radial gradient, centre to edge. Ironwood in both themes.
-  List<Color> get splashGradient => [splashStart, splashMid, splashEnd];
+  /// The focus ring. The design system's `focus` orange is 2.74:1 on white,
+  /// under the 3:1 a control's outline needs, so a light ground takes ink
+  /// (fg1, 18.91:1); on the dark ground the orange is 6.89:1.
+  Color get focusRing => bg.computeLuminance() > 0.5 ? fg1 : focus;
 
-  /// The Welcome header's linear gradient, top left to bottom right. The
-  /// Ironwood band in both themes.
-  List<Color> get headerGradient => [headerStart, headerEnd];
+  /// Text on the danger fade ([dangerFrom] to [dangerTo]) in both themes.
+  /// The design system's dark `onDanger` (#14100F, made for the flat dark
+  /// danger) is 4.14:1 and 2.18:1 on the fade's ends; white is 4.56:1 and
+  /// 8.66:1.
+  Color get onDangerFade => white;
 
   /// The palette of the nearest [Theme]; the light one when none is set (the
   /// error screens that draw before a theme exists).
@@ -322,7 +332,6 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
       splashEnd: mix(splashEnd, other.splashEnd),
       headerStart: mix(headerStart, other.headerStart),
       headerEnd: mix(headerEnd, other.headerEnd),
-      headerGrid: mix(headerGrid, other.headerGrid),
       success: mix(success, other.success),
       successSoft: mix(successSoft, other.successSoft),
       warning: mix(warning, other.warning),

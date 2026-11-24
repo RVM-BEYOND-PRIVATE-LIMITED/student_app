@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import '../theme/student_tokens.dart';
 import '../widgets/brand_mark.dart';
 
-/// The shared surfaces of the student redesign. They keep the RVM brand kit
-/// (Ironwood ink, Forge Orange action, warm ivory surfaces) in one place so a
-/// screen only describes what it shows, never how it is painted.
+/// The shared surfaces of the student redesign. They keep the rvm-ds@1 look
+/// (near-black shell, white working area, soft grey cards, orange action) in
+/// one place so a screen only describes what it shows, never how it is
+/// painted.
 class StudentCard extends StatelessWidget {
   const StudentCard({
     super.key,
@@ -43,8 +44,8 @@ class StudentCard extends StatelessWidget {
   }
 }
 
-/// An Ironwood band with the faint grid, used for the shell header and the
-/// first card on Home, Welcome and Jobs.
+/// A band in the flat shell colour (rvm-ds@1 has no gradient and no grid),
+/// used for the first card on Home, Jobs, More, Profile and sign-in.
 class StudentHero extends StatelessWidget {
   const StudentHero({
     super.key,
@@ -69,76 +70,67 @@ class StudentHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(RvmRadii.xl),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: palette.headerGradient,
-          ),
-        ),
-        child: CustomPaint(
-          painter: GridPaperPainter(color: palette.headerGrid, gap: 26),
-          child: Padding(
-            padding: padding,
-            child: Column(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.shell,
+        borderRadius: BorderRadius.circular(RvmRadii.xl),
+      ),
+      child: Padding(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showMark) ...[
-                      RvmMark(size: 54),
-                      const SizedBox(width: RvmSpacing.md),
-                    ],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (eyebrow != null)
-                            Text(
-                              eyebrow!.toUpperCase(),
-                              style: text.labelSmall?.copyWith(
-                                color: palette.white.withValues(alpha: 0.72),
-                                letterSpacing: 1.4,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          if (eyebrow != null) const SizedBox(height: 4),
-                          Text(
-                            title,
-                            style: text.headlineSmall?.copyWith(
-                              color: palette.white,
-                              height: 1.2,
-                            ),
+                if (showMark) ...[
+                  RvmMark(size: 54),
+                  const SizedBox(width: RvmSpacing.md),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (eyebrow != null)
+                        Text(
+                          eyebrow!.toUpperCase(),
+                          style: text.labelSmall?.copyWith(
+                            color: palette.white.withValues(alpha: 0.72),
+                            letterSpacing: 1.4,
+                            fontWeight: FontWeight.w700,
                           ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              subtitle!,
-                              style: text.bodyMedium?.copyWith(
-                                color: palette.white.withValues(alpha: 0.82),
-                              ),
-                            ),
-                          ],
-                        ],
+                        ),
+                      if (eyebrow != null) const SizedBox(height: 4),
+                      Text(
+                        title,
+                        style: text.headlineSmall?.copyWith(
+                          color: palette.white,
+                          height: 1.2,
+                        ),
                       ),
-                    ),
-                    if (trailing != null) ...[
-                      const SizedBox(width: RvmSpacing.sm),
-                      trailing!,
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          subtitle!,
+                          style: text.bodyMedium?.copyWith(
+                            color: palette.white.withValues(alpha: 0.82),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-                if (footer != null) ...[
-                  const SizedBox(height: RvmSpacing.md),
-                  footer!,
+                if (trailing != null) ...[
+                  const SizedBox(width: RvmSpacing.sm),
+                  trailing!,
                 ],
               ],
             ),
-          ),
+            if (footer != null) ...[
+              const SizedBox(height: RvmSpacing.md),
+              footer!,
+            ],
+          ],
         ),
       ),
     );
@@ -194,7 +186,7 @@ class StudentSectionHeading extends StatelessWidget {
   }
 }
 
-/// A compact status pill, used over the Ironwood band and inside cards.
+/// A compact status pill, used over the shell band and inside cards.
 class StudentPill extends StatelessWidget {
   const StudentPill({
     super.key,

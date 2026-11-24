@@ -117,98 +117,86 @@ class _ShellHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(
-        bottom: Radius.circular(RvmRadii.xl + 6),
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: palette.headerGradient,
-          ),
+    // The flat shell: rvm-ds@1 has no gradient and no grid.
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.shell,
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(RvmRadii.xl + 6),
         ),
-        child: CustomPaint(
-          painter: GridPaperPainter(color: palette.headerGrid, gap: 28),
-          child: SizedBox(
-            width: double.infinity,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  RvmSpacing.lg,
-                  RvmSpacing.md,
-                  RvmSpacing.lg,
-                  RvmSpacing.lg + 4,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              RvmSpacing.lg,
+              RvmSpacing.md,
+              RvmSpacing.lg,
+              RvmSpacing.lg + 4,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        const RvmMark(size: 44),
-                        const SizedBox(width: RvmSpacing.sm + 2),
-                        Expanded(
-                          child: Text(
-                            context.l10n.appTitle,
-                            style: text.titleSmall?.copyWith(
-                              color: palette.white,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.2,
-                            ),
+                    const RvmMark(size: 44),
+                    const SizedBox(width: RvmSpacing.sm + 2),
+                    Expanded(
+                      child: Text(
+                        context.l10n.appTitle,
+                        style: text.titleSmall?.copyWith(
+                          color: palette.white,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                    if (alumni)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: RvmSpacing.sm,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(RvmRadii.xs + 4),
+                          border: Border.all(
+                            color: palette.white.withValues(alpha: 0.20),
                           ),
                         ),
-                        if (alumni)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: RvmSpacing.sm,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: palette.white.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(
-                                RvmRadii.xs + 4,
-                              ),
-                              border: Border.all(
-                                color: palette.white.withValues(alpha: 0.20),
-                              ),
-                            ),
-                            child: Text(
-                              alumniLabel,
-                              style: text.labelSmall?.copyWith(
-                                color: palette.white,
-                              ),
-                            ),
+                        child: Text(
+                          alumniLabel,
+                          style: text.labelSmall?.copyWith(
+                            color: palette.white,
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: RvmSpacing.lg),
-                    Text(
-                      eyebrow.toUpperCase(),
-                      style: text.labelSmall?.copyWith(
-                        color: palette.white.withValues(alpha: 0.66),
-                        letterSpacing: 1.4,
-                        fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      title,
-                      style: text.headlineMedium?.copyWith(
-                        color: palette.white,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: text.bodySmall?.copyWith(
-                        color: palette.white.withValues(alpha: 0.76),
-                      ),
-                    ),
                   ],
                 ),
-              ),
+                const SizedBox(height: RvmSpacing.lg),
+                Text(
+                  eyebrow.toUpperCase(),
+                  style: text.labelSmall?.copyWith(
+                    color: palette.white.withValues(alpha: 0.66),
+                    letterSpacing: 1.4,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  title,
+                  style: text.headlineMedium?.copyWith(color: palette.white),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: text.bodySmall?.copyWith(
+                    color: palette.white.withValues(alpha: 0.76),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

@@ -180,7 +180,8 @@ class _Benefit extends StatelessWidget {
   }
 }
 
-/// The Ironwood header with the faint grid, the rvm mark and the product name.
+/// The shell header with the rvm mark and the product name. Flat: rvm-ds@1
+/// has no gradient and no grid.
 class _Header extends StatelessWidget {
   const _Header();
 
@@ -189,54 +190,42 @@ class _Header extends StatelessWidget {
     final palette = context.palette;
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: palette.headerGradient,
-        ),
+        color: palette.shell,
         borderRadius: const BorderRadius.vertical(
           bottom: Radius.circular(RvmRadii.xl + 6),
         ),
       ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(
-          bottom: Radius.circular(RvmRadii.xl + 6),
-        ),
-        child: CustomPaint(
-          painter: GridPaperPainter(color: palette.headerGrid, gap: 24),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                RvmSpacing.lg,
-                RvmSpacing.lg,
-                RvmSpacing.lg,
-                RvmSpacing.xl,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            RvmSpacing.lg,
+            RvmSpacing.lg,
+            RvmSpacing.lg,
+            RvmSpacing.xl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const RvmMark(size: 88),
+              const SizedBox(height: RvmSpacing.md),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: const StudentWordmark(size: 26),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const RvmMark(size: 88),
-                  const SizedBox(height: RvmSpacing.md),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: const StudentWordmark(size: 26),
-                  ),
-                  const SizedBox(height: RvmSpacing.sm),
-                  Text(
-                    tr(
-                      context,
-                      'Learn a trade. Build a career.',
-                      'एक हुनर सीखें। करियर बनाएँ।',
-                    ),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: palette.white.withValues(alpha: 0.78),
-                    ),
-                  ),
-                ],
+              const SizedBox(height: RvmSpacing.sm),
+              Text(
+                tr(
+                  context,
+                  'Learn a trade. Build a career.',
+                  'एक हुनर सीखें। करियर बनाएँ।',
+                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: palette.white.withValues(alpha: 0.78),
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
