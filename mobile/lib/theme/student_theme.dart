@@ -25,8 +25,8 @@ import 'student_tokens.dart';
 ///
 /// rvm-ds@1's type scale has no 14 px step, so Material's medium roles take
 /// its body size; a strong line (a card's heading, a list row's title) is
-/// body at 700. (components.html sets 14 px on two components only, the
-/// medium button and the tabs; they are not type-scale roles.)
+/// body at 700. (rvm-ds@1 sets 14 px on two components only, the medium
+/// button and the tabs; they are not type-scale roles.)
 ///
 /// Hindi needs more room than English: Devanagari vowel signs rise above
 /// the letters and below the line. A Hindi theme therefore uses taller
@@ -293,9 +293,9 @@ class _StudentPillLayerState extends State<StudentPillLayer> {
   }
 }
 
-/// The rvm-ds@1 button looks (components.html `button`) as [ButtonStyle]s
-/// for Material's buttons: pills, no ripple, the press scale of
-/// [StudentPillLayer], and when disabled surface-2 with muted text.
+/// The rvm-ds@1 button looks as [ButtonStyle]s for Material's buttons:
+/// pills, no ripple, the press scale of [StudentPillLayer], and when
+/// disabled surface-2 with muted text.
 ///
 /// The theme already gives [FilledButton] the dark pill, [OutlinedButton]
 /// the outline pill and [TextButton] the text button, all at 52 (48 for
@@ -596,9 +596,9 @@ class _StudentSlideState extends State<_StudentSlide> {
 }
 
 /// The student app's theme (student_app #1, #57 and #102): the rvm-ds@1
-/// tokens and components (components.html) laid on core_ui's `RvmTheme`
-/// structure. Light is the default; in Dark the working area turns dark
-/// under a still darker shell.
+/// tokens and components laid on core_ui's `RvmTheme` structure. Light is
+/// the default; in Dark the working area turns dark under a still darker
+/// shell.
 abstract final class StudentTheme {
   /// The light theme for a language: Hindi gets the Devanagari type scale.
   static ThemeData forLanguageCode(String languageCode) =>
@@ -831,7 +831,7 @@ abstract final class StudentTheme {
       ),
       // `.tabs`: a grey pill track with a 4 px inset; the chosen tab is the
       // page colour, 14 px at 700. Material keeps its tick on the chosen
-      // segment: the kit's white-on-grey alone is 1.07:1.
+      // segment: the kit's white-on-grey alone is 1.07:1 (open, Q-S13).
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith(
@@ -866,9 +866,9 @@ abstract final class StudentTheme {
       ),
       // `.switch`: on is the orange track. Material's switch keeps its own
       // size (52 x 32) and its ink thumb: the kit's white thumb is told
-      // apart by a shadow Material does not draw (Q-S11 keeps the orange
-      // track as the kit has it). Off is a grey track with an ink-grey
-      // thumb and outline, 3:1 on the page.
+      // apart by a shadow Material does not draw (open, Q-S14; Q-S11 keeps
+      // the orange track as the kit has it). Off is a grey track with an
+      // ink-grey thumb and outline, 3:1 on the page.
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => disabled(states)

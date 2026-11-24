@@ -8,8 +8,8 @@ import 'package:rvm_student/theme/student_tokens.dart';
 import '../support/contrast.dart';
 import '../support/screen.dart';
 
-/// student_app #102: the rvm-ds@1 components (components.html, README) in
-/// the theme. Each check names the kit rule it holds the theme to.
+/// student_app #102: the rvm-ds@1 components and rules in the theme. Each
+/// check names the kit rule it holds the theme to.
 void main() {
   final themes = [
     ('Light', StudentTheme.light(), StudentPalette.light, english),

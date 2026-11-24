@@ -183,7 +183,7 @@ class StudentSectionHeading extends StatelessWidget {
   }
 }
 
-/// The four looks of a [StudentPill] (components.html `pill`).
+/// The four looks of a [StudentPill] (the rvm-ds@1 pill).
 enum StudentPillTone {
   /// Surface-2 with ink: a plain fact.
   neutral,
