@@ -9,6 +9,7 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/join/join_screen.dart';
 import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 
 import '../../support/screen.dart';
@@ -870,6 +871,43 @@ void main() {
       // Nothing in the payment part is English: the total, the discount, the
       // amount and its limits, the server's Hindi terms and Pay.
       expect(englishOnScreen(tester), isEmpty);
+    });
+  });
+
+  group('one fade button, on the main action (rvm-ds@1, #102)', () {
+    Finder fadeWith(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byType(StudentFadeButton),
+    );
+
+    testWidgets('the form: Save and continue', (tester) async {
+      await _open(tester, _FakeApi());
+      await _scrollTo(tester, find.text('Save and continue'));
+
+      expect(fadeWith('Save and continue'), findsOneWidget);
+      expect(find.byType(StudentFadeButton), findsOneWidget);
+      expect(fadeWith('Apply'), findsNothing);
+    });
+
+    testWidgets('a submitted registration: Pay, not Submit or the terms', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 1500000, min: 100000),
+          ),
+        ),
+      );
+      expect(find.text('Save and continue'), findsNothing);
+      await _scrollTo(tester, find.text('Submit'));
+      expect(fadeWith('Submit'), findsNothing);
+      expect(fadeWith('Accept terms'), findsNothing);
+
+      await _scrollTo(tester, find.text('Pay'));
+      expect(fadeWith('Pay'), findsOneWidget);
+      expect(find.byType(StudentFadeButton), findsOneWidget);
     });
   });
 }

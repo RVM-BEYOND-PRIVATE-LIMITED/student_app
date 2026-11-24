@@ -10,6 +10,7 @@ import '../../core/format/display_format.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../auth/bloc/auth_bloc.dart';
 
@@ -407,16 +408,11 @@ class _AskCentre extends StatelessWidget {
           ),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        FilledButton(
-          onPressed: requesting ? null : onRequest,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          child: requesting
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.alreadyPaidRequest),
+        // The screen's one main action; a spinner while the request goes.
+        StudentFadeButton(
+          onPressed: onRequest,
+          busy: requesting,
+          child: Text(l10n.alreadyPaidRequest),
         ),
         const SizedBox(height: RvmSpacing.sm),
         TextButton(onPressed: onCheckAgain, child: Text(l10n.jobsCheckAgain)),

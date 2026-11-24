@@ -22,6 +22,7 @@ import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
 import '../../widgets/date_field.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
 import '../modules/api_list_screen.dart';
@@ -1118,8 +1119,11 @@ class _JoinScreenState extends State<JoinScreen> {
                         _fatherPhone,
                         tr(context, "Father's phone", 'पिता का फोन'),
                       ),
-                      FilledButton(
-                        onPressed: _busy || _courses.isEmpty ? null : _save,
+                      // The form's one main action (before there is a
+                      // registration, nothing else here wears the fade).
+                      StudentFadeButton(
+                        onPressed: _courses.isEmpty ? null : _save,
+                        busy: _busy,
                         child: Text(
                           tr(
                             context,
@@ -1396,8 +1400,12 @@ class _JoinScreenState extends State<JoinScreen> {
             controlAffinity: ListTileControlAffinity.leading,
             title: Text(terms.text, style: textTheme.bodySmall),
           ),
-          FilledButton(
-            onPressed: _nonRefundableAccepted && !_paying ? _pay : null,
+          // Once the registration is submitted, paying is the one main
+          // action: Save and continue is gone and Submit is done, so this
+          // is the only fade on screen.
+          StudentFadeButton(
+            onPressed: _nonRefundableAccepted ? _pay : null,
+            busy: _paying,
             child: Text(tr(context, 'Pay', 'भुगतान')),
           ),
         ] else if (_payTermsLoading)

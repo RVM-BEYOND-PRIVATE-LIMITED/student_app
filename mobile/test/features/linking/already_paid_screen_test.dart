@@ -5,6 +5,7 @@ import 'package:rvm_student/core/api/models.dart';
 import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/linking/already_paid_screen.dart';
 import 'package:rvm_student/injection.dart';
+import 'package:rvm_student/widgets/fade_button.dart';
 
 import '../../support/screen.dart';
 
@@ -99,6 +100,16 @@ void main() {
 
     expect(find.text('Pune'), findsOneWidget);
     expect(api.autoCalls, 1);
+    // The screen's one main action wears the fade (rvm-ds@1, #102); Call
+    // and Check again do not.
+    expect(find.byType(StudentFadeButton), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Ask your centre to link'),
+        matching: find.byType(StudentFadeButton),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a 404 from link/auto asks the centre instead of crashing', (
