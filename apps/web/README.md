@@ -23,7 +23,10 @@ remaining #7 items and are not hidden work.
   parse, every `/v1` path the web version calls is in the published contract
   (`apps/web/tool/check-paths.mjs`), and the files the host serves are all there.
 - `web-deploy` publishes the web version on its own host on every push to `main` that touches it.
-  `apps/web/deploy/build.sh` copies the three files and the design tokens into one folder. On the
+  `apps/web/deploy/build.sh` copies the three files, `robots.txt` and the design tokens into one folder.
+  The host is never indexed (student_app #102): `robots.txt` disallows every path (a real file, so the
+  page's fallback no longer answers it), the page carries `<meta name="robots" content="noindex,nofollow">`
+  and both nginx sites send `X-Robots-Tag: noindex, nofollow`. On the
   server: an HTTP-only site until certbot has the certificate, then HTTPS; `nginx -t` before every
   reload, and a failing test removes only this site.
 - It deploys nothing until Prakash has added the host's DNS record (proposed `app.rvmcad.org`),
