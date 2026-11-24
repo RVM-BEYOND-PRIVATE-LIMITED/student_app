@@ -250,10 +250,14 @@ abstract final class StudentTheme {
         ),
       ),
       textButtonTheme: TextButtonThemeData(
+        // rvm-ds@1's text button: underlined, 48 high. accentDark is ink on
+        // light, so without the underline it would read as body text.
         style: TextButton.styleFrom(
           foregroundColor: palette.accentDark,
-          textStyle: text.labelLarge,
-          minimumSize: const Size(48, 44),
+          textStyle: text.labelLarge?.copyWith(
+            decoration: TextDecoration.underline,
+          ),
+          minimumSize: const Size(StudentSizes.tapMin, StudentSizes.tapMin),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(RvmRadii.sm),
           ),
