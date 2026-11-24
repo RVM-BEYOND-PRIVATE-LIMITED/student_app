@@ -13,6 +13,7 @@ import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
 import '../../core/format/server_text.dart';
 import '../../core/async/observed_future.dart';
+import '../../core/payments/payment_refusals.dart';
 import '../../core/payments/razorpay_checkout.dart';
 import '../../core/push/notification_routes.dart';
 import '../../injection.dart';
@@ -50,12 +51,16 @@ class _FeesScreenState extends State<FeesScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<bool> _confirmPayment(BuildContext context) async {
+  /// The non-refundable tick beside the server's payment terms
+  /// (`GET /v1/me/payment-terms`, contract 0.35.0). The text can be long, so
+  /// the dialog scrolls.
+  Future<bool> _confirmPayment(BuildContext context, PaymentTerms terms) async {
     var accepted = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => AlertDialog(
+          scrollable: true,
           title: Text(tr(context, 'Before you pay', 'भुगतान से पहले')),
           content: CheckboxListTile(
             value: accepted,
@@ -63,11 +68,7 @@ class _FeesScreenState extends State<FeesScreen> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             title: Text(
-              tr(
-                context,
-                'Every payment is part of the course fee and is non-refundable and non-transferable in every case.',
-                'हर भुगतान कोर्स फ़ीस का हिस्सा है और किसी भी स्थिति में वापस नहीं होगा और न ही हस्तांतरित होगा।',
-              ),
+              terms.text,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -87,30 +88,48 @@ class _FeesScreenState extends State<FeesScreen> {
     return ok == true && accepted;
   }
 
+  String get _paymentsClosed => tr(
+    context,
+    'Payments are not open yet. Your centre will confirm it.',
+    'भुगतान अभी खुला नहीं है। आपका सेंटर इसकी पुष्टि करेगा।',
+  );
+
   Future<void> _pay(Map<String, dynamic> row) async {
     if (_paying) return;
-    if (!await _confirmPayment(context)) return;
-    if (!mounted) return;
     setState(() => _paying = true);
     try {
       final api = getIt<StudentApi>();
+      // Read each time: a new text comes with a new version, and an order
+      // with the old one is refused ACCEPTANCE_REQUIRED.
+      final (terms, termsFailure) = await api.paymentTermsResult();
+      if (!mounted) return;
+      if (terms == null) {
+        final failure = termsFailure ?? const ParseFailure();
+        _toast(
+          failure.code == 'MODULE_OFF'
+              ? _paymentsClosed
+              : failureLine(failure, context.l10n),
+        );
+        return;
+      }
+      if (!await _confirmPayment(context, terms)) return;
+      if (!mounted) return;
       final (orderData, failure) = await api
           .tryPostJson('/v1/me/payment-orders', {
             'purpose': 'instalment',
             'due_date': row['due_date'],
             'accept_non_refundable': true,
-            'text_version': 1,
+            'text_version': terms.version,
           });
       if (!mounted) return;
       if (failure != null) {
+        // ACCEPTANCE_REQUIRED: the terms changed after they were read. The
+        // server's line says so, and the next Pay reads the new terms.
         final message =
             failure.code == 'MODULE_OFF' || failure.code == 'NOT_READY'
-            ? tr(
-                context,
-                'Payments are not open yet. Your centre will confirm it.',
-                'भुगतान अभी खुला नहीं है। आपका सेंटर इसकी पुष्टि करेगा।',
-              )
-            : failureLine(failure, context.l10n);
+            ? _paymentsClosed
+            : PaymentRefusal.line(context, failure) ??
+                  failureLine(failure, context.l10n);
         _toast(message);
         return;
       }
