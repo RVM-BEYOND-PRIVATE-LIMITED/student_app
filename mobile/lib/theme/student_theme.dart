@@ -143,11 +143,16 @@ enum StudentButtonSize {
 /// fade and its border, and the press.
 ///
 /// A press scales the whole pill to [pressedScale] in 120 ms on the design
-/// system's easing (components.html `.btn:active`), with no ripple. When the
+/// system's easing (the rvm-ds@1 button press), with no ripple. When the
 /// phone asks for less motion there is no scale; a light tint of the label
 /// colour shows the press instead, so a tap is still seen. A keyboard or
 /// switch-access focus draws a 2 px ring in the label colour just inside
-/// the edge, which reads on every fill.
+/// the edge, which reads on every fill. The ring follows the phone moving
+/// between touch and a keyboard, also while the focus stays put.
+///
+/// The label colour is the one the button resolves for its state (its
+/// Material's text style), so a screen's own `foregroundColor` (a text
+/// button on the shell app bar) moves the ring and the tint with the label.
 ///
 /// The pill paints its own colour (the button's Material is transparent) so
 /// that the colour scales with it. Its corners are [radius], half the
@@ -155,13 +160,13 @@ enum StudentButtonSize {
 /// (`radius.full`), and a label that wraps to more lines (large text, a
 /// narrow phone) keeps the same corners instead of growing round ends that
 /// would cut into it.
-class StudentPillLayer extends StatelessWidget {
+class StudentPillLayer extends StatefulWidget {
   const StudentPillLayer({
     super.key,
     required this.states,
-    required this.ink,
     required this.radius,
     required this.child,
+    this.ink,
     this.color,
     this.gradient,
     this.side = BorderSide.none,
@@ -173,8 +178,10 @@ class StudentPillLayer extends StatelessWidget {
   /// The button's states (pressed, focused, disabled).
   final Set<WidgetState> states;
 
-  /// The label colour: the focus ring and the reduce-motion press tint.
-  final Color ink;
+  /// The colour of the focus ring and the reduce-motion press tint. Null
+  /// (as the app's button styles leave it) takes the label colour the
+  /// button resolves for its state.
+  final Color? ink;
 
   /// The corner radius: half the button's one-line height.
   final double radius;
@@ -189,12 +196,47 @@ class StudentPillLayer extends StatelessWidget {
   final Widget? child;
 
   @override
+  State<StudentPillLayer> createState() => _StudentPillLayerState();
+}
+
+class _StudentPillLayerState extends State<StudentPillLayer> {
+  // The button's focused state does not change when the phone moves
+  // between touch and a keyboard, so the ring listens for that itself (as
+  // Material's InkWell does for its focus highlight).
+  late FocusHighlightMode _highlight;
+
+  @override
+  void initState() {
+    super.initState();
+    _highlight = FocusManager.instance.highlightMode;
+    FocusManager.instance.addHighlightModeListener(_highlightChanged);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeHighlightModeListener(_highlightChanged);
+    super.dispose();
+  }
+
+  void _highlightChanged(FocusHighlightMode mode) {
+    if (mounted && mode != _highlight) setState(() => _highlight = mode);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final StudentPillLayer(:states, :radius, :color, :gradient, :side, :child) =
+        widget;
+    // The button's Material carries its resolved label colour as the text
+    // style, so this is the colour the label is drawn in.
+    final ink =
+        widget.ink ??
+        DefaultTextStyle.of(context).style.color ??
+        context.palette.fg1;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final pressed = states.contains(WidgetState.pressed);
     final ring =
         states.contains(WidgetState.focused) &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+        _highlight == FocusHighlightMode.traditional;
 
     Widget pill = DecoratedBox(
       decoration: ShapeDecoration(
@@ -243,7 +285,7 @@ class StudentPillLayer extends StatelessWidget {
       );
     }
     return AnimatedScale(
-      scale: pressed && !reduceMotion ? pressedScale : 1,
+      scale: pressed && !reduceMotion ? StudentPillLayer.pressedScale : 1,
       duration: reduceMotion ? Duration.zero : StudentMotion.fast,
       curve: StudentMotion.easing,
       child: pill,
@@ -261,8 +303,11 @@ class StudentPillLayer extends StatelessWidget {
 /// `OutlinedButton(style: StudentButtonStyles.dangerOutline(context), ...)`.
 ///
 /// The pill paints its own fill, so a per-button `styleFrom(backgroundColor:
-/// ...)` or `side:` does not show on a filled or outlined button: use one of
-/// these looks instead (guards/button_overrides_test.dart).
+/// ...)` or `side:` (or the same in a `ButtonStyle(...)` or a `.copyWith`
+/// of one of these looks) does not show on a filled or outlined button: use
+/// one of these looks instead (guards/button_overrides_test.dart). A
+/// button's own `foregroundColor` is fine: the focus ring and the press
+/// tint follow the label colour.
 abstract final class StudentButtonStyles {
   /// The dark pill (`.btn-dark`): ink with cream text on light, the reverse
   /// on dark.
@@ -428,11 +473,12 @@ abstract final class StudentButtonStyles {
       padding: WidgetStatePropertyAll(padding),
       iconSize: const WidgetStatePropertyAll(18),
       splashFactory: NoSplash.splashFactory,
+      // The layer draws its focus ring and press tint in the resolved label
+      // colour (foregroundColor above, or a screen's own).
       backgroundBuilder: (context, states, child) {
         final disabled = off(states);
         return StudentPillLayer(
           states: states,
-          ink: disabled ? palette.fg2 : ink,
           radius: radius,
           // A disabled pill is surface-2 (`.btn[disabled]`); a text button
           // has no fill to grey.

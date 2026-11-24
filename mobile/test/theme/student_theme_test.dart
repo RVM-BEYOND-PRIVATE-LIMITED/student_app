@@ -406,6 +406,143 @@ void main() {
       expect(side.width, 2);
     });
 
+    /// The focus ring a button's pill draws, if any.
+    List<BorderSide> ringsOf(Finder button) => find
+        .descendant(of: pillOf(button), matching: find.byType(DecoratedBox))
+        .evaluate()
+        .map((e) => (e.widget as DecoratedBox).decoration)
+        .whereType<ShapeDecoration>()
+        .where((d) => d.color == null && d.gradient == null)
+        .map((d) => (d.shape as RoundedRectangleBorder).side)
+        .where((side) => side != BorderSide.none)
+        .toList();
+
+    /// The reduce-motion press tint a button's pill draws, if any.
+    List<Color?> tintsOf(Finder button) => find
+        .descendant(of: pillOf(button), matching: find.byType(DecoratedBox))
+        .evaluate()
+        .map((e) => e.widget as DecoratedBox)
+        .where((box) => box.position == DecorationPosition.foreground)
+        .map((box) => (box.decoration as ShapeDecoration).color)
+        .toList();
+
+    for (final (name, theme, p, locale) in themes) {
+      for (final reduceMotion in [false, true]) {
+        testWidgets(
+          '$name${reduceMotion ? ', less motion' : ''}: a text button in its '
+          'own colour on the shell app bar rings and tints in that colour',
+          (tester) async {
+            FocusManager.instance.highlightStrategy =
+                FocusHighlightStrategy.alwaysTraditional;
+            addTearDown(
+              () => FocusManager.instance.highlightStrategy =
+                  FocusHighlightStrategy.automatic,
+            );
+            final focus = FocusNode();
+            addTearDown(focus.dispose);
+            useSurface(tester, const Size(360, 640));
+            await tester.pumpWidget(
+              localized(
+                Builder(
+                  builder: (context) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(disableAnimations: reduceMotion),
+                    child: Scaffold(
+                      appBar: AppBar(
+                        title: const Text('Notifications'),
+                        actions: [
+                          // As Notifications "Read all" and the dev crash
+                          // log's "Clear" do.
+                          TextButton(
+                            focusNode: focus,
+                            onPressed: () {},
+                            style: TextButton.styleFrom(
+                              foregroundColor: context.palette.onShell,
+                            ),
+                            child: const Text('Read all'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                locale: locale,
+                theme: theme,
+              ),
+            );
+            final button = find.byType(TextButton);
+            expect(labelColour(tester, 'Read all'), p.onShell);
+
+            focus.requestFocus();
+            await tester.pump();
+            final rings = ringsOf(button);
+            expect(rings, hasLength(1));
+            expect(rings.single.color, p.onShell, reason: 'the label colour');
+            expect(rings.single.width, 2);
+            expect(
+              contrastRatio(p.onShell, p.shell),
+              greaterThanOrEqualTo(3),
+              reason: 'the ring reads on the shell',
+            );
+
+            final gesture = await tester.startGesture(tester.getCenter(button));
+            await tester.pump(kPressTimeout);
+            await tester.pump(StudentMotion.fast);
+            if (reduceMotion) {
+              expect(scaleOf(tester, button), 1);
+              expect(tintsOf(button), [p.onShell.withValues(alpha: 0.12)]);
+            } else {
+              expect(scaleOf(tester, button), closeTo(0.97, 0.0001));
+              expect(tintsOf(button), isEmpty);
+            }
+            await gesture.up();
+            await tester.pump();
+          },
+        );
+      }
+    }
+
+    testWidgets('the ring follows touch and keyboard with the focus kept', (
+      tester,
+    ) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await pumpOnPage(
+        tester,
+        OutlinedButton(
+          focusNode: focus,
+          onPressed: () {},
+          child: const Text('Go'),
+        ),
+        theme: StudentTheme.light(),
+      );
+      final button = find.byType(OutlinedButton);
+      focus.requestFocus();
+      await tester.pump();
+      expect(ringsOf(button), hasLength(1));
+
+      // A touch on the screen: the focus stays, the ring goes.
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTouch;
+      await tester.pump();
+      expect(focus.hasFocus, isTrue);
+      expect(ringsOf(button), isEmpty);
+
+      // A key press: the ring comes back.
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      await tester.pump();
+      expect(ringsOf(button), hasLength(1));
+      expect(ringsOf(button).single.color, StudentPalette.light.fg1);
+    });
+
     for (final (name, theme, p, locale) in themes) {
       testWidgets('$name: the danger outline is crimson on the page', (
         tester,
