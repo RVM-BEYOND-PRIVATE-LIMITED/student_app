@@ -23,9 +23,10 @@ import 'student_tokens.dart';
 /// | labelMedium | label | Inter 13/16, 700, muted |
 /// | labelSmall | caption | Inter 12/16, 600, muted |
 ///
-/// The design system has no 14 px text, so Material's medium roles take
+/// rvm-ds@1's type scale has no 14 px step, so Material's medium roles take
 /// its body size; a strong line (a card's heading, a list row's title) is
-/// body at 700.
+/// body at 700. (components.html sets 14 px on two components only, the
+/// medium button and the tabs; they are not type-scale roles.)
 ///
 /// Hindi needs more room than English: Devanagari vowel signs rise above
 /// the letters and below the line. A Hindi theme therefore uses taller
@@ -78,6 +79,11 @@ abstract final class StudentType {
   /// Numbers that must line up and technical values (request ids,
   /// versions, addresses) in JetBrains Mono: the design system's mono,
   /// caption size, 700.
+  ///
+  /// The line height (16/12, the caption's) is a local choice: the kit's
+  /// `.mono` sets only the family, the caption size and 700, and takes its
+  /// line from the text around it. It stays until the component pass
+  /// settles DataText's size (DataText still asks for 13).
   static TextStyle data({
     double size = 12,
     Color? color,

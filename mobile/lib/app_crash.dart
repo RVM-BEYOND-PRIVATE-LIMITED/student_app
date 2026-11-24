@@ -12,6 +12,7 @@ import 'core/crash/crash_log.dart';
 import 'core/redact/student_redact.dart';
 import 'firebase_bootstrap.dart';
 import 'l10n/gen/app_localizations.dart';
+import 'theme/student_theme.dart';
 import 'theme/student_tokens.dart';
 
 /// Sends every error to Firebase Crashlytics, if Firebase is configured.
@@ -236,6 +237,12 @@ class SafeErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
+    // The theme's body style, built here because this view can stand in for
+    // a widget above the app's theme. Hindi takes the theme's taller lines.
+    final body = StudentType.textTheme(
+      devanagari: l10n?.localeName == 'hi',
+      palette: context.palette,
+    ).bodyMedium;
     return Directionality(
       textDirection: TextDirection.ltr,
       child: ColoredBox(
@@ -259,15 +266,7 @@ class SafeErrorView extends StatelessWidget {
                       'Something went wrong. Please close the app and open it '
                           'again.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: StudentFonts.sans,
-                    fontFamilyFallback: StudentFonts.fallback,
-                    // The design system's body: 15/22, 500.
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    height: 22 / 15,
-                    color: context.palette.fg1,
-                  ),
+                  style: body,
                 ),
               ],
             ),

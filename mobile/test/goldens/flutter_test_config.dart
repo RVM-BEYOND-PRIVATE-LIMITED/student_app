@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/bundled_fonts.dart';
 
 /// Set-up for every test in test/goldens/ (student_app #11).
 ///
@@ -24,20 +24,6 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     );
   }
   await testMain();
-}
-
-/// Loads every font family pubspec.yaml bundles (and Material's icon font)
-/// from the test asset bundle's font manifest.
-Future<void> loadBundledFonts() async {
-  final manifest =
-      json.decode(await rootBundle.loadString('FontManifest.json')) as List;
-  for (final entry in manifest.cast<Map<String, dynamic>>()) {
-    final loader = FontLoader(entry['family'] as String);
-    for (final font in (entry['fonts'] as List).cast<Map<String, dynamic>>()) {
-      loader.addFont(rootBundle.load(font['asset'] as String));
-    }
-    await loader.load();
-  }
 }
 
 /// A golden comparator that accepts up to [tolerance] of the pixels

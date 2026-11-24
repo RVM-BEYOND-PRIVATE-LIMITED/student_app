@@ -31,8 +31,10 @@ variable font at its default weight unless every style also sets
 Each family's `METADATA.pb` in google/fonts names the upstream repository
 and commit Google Fonts builds from; the static files below come from that
 same upstream, at that commit (Outfit, JetBrains Mono) or from the release
-with the same font version (Inter: Google Fonts and these files are both
-"Version 4.001").
+with the same font version number (Inter: Google Fonts and these files are
+both "Version 4.001"). Inter's builds differ: these static files say
+`Version 4.001;git-9221beed3`, google/fonts' variable file
+`Version 4.001;git-66647c0bb`, the commit its METADATA.pb pins.
 
 - https://github.com/google/fonts/blob/3b9b6a212b8e01ce7e62b85469d1545f1dac60e0/ofl/outfit/METADATA.pb
   (Outfitio/Outfit-Fonts at `902773808eb372f70fb34e8946dd1ffe604efc79`)
@@ -48,7 +50,7 @@ with the same font version (Inter: Google Fonts and these files are both
 | `Outfit/Outfit-Medium.ttf` | https://github.com/Outfitio/Outfit-Fonts/blob/902773808eb372f70fb34e8946dd1ffe604efc79/fonts/ttf/Outfit-Medium.ttf | commit `90277380` (Version 1.100) | `dc8d9212fc57556a55d01e863071f727cd6264b748e28885d853807aeb186142` |
 | `Outfit/Outfit-SemiBold.ttf` | https://github.com/Outfitio/Outfit-Fonts/blob/902773808eb372f70fb34e8946dd1ffe604efc79/fonts/ttf/Outfit-SemiBold.ttf | commit `90277380` | `bf2e1d2a6ec2a67952e8b36edd2b2bb9f340c0cdd10b0ad5145b4dbbc1339608` |
 | `Outfit/OFL.txt` | https://github.com/Outfitio/Outfit-Fonts/blob/902773808eb372f70fb34e8946dd1ffe604efc79/OFL.txt | commit `90277380` | `c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416` |
-| `Inter/Inter-Regular.ttf` | https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, `extras/ttf/` | release `v4.1` (Version 4.001) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
+| `Inter/Inter-Regular.ttf` | https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, `extras/ttf/` | release `v4.1` (Version 4.001, build `git-9221beed3`; google/fonts' variable file is build `git-66647c0bb`) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
 | `Inter/Inter-Medium.ttf` | same release zip, `extras/ttf/` | release `v4.1` | `97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872` |
 | `Inter/Inter-SemiBold.ttf` | same release zip, `extras/ttf/` | release `v4.1` | `78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3` |
 | `Inter/Inter-Bold.ttf` | same release zip, `extras/ttf/` | release `v4.1` | `288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f` |

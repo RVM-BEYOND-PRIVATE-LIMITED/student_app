@@ -99,8 +99,9 @@ flutter:
 
   # Bundled, never downloaded (item 8). Each file is declared once, at its
   # real weight: a weight without its own file is matched to the nearest real
-  # one instead of being drawn from the wrong outlines. The weights are
-  # rvm-ds@1's (student_app #102); nothing else is bundled.
+  # one instead of being drawn from the wrong outlines. JetBrains Mono's files
+  # say 436/558, not 500/700; see SOURCES.md. The weights are rvm-ds@1's
+  # (student_app #102); nothing else is bundled.
   # Sources and checksums: assets/fonts/SOURCES.md.
   fonts:
     - family: Outfit
