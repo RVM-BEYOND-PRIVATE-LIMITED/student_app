@@ -124,7 +124,7 @@ class _FeesScreenState extends State<FeesScreen> {
       if (!mounted) return;
       if (failure != null) {
         // ACCEPTANCE_REQUIRED: the terms changed after they were read. The
-        // server's line says so, and the next Pay reads the new terms.
+        // app's line says so, and the next Pay reads the new terms.
         final message =
             failure.code == 'MODULE_OFF' || failure.code == 'NOT_READY'
             ? _paymentsClosed

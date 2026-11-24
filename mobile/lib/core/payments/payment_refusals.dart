@@ -3,7 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/tr.dart';
 
-/// The payment-order refusals the server explains itself (student_app #102).
+/// The payment-order refusals the app explains in its own words (student_app
+/// #102).
 ///
 /// `POST /v1/me/payment-orders` refuses an order whose `text_version` is not
 /// the current payment terms (`ACCEPTANCE_REQUIRED`, 409), and a joining
@@ -16,17 +17,20 @@ abstract final class PaymentRefusal {
   static const amountAboveDue = 'AMOUNT_ABOVE_DUE';
   static const amountTooSmall = 'AMOUNT_TOO_SMALL';
 
-  /// The line to show for [failure] when it is one of these refusals,
-  /// otherwise null (the caller then uses its usual failure line).
+  /// The app's own line for [failure] when it is one of these refusals, in
+  /// the student's language, otherwise null (the caller then uses its usual
+  /// failure line).
   ///
-  /// In English this is the server's own `message`, which names the real
-  /// cause. The server writes `message` in English only, so in Hindi the same
-  /// refusal is said in Hindi instead of showing English to a Hindi reader.
+  /// Never the server's `message`, as for every failure (`failureLine` in
+  /// `lib/widgets/states.dart`): it is English only, and its numbers can be
+  /// stale (AMOUNT_TOO_SMALL's text names a fixed minimum, while the real one
+  /// is a server setting). The current limits come from reading the
+  /// registration again, and the amount field's helper shows them.
   static String? line(BuildContext context, Failure failure) {
     final (String en, String hi)? copy = switch (failure.code) {
       acceptanceRequired => (
         'Read and accept the current payment terms first.',
-        'पहले भुगतान की मौजूदा शर्तें पढ़ें और स्वीकार करें।',
+        'भुगतान की मौजूदा शर्तें पहले पढ़ें और स्वीकार करें।',
       ),
       amountAboveDue => (
         'That is more than the course fee.',
@@ -39,7 +43,6 @@ abstract final class PaymentRefusal {
       _ => null,
     };
     if (copy == null) return null;
-    final server = failure.message.trim();
-    return tr(context, server.isEmpty ? copy.$1 : server, copy.$2);
+    return tr(context, copy.$1, copy.$2);
   }
 }

@@ -443,21 +443,19 @@ void main() {
           payment: _limits(payable: 1500000, min: 100000),
         ),
         orderFailures: [
-          _refusal(
-            409,
-            'ACCEPTANCE_REQUIRED',
-            'Read and accept the current payment terms first.',
-          ),
+          _refusal(409, 'ACCEPTANCE_REQUIRED', 'Server text: new terms.'),
         ],
       )..onRefusal = (api) => api.terms = _terms(2, 'New terms, version 2.');
       await _open(tester, api);
 
       await _tickAndPay(tester);
 
+      // The app's own line, never the server's message.
       expect(
         find.text('Read and accept the current payment terms first.'),
         findsOneWidget,
       );
+      expect(find.text('Server text: new terms.'), findsNothing);
       expect(api.termsReads, 2);
       await _scrollTo(tester, find.text('New terms, version 2.'));
       expect(find.text('Server terms, version 1.'), findsNothing);
@@ -473,7 +471,7 @@ void main() {
       expect(api.orders.map((o) => o['text_version']), [1, 2]);
     });
 
-    testWidgets('AMOUNT_ABOVE_DUE shows the server\'s line and new limits', (
+    testWidgets('AMOUNT_ABOVE_DUE shows the app\'s line and new limits', (
       tester,
     ) async {
       final api =
@@ -482,11 +480,7 @@ void main() {
                 payment: _limits(payable: 1500000, min: 100000),
               ),
               orderFailures: [
-                _refusal(
-                  400,
-                  'AMOUNT_ABOVE_DUE',
-                  'That is more than the course fee.',
-                ),
+                _refusal(400, 'AMOUNT_ABOVE_DUE', 'Server text: above due.'),
               ],
             )
             ..onRefusal = (api) => api.registration = _registration(
@@ -497,12 +491,13 @@ void main() {
       await _tickAndPay(tester);
 
       expect(find.text('That is more than the course fee.'), findsOneWidget);
+      expect(find.text('Server text: above due.'), findsNothing);
       await _scrollTo(tester, _amountField);
       expect(find.text('Minimum ₹1000, up to ₹14000.'), findsOneWidget);
       expect(tester.widget<TextField>(_amountField).controller!.text, '14000');
     });
 
-    testWidgets('AMOUNT_TOO_SMALL shows the server\'s line and new limits', (
+    testWidgets('AMOUNT_TOO_SMALL shows the app\'s line and new limits', (
       tester,
     ) async {
       final api =
@@ -527,9 +522,15 @@ void main() {
 
       await _tickAndPay(tester);
 
+      // The app's own line: the server's text names a minimum that can be
+      // stale. The current one is in the helper, from the re-read.
+      expect(
+        find.text('That is less than the first payment\'s minimum.'),
+        findsOneWidget,
+      );
       expect(
         find.text('The first payment is at least Rs 2,000.'),
-        findsOneWidget,
+        findsNothing,
       );
       await _scrollTo(tester, _amountField);
       expect(find.text('Minimum ₹2000, up to ₹15000.'), findsOneWidget);

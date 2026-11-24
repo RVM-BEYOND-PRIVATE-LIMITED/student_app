@@ -196,7 +196,7 @@ void main() {
     expect(api.orders, isEmpty);
   });
 
-  testWidgets('ACCEPTANCE_REQUIRED: the server\'s line, then the new terms', (
+  testWidgets('ACCEPTANCE_REQUIRED: the app\'s line, then the new terms', (
     tester,
   ) async {
     final api = await _open(
@@ -204,7 +204,7 @@ void main() {
       _FakeApi(
         orderFailures: [
           const BadResponseFailure(
-            'Read and accept the current payment terms first.',
+            'Server text: new terms.',
             statusCode: 409,
             code: 'ACCEPTANCE_REQUIRED',
           ),
@@ -213,10 +213,12 @@ void main() {
     );
 
     await _payAndAccept(tester);
+    // The app's own line, never the server's message.
     expect(
       find.text('Read and accept the current payment terms first.'),
       findsOneWidget,
     );
+    expect(find.text('Server text: new terms.'), findsNothing);
 
     // The terms changed on the server; the next Pay reads them again.
     api.terms = _terms(5, 'New terms, version 5.');
