@@ -756,6 +756,7 @@ class Registration {
     required this.idDocumentLast4,
     required this.submittedAt,
     required this.missing,
+    this.joiningPayment,
   });
 
   factory Registration.fromJson(Map<String, dynamic> json) {
@@ -794,6 +795,7 @@ class Registration {
         for (final item in asList(json['missing']))
           if (item is String) item,
       ],
+      joiningPayment: JoiningPayment.fromJsonOrNull(json['joining_payment']),
     );
   }
 
@@ -817,9 +819,78 @@ class Registration {
   final DateTime? submittedAt;
   final List<String> missing;
 
+  /// The joining payment the server worked out (contract 0.35.0), or null
+  /// once the account has an admission (the fee is then on Fees) or the
+  /// registration is closed. Null also when the reply has no usable object:
+  /// the app then offers no joining payment rather than work one out.
+  final JoiningPayment? joiningPayment;
+
   bool get videoDone => videoCompletedAt != null;
   bool get idUploaded => idDocumentLast4 != null;
   bool get submitted => status == 'submitted' || status == 'admitted';
+  bool get admitted => status == 'admitted';
+}
+
+/// `Registration.joining_payment` (contract 0.35.0, student_app #89 and
+/// #102): an applied referral's discount is already off the fee, so the first
+/// payment is from [minPaise] to [payablePaise]. The app shows these numbers
+/// and checks the typed amount against them; it never subtracts anything
+/// itself (hard rule 6).
+class JoiningPayment {
+  const JoiningPayment({
+    required this.referralDiscountPaise,
+    required this.payablePaise,
+    required this.minPaise,
+  });
+
+  /// The object when every required field is a whole number, otherwise
+  /// null. A partial object is not filled in with guesses: a missing limit
+  /// would let the app offer an amount the server never named.
+  static JoiningPayment? fromJsonOrNull(Object? value) {
+    if (value is! Map<String, dynamic>) return null;
+    final discount = value['referral_discount_paise'];
+    final payable = value['payable_paise'];
+    final min = value['min_paise'];
+    if (discount is! int || payable is! int || min is! int) return null;
+    return JoiningPayment(
+      referralDiscountPaise: discount,
+      payablePaise: payable,
+      minPaise: min,
+    );
+  }
+
+  final int referralDiscountPaise;
+  final int payablePaise;
+  final int minPaise;
+
+  /// Whether a first payment can be made at all: something is payable and
+  /// the server's minimum is not above it.
+  bool get canPay => payablePaise >= 1 && minPaise <= payablePaise;
+}
+
+/// `GET /v1/me/payment-terms` (contract 0.35.0): the line shown beside the
+/// non-refundable tick before every payment, in the account's language, and
+/// its [version], which a payment order sends as `text_version`.
+class PaymentTerms {
+  const PaymentTerms({
+    required this.version,
+    required this.language,
+    required this.text,
+  });
+
+  factory PaymentTerms.fromJson(Map<String, dynamic> json) => PaymentTerms(
+    version: asInt(json['version']),
+    language: asString(json['language'], 'en'),
+    text: asString(json['text']).trim(),
+  );
+
+  final int version;
+  final String language;
+  final String text;
+
+  /// The contract's minimum: a version of at least 1 and a text to show. A
+  /// tick beside no text, or an order with a made-up version, is never sent.
+  bool get usable => version >= 1 && text.isNotEmpty;
 }
 
 /// `/v1/me/batches`.

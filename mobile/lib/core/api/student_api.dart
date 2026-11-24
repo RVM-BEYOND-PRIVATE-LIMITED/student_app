@@ -5,7 +5,7 @@ import '../network/student_auth_interceptor.dart';
 import 'models.dart';
 import 'upload_type.dart';
 
-/// The Stage 1A Student API (`packages/openapi/openapi.yaml` 0.32.0), called
+/// The Stage 1A Student API (`packages/openapi/openapi.yaml` 0.35.1), called
 /// through the one client [StudentDio] builds: the host guard, the
 /// Idempotency-Key, the app version and language headers, retries, the session
 /// token and its renewal, and the typed [Failure] all live there, so nothing
@@ -42,6 +42,7 @@ class StudentApi {
   static const placementPromptsPath = '/v1/me/placement-prompts';
   static const consentRequestsPath = '/v1/me/consent-requests';
   static const pushTokenPath = '/v1/me/push-token';
+  static const paymentTermsPath = '/v1/me/payment-terms';
 
   /// The paths this client calls, for the contract drift test.
   static const paths = {
@@ -454,6 +455,21 @@ class StudentApi {
       ],
       null,
     );
+  }
+
+  /// The payment terms to show beside the non-refundable tick, and the
+  /// `version` a payment order sends as `text_version` (contract 0.35.0).
+  /// Read each time a payment screen opens. The refusal comes back as data:
+  /// while payments are closed the route answers 503 `MODULE_OFF`, which a
+  /// screen shows calmly instead of as a crash. A reply without a version or
+  /// a text is a [ParseFailure]: the app never shows a tick beside nothing or
+  /// sends a version the server did not give.
+  Future<(PaymentTerms?, Failure?)> paymentTermsResult() async {
+    final (json, failure) = await tryGetJsonResult(paymentTermsPath);
+    if (failure != null) return (null, failure);
+    final terms = PaymentTerms.fromJson(json ?? const <String, dynamic>{});
+    if (!terms.usable) return (null, const ParseFailure());
+    return (terms, null);
   }
 
   Future<StudentAccount> confirmAge() async =>
