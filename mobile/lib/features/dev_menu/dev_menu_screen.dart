@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app_crash.dart';
 import '../../core/api/models.dart';
 import '../../core/app_info.dart';
 import '../../core/crash/crash_log.dart';
@@ -13,6 +14,7 @@ import '../../core/security/device_hints.dart';
 import '../../core/session/student_session.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/data_text.dart';
@@ -242,6 +244,20 @@ class _DevMenuView extends StatelessWidget {
                     onTap: () => _recordTestError(context),
                   ),
                   ListTile(
+                    leading: const Icon(Icons.warning_amber_rounded),
+                    title: Text(
+                      tr(context, 'Send test crash', 'टेस्ट क्रैश भेजें'),
+                    ),
+                    subtitle: Text(
+                      tr(
+                        context,
+                        'Sends a fatal test report to Crashlytics',
+                        'क्रैशलिटिक्स को एक टेस्ट रिपोर्ट भेजता है',
+                      ),
+                    ),
+                    onTap: () => _sendTestCrash(context),
+                  ),
+                  ListTile(
                     leading: const Icon(Icons.description_outlined),
                     title: Text(l10n.devLicences),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -264,6 +280,24 @@ class _DevMenuView extends StatelessWidget {
     final bloc = context.read<LoadBloc<DevMenuInfo>>();
     await context.push(Routes.devCrashLog);
     bloc.add(const LoadRefreshed());
+  }
+
+  Future<void> _sendTestCrash(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final sentText = tr(
+      context,
+      'Test crash sent. Check Firebase Crashlytics.',
+      'टेस्ट क्रैश भेजा गया। Firebase Crashlytics देखें।',
+    );
+    final failedText = tr(
+      context,
+      'Crashlytics is not enabled in this build.',
+      'इस बिल्ड में Crashlytics चालू नहीं है।',
+    );
+    final sent = await CrashReporter.testCrash();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(sent ? sentText : failedText)));
   }
 
   Future<void> _recordTestError(BuildContext context) async {

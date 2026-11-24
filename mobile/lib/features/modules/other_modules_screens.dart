@@ -3,15 +3,19 @@ import 'package:core_ui/core_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
+import '../../core/format/server_text.dart';
+import '../../core/async/observed_future.dart';
 import '../../core/security/secure_screen.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
+import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/states.dart';
@@ -29,29 +33,30 @@ class ComplaintsScreen extends StatefulWidget {
 }
 
 class _ComplaintsScreenState extends State<ComplaintsScreen> {
-  late Future<Map<String, dynamic>> _future = getIt<StudentApi>().getJson(
-    '/v1/me/complaints',
-  );
+  late Future<(Map<String, dynamic>?, Failure?)> _future = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/complaints')
+      .observed();
 
-  void _reload() => setState(
-    () => _future = getIt<StudentApi>().getJson('/v1/me/complaints'),
-  );
+  void _reload() => setState(() {
+    _future = getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/complaints')
+        .observed();
+  });
 
   Future<void> _raise() async {
     final List<Map<String, dynamic>> categories;
-    try {
-      final reply = await getIt<StudentApi>().getJson(
-        '/v1/complaint-categories',
-      );
-      categories = (reply['categories'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .where((row) => '${row['slug'] ?? ''}'.trim().isNotEmpty)
-          .toList();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final reply = await getIt<StudentApi>().tryGetJson(
+      '/v1/complaint-categories',
+    );
+    if (!mounted) return;
+    if (reply == null) {
+      showFailureSnackBar(context, const UnknownFailure());
       return;
     }
+    categories = (reply['categories'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .where((row) => '${row['slug'] ?? ''}'.trim().isNotEmpty)
+        .toList();
     if (!mounted) return;
     if (categories.isEmpty) {
       showFailureSnackBar(context, const UnknownFailure());
@@ -108,16 +113,17 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
       ),
     );
     if (ok != true || category.isEmpty) return;
-    try {
-      await getIt<StudentApi>().postJson('/v1/me/complaints', {
-        'category': category,
-        'description': description.text.trim(),
-      });
-      _reload();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final result = await getIt<StudentApi>().tryPostJson('/v1/me/complaints', {
+      'category': category,
+      'description': description.text.trim(),
+    });
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    _reload();
   }
 
   Future<void> _open(Map<String, dynamic> complaint) async {
@@ -139,23 +145,19 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
         icon: const Icon(Icons.add_rounded),
         label: Text(tr(context, 'New', 'नई')),
       ),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 4);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: _reload,
-            );
+          final (data, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
+            return StudentErrorState(failure: failure, onRetry: _reload);
           }
-          final rows =
-              (snapshot.data?['complaints'] as List<dynamic>? ?? const [])
-                  .whereType<Map<String, dynamic>>()
-                  .toList();
+          final rows = (data?['complaints'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
           if (rows.isEmpty) {
             return StudentEmptyState(
               icon: Icons.support_agent_rounded,
@@ -185,7 +187,7 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${row['status'] ?? ''}',
+                          serverText(context, '${row['status'] ?? ''}'),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -208,60 +210,69 @@ class _ComplaintDetail extends StatefulWidget {
 }
 
 class _ComplaintDetailState extends State<_ComplaintDetail> {
-  late Future<Map<String, dynamic>> _future = getIt<StudentApi>().getJson(
-    '/v1/me/complaints/${widget.id}',
-  );
+  late Future<(Map<String, dynamic>?, Failure?)> _future = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/complaints/${widget.id}')
+      .observed();
   final _message = TextEditingController();
 
   Future<void> _send() async {
     final body = _message.text.trim();
     if (body.isEmpty) return;
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/me/complaints/${widget.id}/messages',
-        {'body': body},
-      );
-      _message.clear();
-      setState(
-        () => _future = getIt<StudentApi>().getJson(
-          '/v1/me/complaints/${widget.id}',
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final result = await getIt<StudentApi>().tryPostJson(
+      '/v1/me/complaints/${widget.id}/messages',
+      {'body': body},
+    );
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    _message.clear();
+    setState(() {
+      _future = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/complaints/${widget.id}')
+          .observed();
+    });
   }
 
   Future<void> _reopen() async {
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/me/complaints/${widget.id}/reopen',
-        {},
-      );
-      setState(
-        () => _future = getIt<StudentApi>().getJson(
-          '/v1/me/complaints/${widget.id}',
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final result = await getIt<StudentApi>().tryPostJson(
+      '/v1/me/complaints/${widget.id}/reopen',
+      {},
+    );
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    setState(() {
+      _future = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/complaints/${widget.id}')
+          .observed();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Map<String, dynamic>>(
+    return FutureBuilder<(Map<String, dynamic>?, Failure?)>(
       future: _future,
       builder: (context, snapshot) {
-        if (!snapshot.hasData) {
+        final (data, failure) = snapshot.data ?? (null, null);
+        if (failure != null) {
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: StudentErrorState(failure: failure),
+          );
+        }
+        if (data == null) {
           return const Padding(
             padding: EdgeInsets.all(24),
             child: Center(child: CircularProgressIndicator()),
           );
         }
-        final json = snapshot.data!;
+        final json = data;
         final complaint = (json['complaint'] as Map<String, dynamic>?) ?? json;
         final messages = (json['messages'] as List<dynamic>? ?? const [])
             .whereType<Map<String, dynamic>>()
@@ -283,7 +294,7 @@ class _ComplaintDetailState extends State<_ComplaintDetail> {
               const SizedBox(height: 8),
               Text('${complaint['description'] ?? ''}'),
               const SizedBox(height: 8),
-              Text('${complaint['status'] ?? ''}'),
+              Text(serverText(context, '${complaint['status'] ?? ''}')),
               const SizedBox(height: 12),
               for (final message in messages)
                 Padding(
@@ -399,33 +410,33 @@ class _GroupPostsState extends State<_GroupPosts> {
     if (older && _next != null) {
       path += '?before=${Uri.encodeQueryComponent(_next!)}';
     }
-    try {
-      final json = await getIt<StudentApi>().getJson(path);
-      final rows = (json['posts'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      if (!mounted) return;
+    final (json, failure) = await getIt<StudentApi>()
+        .tryGetJsonResult(path)
+        .observed();
+    if (!mounted) return;
+    if (failure != null) {
       setState(() {
-        if (older) {
-          _posts = [..._posts, ...rows];
-        } else {
-          _posts = rows;
-        }
-        _next = json['next']?.toString();
+        if (!older) _failure = failure;
         _loading = false;
         _loadingMore = false;
       });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        if (!older) {
-          _failure = error is Failure ? error : const UnknownFailure();
-        }
-        _loading = false;
-        _loadingMore = false;
-      });
-      if (older) showFailureSnackBar(context, error);
+      if (older) showFailureSnackBar(context, failure);
+      return;
     }
+    final data = json ?? const <String, dynamic>{};
+    final rows = (data['posts'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    setState(() {
+      if (older) {
+        _posts = [..._posts, ...rows];
+      } else {
+        _posts = rows;
+      }
+      _next = data['next']?.toString();
+      _loading = false;
+      _loadingMore = false;
+    });
   }
 
   Future<void> _post() async {
@@ -503,46 +514,46 @@ class _GroupPostsState extends State<_GroupPosts> {
       showFailureSnackBar(context, const UnknownFailure());
       return;
     }
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/community/groups/${widget.groupId}/posts',
-        {'body': body.text.trim(), if (withPoll) 'poll_options': poll},
-      );
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/groups/${widget.groupId}/posts',
+      {'body': body.text.trim(), if (withPoll) 'poll_options': poll},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    await _load();
   }
 
   Future<void> _react(Map<String, dynamic> post) async {
-    try {
-      final id = '${post['id']}';
-      if (post['reacted'] == true) {
-        await getIt<StudentApi>().deletePath(
-          '/v1/community/posts/$id/reaction',
-        );
-      } else {
-        await getIt<StudentApi>().putJson('/v1/community/posts/$id/reaction');
-      }
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final id = '${post['id']}';
+    final failure = post['reacted'] == true
+        ? (await getIt<StudentApi>().tryDeletePath(
+            '/v1/community/posts/$id/reaction',
+          )).$2
+        : (await getIt<StudentApi>().tryPutJson(
+            '/v1/community/posts/$id/reaction',
+          )).$2;
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    await _load();
   }
 
   Future<void> _vote(Map<String, dynamic> post, String optionId) async {
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/community/posts/${post['id']}/vote',
-        {'option_id': optionId},
-      );
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/${post['id']}/vote',
+      {'option_id': optionId},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    await _load();
   }
 
   Future<void> _report(Map<String, dynamic> post) async {
@@ -568,20 +579,19 @@ class _GroupPostsState extends State<_GroupPosts> {
       ),
     );
     if (ok != true) return;
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/community/posts/${post['id']}/report',
-        {'reason': reason.text.trim()},
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr(context, 'Reported.', 'रिपोर्ट कर दिया।'))),
-      );
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/${post['id']}/report',
+      {'reason': reason.text.trim()},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr(context, 'Reported.', 'रिपोर्ट कर दिया।'))),
+    );
+    await _load();
   }
 
   Future<void> _open(Map<String, dynamic> post) async {
@@ -759,28 +769,32 @@ class _PostComments extends StatefulWidget {
 }
 
 class _PostCommentsState extends State<_PostComments> {
-  late Future<Map<String, dynamic>> _future = getIt<StudentApi>().getJson(
-    '/v1/community/posts/${widget.postId}/comments',
-  );
+  late Future<(Map<String, dynamic>?, Failure?)> _future = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/community/posts/${widget.postId}/comments')
+      .observed();
   final _body = TextEditingController();
+
+  void _reloadComments() {
+    setState(() {
+      _future = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/community/posts/${widget.postId}/comments')
+          .observed();
+    });
+  }
 
   Future<void> _send() async {
     if (_body.text.trim().isEmpty) return;
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/community/posts/${widget.postId}/comments',
-        {'body': _body.text.trim()},
-      );
-      _body.clear();
-      setState(
-        () => _future = getIt<StudentApi>().getJson(
-          '/v1/community/posts/${widget.postId}/comments',
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/${widget.postId}/comments',
+      {'body': _body.text.trim()},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    _body.clear();
+    _reloadComments();
   }
 
   Future<void> _report(Map<String, dynamic> comment) async {
@@ -806,24 +820,19 @@ class _PostCommentsState extends State<_PostComments> {
       ),
     );
     if (ok != true) return;
-    try {
-      await getIt<StudentApi>().postJson(
-        '/v1/community/comments/${comment['id']}/report',
-        {'reason': reason.text.trim()},
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(tr(context, 'Reported.', 'रिपोर्ट कर दिया।'))),
-      );
-      setState(
-        () => _future = getIt<StudentApi>().getJson(
-          '/v1/community/posts/${widget.postId}/comments',
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/comments/${comment['id']}/report',
+      {'reason': reason.text.trim()},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr(context, 'Reported.', 'रिपोर्ट कर दिया।'))),
+    );
+    _reloadComments();
   }
 
   @override
@@ -835,13 +844,16 @@ class _PostCommentsState extends State<_PostComments> {
         16,
         16 + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: FutureBuilder<Map<String, dynamic>>(
+      child: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
-          final comments =
-              (snapshot.data?['comments'] as List<dynamic>? ?? const [])
-                  .whereType<Map<String, dynamic>>()
-                  .toList();
+          final (data, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
+            return StudentErrorState(failure: failure);
+          }
+          final comments = (data?['comments'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
           return ListView(
             shrinkWrap: true,
             children: [
@@ -898,22 +910,26 @@ class _ModerationScreen extends StatefulWidget {
 }
 
 class _ModerationScreenState extends State<_ModerationScreen> {
-  late Future<(Map<String, dynamic>, Map<String, dynamic>)> _future = _load();
+  late Future<(Map<String, dynamic>?, Map<String, dynamic>, Failure?)> _future =
+      _load().observed();
 
-  Future<(Map<String, dynamic>, Map<String, dynamic>)> _load() async {
+  Future<(Map<String, dynamic>?, Map<String, dynamic>, Failure?)>
+  _load() async {
     final api = getIt<StudentApi>();
-    final posts = await api.getJson('/v1/community/mod/reports');
-    Map<String, dynamic> comments = const {'reports': []};
-    try {
-      comments = await api.getJson('/v1/community/mod/comment-reports');
-    } catch (_) {
-      // Comment reports are a setting and can be off; the post queue still works.
-      comments = const {'reports': []};
-    }
-    return (posts, comments);
+    final (posts, failure) = await api
+        .tryGetJsonResult('/v1/community/mod/reports')
+        .observed();
+    // Comment reports are a setting and can be off; the post queue still
+    // works, so that call is best effort.
+    final comments =
+        await api.tryGetJson('/v1/community/mod/comment-reports') ??
+        const {'reports': <Object>[]};
+    return (posts, comments, failure);
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+    _future = _load().observed();
+  });
 
   Future<String?> _reason(String title) async {
     final text = TextEditingController();
@@ -959,14 +975,13 @@ class _ModerationScreenState extends State<_ModerationScreen> {
   }
 
   Future<void> _act(String path, Map<String, dynamic> body) async {
-    try {
-      await getIt<StudentApi>().postJson(path, body);
-      if (!mounted) return;
-      _reload();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(path, body);
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    _reload();
   }
 
   Future<void> _hidePost(Map<String, dynamic> row) async {
@@ -1018,21 +1033,18 @@ class _ModerationScreenState extends State<_ModerationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Moderation', 'मॉडरेशन'))),
-      body: FutureBuilder<(Map<String, dynamic>, Map<String, dynamic>)>(
+      body: FutureBuilder<(Map<String, dynamic>?, Map<String, dynamic>, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 3);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: _reload,
-            );
+          final (posts, comments, failure) =
+              snapshot.data ?? (null, const <String, dynamic>{}, null);
+          if (failure != null) {
+            return StudentErrorState(failure: failure, onRetry: _reload);
           }
-          final (posts, comments) = snapshot.data!;
-          final postRows = (posts['reports'] as List<dynamic>? ?? const [])
+          final postRows = (posts?['reports'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
           final commentRows =
@@ -1158,45 +1170,57 @@ class VisitorScreen extends StatefulWidget {
 class _VisitorScreenState extends State<VisitorScreen> {
   late Future<
     (
-      Map<String, dynamic>,
-      Map<String, dynamic>,
-      Map<String, dynamic>,
-      Map<String, dynamic>,
-      Map<String, dynamic>,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Failure?,
     )
   >
-  _future = _load();
+  _future = _load().observed();
 
   Future<
     (
-      Map<String, dynamic>,
-      Map<String, dynamic>,
-      Map<String, dynamic>,
-      Map<String, dynamic>,
-      Map<String, dynamic>,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Map<String, dynamic>?,
+      Failure?,
     )
   >
   _load() async {
     final api = getIt<StudentApi>();
     final values = await Future.wait([
-      api.getJson('/v1/visitor/lectures'),
-      api.getJson('/v1/visitor/quizzes'),
-      api.getJson('/v1/visitor/visits'),
-      api.getJson('/v1/public/courses'),
-      api.getJson('/v1/public/branches'),
+      api.tryGetJsonResult('/v1/visitor/lectures').observed(),
+      api.tryGetJsonResult('/v1/visitor/quizzes').observed(),
+      api.tryGetJsonResult('/v1/visitor/visits').observed(),
+      api.tryGetJsonResult('/v1/public/courses').observed(),
+      api.tryGetJsonResult('/v1/public/branches').observed(),
     ]);
-    return (values[0], values[1], values[2], values[3], values[4]);
+    Failure? failure;
+    for (final value in values) {
+      if (value.$2 != null) {
+        failure = value.$2;
+        break;
+      }
+    }
+    return (
+      values[0].$1,
+      values[1].$1,
+      values[2].$1,
+      values[3].$1,
+      values[4].$1,
+      failure,
+    );
   }
 
   Future<void> _joinCourse(String courseId) async {
-    try {
-      await getIt<StudentApi>().postJson('/v1/visitor/events', {
-        'kind': 'want_to_join',
-        'course_id': courseId,
-      });
-    } catch (_) {
-      // The join screen still opens; the CRM event is best effort.
-    }
+    await getIt<StudentApi>().tryPostJson('/v1/visitor/events', {
+      'kind': 'want_to_join',
+      'course_id': courseId,
+    });
     if (!mounted) return;
     await Navigator.of(
       context,
@@ -1306,18 +1330,20 @@ class _VisitorScreenState extends State<VisitorScreen> {
       ),
     );
     if (ok != true || preferred == null || locationId == null) return;
-    try {
-      await getIt<StudentApi>().postJson('/v1/visitor/visits', {
-        'kind': kind,
-        'location_id': locationId,
-        'preferred_at': PickedDate.isoDateTimeIst(preferred!),
-      });
-      if (!mounted) return;
-      setState(() => _future = _load());
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final result = await getIt<StudentApi>().tryPostJson('/v1/visitor/visits', {
+      'kind': kind,
+      'location_id': locationId,
+      'preferred_at': PickedDate.isoDateTimeIst(preferred!),
+    });
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    setState(() {
+      _future = _load().observed();
+    });
   }
 
   @override
@@ -1331,11 +1357,12 @@ class _VisitorScreenState extends State<VisitorScreen> {
       body:
           FutureBuilder<
             (
-              Map<String, dynamic>,
-              Map<String, dynamic>,
-              Map<String, dynamic>,
-              Map<String, dynamic>,
-              Map<String, dynamic>,
+              Map<String, dynamic>?,
+              Map<String, dynamic>?,
+              Map<String, dynamic>?,
+              Map<String, dynamic>?,
+              Map<String, dynamic>?,
+              Failure?,
             )
           >(
             future: _future,
@@ -1343,21 +1370,30 @@ class _VisitorScreenState extends State<VisitorScreen> {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const SkeletonList(count: 4);
               }
-              if (snapshot.hasError) {
-                final error = snapshot.error;
+              final (
+                lectures,
+                quizzes,
+                visits,
+                courses,
+                branchesJson,
+                failure,
+              ) = snapshot.data ?? (null, null, null, null, null, null);
+              if (failure != null) {
                 return StudentErrorState(
-                  failure: error is Failure ? error : const UnknownFailure(),
-                  onRetry: () => setState(() => _future = _load()),
+                  failure: failure,
+                  onRetry: () => setState(() {
+                    _future = _load().observed();
+                  }),
                 );
               }
-              final (lectures, quizzes, visits, courses, branchesJson) =
-                  snapshot.data!;
               final branches =
-                  (branchesJson['branches'] as List<dynamic>? ?? const [])
+                  (branchesJson?['branches'] as List<dynamic>? ?? const [])
                       .whereType<Map<String, dynamic>>()
                       .toList();
               final courseRows =
-                  (courses['courses'] as List<dynamic>? ?? const [])
+                  ((courses ?? const <String, dynamic>{})['courses']
+                              as List<dynamic>? ??
+                          const [])
                       .whereType<Map<String, dynamic>>()
                       .toList();
               return Scaffold(
@@ -1374,14 +1410,24 @@ class _VisitorScreenState extends State<VisitorScreen> {
                       tr(context, 'Free lectures', 'मुफ़्त लेक्चर'),
                     ),
                     for (final lecture
-                        in (lectures['lectures'] as List<dynamic>? ?? const [])
+                        in ((lectures ?? const <String, dynamic>{})['lectures']
+                                    as List<dynamic>? ??
+                                const [])
                             .whereType<Map<String, dynamic>>())
                       ModuleCard(
-                        onTap: () => launchUrl(
-                          Uri.parse(
-                            'https://www.youtube.com/watch?v=${lecture['video_youtube_id']}',
-                          ),
-                        ),
+                        onTap: () async {
+                          final opened = await launchUrl(
+                            Uri.parse(
+                              'https://www.youtube.com/watch?v=${lecture['video_youtube_id']}',
+                            ),
+                          );
+                          final id = '${lecture['id'] ?? ''}';
+                          if (opened && id.isNotEmpty) {
+                            await getIt<StudentApi>().markVisitorLectureWatched(
+                              id,
+                            );
+                          }
+                        },
                         child: Row(
                           children: [
                             const Icon(Icons.play_circle_outline_rounded),
@@ -1392,7 +1438,9 @@ class _VisitorScreenState extends State<VisitorScreen> {
                       ),
                     _heading(context, tr(context, 'Quizzes', 'क्विज़')),
                     for (final quiz
-                        in (quizzes['quizzes'] as List<dynamic>? ?? const [])
+                        in ((quizzes ?? const <String, dynamic>{})['quizzes']
+                                    as List<dynamic>? ??
+                                const [])
                             .whereType<Map<String, dynamic>>())
                       ModuleCard(
                         onTap: () => Navigator.of(context).push(
@@ -1473,11 +1521,13 @@ class _VisitorScreenState extends State<VisitorScreen> {
                       ),
                     _heading(context, tr(context, 'My visits', 'मेरी विज़िट')),
                     for (final visit
-                        in (visits['visits'] as List<dynamic>? ?? const [])
+                        in ((visits ?? const <String, dynamic>{})['visits']
+                                    as List<dynamic>? ??
+                                const [])
                             .whereType<Map<String, dynamic>>())
                       ModuleCard(
                         child: Text(
-                          '${visit['kind'] ?? ''} · ${dateText(visit['preferred_at']?.toString())} · ${visit['status'] ?? ''}',
+                          '${serverText(context, '${visit['kind'] ?? ''}')} · ${dateText(visit['preferred_at']?.toString())} · ${serverText(context, '${visit['status'] ?? ''}')}',
                         ),
                       ),
                   ],
@@ -1514,44 +1564,50 @@ class _QuizScreen extends StatefulWidget {
 }
 
 class _QuizScreenState extends State<_QuizScreen> {
-  late final Future<Map<String, dynamic>> _future = getIt<StudentApi>().getJson(
-    '/v1/visitor/quizzes/${widget.id}',
-  );
+  late final Future<(Map<String, dynamic>?, Failure?)> _future =
+      getIt<StudentApi>()
+          .tryGetJsonResult('/v1/visitor/quizzes/${widget.id}')
+          .observed();
   final Map<String, String> _answers = {};
   String? _result;
   Map<String, dynamic>? _suggested;
 
   Future<void> _submit() async {
-    try {
-      final result = await getIt<StudentApi>().postJson(
-        '/v1/visitor/quizzes/${widget.id}/attempts',
-        {'answers': _answers},
-      );
-      final suggested = asMap(result['suggested_course']);
-      setState(() {
-        _result = '${result['score'] ?? 0}/${result['max_score'] ?? 0}';
-        _suggested = suggested.isEmpty ? null : suggested;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final reply = await getIt<StudentApi>().tryPostJson(
+      '/v1/visitor/quizzes/${widget.id}/attempts',
+      {'answers': _answers},
+    );
+    if (!mounted) return;
+    final failure = reply.$2;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    final result = reply.$1 ?? const <String, dynamic>{};
+    final suggested = asMap(result['suggested_course']);
+    setState(() {
+      _result = '${result['score'] ?? 0}/${result['max_score'] ?? 0}';
+      _suggested = suggested.isEmpty ? null : suggested;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
-          if (!snapshot.hasData) {
+          final (data, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
+            return StudentErrorState(failure: failure);
+          }
+          if (data == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          final questions =
-              (snapshot.data?['questions'] as List<dynamic>? ?? const [])
-                  .whereType<Map<String, dynamic>>()
-                  .toList();
+          final questions = (data['questions'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
           return ListView(
             padding: const EdgeInsets.all(RvmSpacing.lg),
             children: [
@@ -1599,13 +1655,11 @@ class _QuizScreenState extends State<_QuizScreen> {
                         alignment: AlignmentDirectional.centerEnd,
                         child: TextButton(
                           onPressed: () async {
-                            try {
-                              await getIt<StudentApi>()
-                                  .postJson('/v1/visitor/events', {
-                                    'kind': 'want_to_join',
-                                    'course_id': '${_suggested!['id'] ?? ''}',
-                                  });
-                            } catch (_) {}
+                            await getIt<StudentApi>()
+                                .tryPostJson('/v1/visitor/events', {
+                                  'kind': 'want_to_join',
+                                  'course_id': '${_suggested!['id'] ?? ''}',
+                                });
                             if (!context.mounted) return;
                             await Navigator.of(context).push(
                               MaterialPageRoute(
@@ -1642,57 +1696,66 @@ class _QuizScreenState extends State<_QuizScreen> {
 /* ── Placement proof and referral (#6) ──────────────────────────────────── */
 
 class PlacementScreen extends StatefulWidget {
-  const PlacementScreen({super.key});
+  const PlacementScreen({super.key, this.openProof = false});
+
+  /// Opened from a "You were selected" prompt: show the proof form once the
+  /// module's gate is open.
+  final bool openProof;
+
   @override
   State<PlacementScreen> createState() => _PlacementScreenState();
 }
 
 class _PlacementScreenState extends State<PlacementScreen> {
-  late Future<Map<String, dynamic>> _proofs = getIt<StudentApi>().getJson(
-    '/v1/me/placement-proofs',
-  );
-  late Future<Map<String, dynamic>> _referral = _loadReferral();
-  late Future<Map<String, dynamic>> _payout = getIt<StudentApi>().getJson(
-    '/v1/me/payout-account',
-  );
+  late Future<(Map<String, dynamic>?, Failure?)> _proofs = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/placement-proofs')
+      .observed();
+  late Future<(Map<String, dynamic>?, Failure?)> _referral = _loadReferral()
+      .observed();
+  late Future<(Map<String, dynamic>?, Failure?)> _payout = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/payout-account')
+      .observed();
 
   /// The module's own answer, read from the referral route, decides whether
   /// Add and Proof may be offered. With `student_rewards` off the server
   /// answers 503 `MODULE_OFF` to every rewards route; before this the screen
   /// silently drew Add and Proof and every tap failed with "Server problem".
   bool _gateDone = false;
+  bool _proofOpened = false;
   Failure? _gateFailure;
 
   bool get _moduleOff =>
       _gateFailure?.code == 'MODULE_OFF' || _gateFailure?.code == 'NOT_READY';
 
-  Future<Map<String, dynamic>> _loadReferral() async {
-    try {
-      final value = await getIt<StudentApi>().getJson('/v1/me/referral');
-      if (mounted) {
-        setState(() {
-          _gateDone = true;
-          _gateFailure = null;
+  Future<(Map<String, dynamic>?, Failure?)> _loadReferral() async {
+    final (value, failure) = await getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/referral')
+        .observed();
+    if (mounted) {
+      setState(() {
+        _gateDone = true;
+        _gateFailure = failure;
+      });
+      if (widget.openProof && !_proofOpened && failure == null) {
+        _proofOpened = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _sendProof();
         });
       }
-      return value;
-    } on Failure catch (failure) {
-      if (mounted) {
-        setState(() {
-          _gateDone = true;
-          _gateFailure = failure;
-        });
-      }
-      rethrow;
     }
+    return (value, failure);
   }
 
   void _reload() => setState(() {
     _gateDone = false;
     _gateFailure = null;
-    _proofs = getIt<StudentApi>().getJson('/v1/me/placement-proofs');
-    _referral = _loadReferral();
-    _payout = getIt<StudentApi>().getJson('/v1/me/payout-account');
+    _proofs = getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/placement-proofs')
+        .observed();
+    _referral = _loadReferral().observed();
+    _payout = getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/payout-account')
+        .observed();
   });
 
   Future<void> _shareReferral(String code, String? link) async {
@@ -1790,22 +1853,23 @@ class _PlacementScreenState extends State<PlacementScreen> {
     if (ok != true) return;
     final name = holder.text.trim();
     if (name.length < 2) return;
-    try {
-      await getIt<StudentApi>().putJson('/v1/me/payout-account', {
-        'kind': kind,
-        'holder_name': name,
-        if (kind == 'upi') 'upi_id': upi.text.trim(),
-        if (kind == 'bank') 'account_number': account.text.trim(),
-        if (kind == 'bank') 'ifsc': ifsc.text.trim().toUpperCase(),
-      });
-      _reload();
-    } catch (error) {
-      if (!mounted) return;
-      final failure = error is Failure ? error : const UnknownFailure();
+    final result = await getIt<StudentApi>()
+        .tryPutJson('/v1/me/payout-account', {
+          'kind': kind,
+          'holder_name': name,
+          if (kind == 'upi') 'upi_id': upi.text.trim(),
+          if (kind == 'bank') 'account_number': account.text.trim(),
+          if (kind == 'bank') 'ifsc': ifsc.text.trim().toUpperCase(),
+        });
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(failureLine(failure, context.l10n))),
       );
+      return;
     }
+    _reload();
   }
 
   Future<void> _sendProof() async {
@@ -1915,21 +1979,23 @@ class _PlacementScreenState extends State<PlacementScreen> {
       );
       return;
     }
-    try {
-      await getIt<StudentApi>().uploadMultipart(
-        path: '/v1/me/placement-proofs',
-        fields: {
-          'company_name': company.text.trim(),
-          'role': role.text.trim(),
-          'salary_paise': '$salaryPaise',
-          'joining_date': PickedDate.isoDate(joinedOn!),
-        },
-        filePath: path,
-      );
-      _reload();
-    } catch (error) {
-      _toastError(error);
+    final result = await getIt<StudentApi>().tryUploadMultipart(
+      path: '/v1/me/placement-proofs',
+      fields: {
+        'company_name': company.text.trim(),
+        'role': role.text.trim(),
+        'salary_paise': '$salaryPaise',
+        'joining_date': PickedDate.isoDate(joinedOn!),
+      },
+      filePath: path,
+    );
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
+      _toastError(failure);
+      return;
     }
+    _reload();
   }
 
   void _toast(String text) {
@@ -1983,13 +2049,14 @@ class _PlacementScreenState extends State<PlacementScreen> {
             : ListView(
                 padding: const EdgeInsets.all(RvmSpacing.lg),
                 children: [
-                  FutureBuilder<Map<String, dynamic>>(
+                  FutureBuilder<(Map<String, dynamic>?, Failure?)>(
                     future: _referral,
                     builder: (context, snapshot) {
-                      final code = snapshot.data?['code'];
-                      final link = snapshot.data?['link'];
+                      final data = snapshot.data?.$1;
+                      final code = data?['code'];
+                      final link = data?['link'];
                       if (code == null) return const SizedBox.shrink();
-                      final counts = snapshot.data?['referrals'];
+                      final counts = data?['referrals'];
                       return ModuleCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2050,10 +2117,10 @@ class _PlacementScreenState extends State<PlacementScreen> {
                     tr(context, 'Payout account', 'भुगतान खाता'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  FutureBuilder<Map<String, dynamic>>(
+                  FutureBuilder<(Map<String, dynamic>?, Failure?)>(
                     future: _payout,
                     builder: (context, snapshot) {
-                      final account = snapshot.data?['account'];
+                      final account = snapshot.data?.$1?['account'];
                       final row = account is Map ? account : null;
                       return Padding(
                         padding: const EdgeInsets.only(top: 8),
@@ -2076,7 +2143,10 @@ class _PlacementScreenState extends State<PlacementScreen> {
                                     ),
                                     if (row != null)
                                       Text(
-                                        '${row['status'] ?? ''}',
+                                        serverText(
+                                          context,
+                                          '${row['status'] ?? ''}',
+                                        ),
                                         style: Theme.of(
                                           context,
                                         ).textTheme.bodySmall,
@@ -2114,11 +2184,11 @@ class _PlacementScreenState extends State<PlacementScreen> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
-                  FutureBuilder<Map<String, dynamic>>(
+                  FutureBuilder<(Map<String, dynamic>?, Failure?)>(
                     future: _proofs,
                     builder: (context, snapshot) {
                       final rows =
-                          (snapshot.data?['proofs'] as List<dynamic>? ??
+                          (snapshot.data?.$1?['proofs'] as List<dynamic>? ??
                                   const [])
                               .whereType<Map<String, dynamic>>()
                               .toList();
@@ -2135,7 +2205,10 @@ class _PlacementScreenState extends State<PlacementScreen> {
                                       '${row['company_name'] ?? ''} · ${row['role'] ?? ''}',
                                     ),
                                     Text(
-                                      '${row['status'] ?? ''}',
+                                      serverText(
+                                        context,
+                                        '${row['status'] ?? ''}',
+                                      ),
                                       style: Theme.of(
                                         context,
                                       ).textTheme.bodySmall,
@@ -2150,8 +2223,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
                                     if (row['reward'] is Map)
                                       Text(
                                         '${tr(context, 'Reward', 'इनाम')}: '
-                                        '${money((asMap(row['reward'])['amount_paise'] as num?)?.toInt() ?? 0)} · '
-                                        '${asMap(row['reward'])['status'] ?? ''}',
+                                        '${money((asMap(row['reward'])['amount_paise'] as num?)?.toInt() ?? 0)} · ${serverText(context, '${asMap(row['reward'])['status'] ?? ''}')}',
                                         style: Theme.of(
                                           context,
                                         ).textTheme.bodySmall,
@@ -2229,7 +2301,7 @@ class LearningScreen extends StatefulWidget {
 }
 
 class _LearningScreenState extends State<LearningScreen> {
-  late Future<LearningData> _future = _load();
+  late Future<LearningData> _future = _load().observed();
 
   /// Each part is loaded on its own: the four switches (`online_classes`,
   /// `student_videos`, `test_scores`, `interview_prep`) and the stage gate are
@@ -2239,12 +2311,12 @@ class _LearningScreenState extends State<LearningScreen> {
   Future<LearningData> _load() async {
     final api = getIt<StudentApi>();
     final values = await Future.wait([
-      _part(api.getJson('/v1/me/online-classes')),
-      _part(api.getJson('/v1/me/videos')),
-      _part(api.getJson('/v1/me/test-scores')),
-      _part(api.getJson('/v1/interview-packs')),
-      _part(api.getJson('/v1/quizzes/daily')),
-      _part(api.getJson('/v1/quizzes/mock/roles')),
+      _part(api.tryGetJsonResult('/v1/me/online-classes').observed()),
+      _part(api.tryGetJsonResult('/v1/me/videos').observed()),
+      _part(api.tryGetJsonResult('/v1/me/test-scores').observed()),
+      _part(api.tryGetJsonResult('/v1/interview-packs').observed()),
+      _part(api.tryGetJsonResult('/v1/quizzes/daily').observed()),
+      _part(api.tryGetJsonResult('/v1/quizzes/mock/roles').observed()),
     ]);
     return LearningData(
       classes: values[0],
@@ -2259,34 +2331,26 @@ class _LearningScreenState extends State<LearningScreen> {
   Future<void> _openPack(Map<String, dynamic> pack) async {
     final id = '${pack['id'] ?? ''}';
     if (id.isEmpty) return;
-    try {
-      final reply = await getIt<StudentApi>().getJson(
-        '/v1/interview-packs/$id/file',
-      );
-      final url = Uri.tryParse('${reply['url'] ?? ''}');
-      if (url == null) {
-        if (!mounted) return;
-        showFailureSnackBar(context, const UnknownFailure());
-        return;
-      }
-      final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-      if (!opened && mounted) {
-        showFailureSnackBar(context, const UnknownFailure());
-      }
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final reply = await getIt<StudentApi>().tryGetJson(
+      '/v1/interview-packs/$id/file',
+    );
+    if (!mounted) return;
+    final url = Uri.tryParse('${reply?['url'] ?? ''}');
+    if (url == null) {
+      showFailureSnackBar(context, const UnknownFailure());
+      return;
+    }
+    final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      showFailureSnackBar(context, const UnknownFailure());
     }
   }
 
-  Future<LearningPart> _part(Future<Map<String, dynamic>> call) async {
-    try {
-      return LearningPart(data: await call);
-    } on Failure catch (failure) {
-      return LearningPart(failure: failure);
-    } catch (_) {
-      return const LearningPart(failure: UnknownFailure());
-    }
+  Future<LearningPart> _part(
+    Future<(Map<String, dynamic>?, Failure?)> call,
+  ) async {
+    final (data, failure) = await call;
+    return LearningPart(data: data, failure: failure);
   }
 
   @override
@@ -2303,7 +2367,9 @@ class _LearningScreenState extends State<LearningScreen> {
             final error = snapshot.error;
             return StudentErrorState(
               failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: () => setState(() => _future = _load()),
+              onRetry: () => setState(() {
+                _future = _load().observed();
+              }),
             );
           }
           final data = snapshot.data!;
@@ -2323,14 +2389,18 @@ class _LearningScreenState extends State<LearningScreen> {
                   'आपका सेंटर पायलट छात्रों के लिए क्लास, वीडियो और टेस्ट खोलता है। बाद में फिर देखें।',
                 ),
                 action: TextButton(
-                  onPressed: () => setState(() => _future = _load()),
+                  onPressed: () => setState(() {
+                    _future = _load().observed();
+                  }),
                   child: Text(tr(context, 'Check again', 'फिर देखें')),
                 ),
               );
             }
             return StudentErrorState(
               failure: failure,
-              onRetry: () => setState(() => _future = _load()),
+              onRetry: () => setState(() {
+                _future = _load().observed();
+              }),
             );
           }
           final classes = data.classes.data;
@@ -2350,23 +2420,7 @@ class _LearningScreenState extends State<LearningScreen> {
                 for (final item
                     in (classes['classes'] as List<dynamic>? ?? const [])
                         .whereType<Map<String, dynamic>>())
-                  ModuleCard(
-                    onTap: item['can_join'] == true && item['link'] != null
-                        ? () => launchUrl(Uri.parse('${item['link']}'))
-                        : null,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${item['batch_name'] ?? ''} · ${dateText(item['date']?.toString())}',
-                        ),
-                        Text(
-                          '${item['start'] ?? ''}–${item['end'] ?? ''} · ${item['status'] ?? ''}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
+                  _classCard(context, item),
               ] else if (!data.classes.isOff)
                 _notice(context, data.classes),
               if (videos != null) ...[
@@ -2383,7 +2437,11 @@ class _LearningScreenState extends State<LearningScreen> {
                           builder: (_) => VideoPlaybackScreen(video: video),
                         ),
                       );
-                      if (context.mounted) setState(() => _future = _load());
+                      if (context.mounted) {
+                        setState(() {
+                          _future = _load().observed();
+                        });
+                      }
                     },
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2395,7 +2453,7 @@ class _LearningScreenState extends State<LearningScreen> {
                         ),
                         if (video['locked_reason'] != null)
                           Text(
-                            '${video['locked_reason']}',
+                            serverText(context, '${video['locked_reason']}'),
                             style: TextStyle(color: context.palette.warning),
                           ),
                       ],
@@ -2515,6 +2573,49 @@ class _LearningScreenState extends State<LearningScreen> {
     );
   }
 
+  Widget _classCard(BuildContext context, Map<String, dynamic> item) {
+    final canJoin = item['can_join'] == true && item['link'] != null;
+    final reason = '${item['reason'] ?? ''}';
+    final join = canJoin ? () => launchUrl(Uri.parse('${item['link']}')) : null;
+    return ModuleCard(
+      onTap: join,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${item['batch_name'] ?? ''} · ${dateText(item['date']?.toString())}',
+                ),
+                Text(
+                  '${item['start'] ?? ''}–${item['end'] ?? ''} · ${serverText(context, '${item['status'] ?? ''}')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (reason == 'fee_hold')
+                  Text(
+                    tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
+                    style: TextStyle(color: context.palette.warning),
+                  ),
+              ],
+            ),
+          ),
+          if (canJoin)
+            TextButton.icon(
+              onPressed: join,
+              icon: const Icon(Icons.videocam_rounded, size: 18),
+              label: Text(tr(context, 'Join', 'जुड़ें')),
+            )
+          else if (reason == 'fee_hold')
+            TextButton(
+              onPressed: () => context.push(Routes.fees),
+              child: Text(tr(context, 'Pay fees', 'फीस जमा करें')),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _notice(BuildContext context, LearningPart part) {
     final failure = part.failure;
     final text = failure?.code == 'NOT_ELIGIBLE'
@@ -2537,7 +2638,9 @@ class _LearningScreenState extends State<LearningScreen> {
         children: [
           Expanded(child: Text(text)),
           TextButton(
-            onPressed: () => setState(() => _future = _load()),
+            onPressed: () => setState(() {
+              _future = _load().observed();
+            }),
             child: Text(tr(context, 'Try again', 'फिर कोशिश करें')),
           ),
         ],

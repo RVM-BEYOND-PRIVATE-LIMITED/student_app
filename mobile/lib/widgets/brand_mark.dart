@@ -39,10 +39,9 @@ const String _kWordmark =
 /// The outline as a [Path] in the drawing's own units.
 @visibleForTesting
 Path rvmWordmarkPath() {
-  final tokens = RegExp(r'[MLCZ]|-?\d*\.?\d+')
-      .allMatches(_kWordmark)
-      .map((m) => m.group(0)!)
-      .toList();
+  final tokens = RegExp(
+    r'[MLCZ]|-?\d*\.?\d+',
+  ).allMatches(_kWordmark).map((m) => m.group(0)!).toList();
   final path = Path();
   var i = 0;
   var command = 'M';
@@ -88,19 +87,14 @@ class _RvmMarkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RvmMarkPainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(_RvmMarkPainter oldDelegate) => oldDelegate.color != color;
 }
 
 /// The product name beside or under the rvm mark (the House of RVM lockup:
 /// rvm · Student), in white on the Ironwood band and splash. It is read out
 /// as the app's whole name.
 class StudentWordmark extends StatelessWidget {
-  const StudentWordmark({
-    super.key,
-    this.size = 30,
-    this.color,
-  });
+  const StudentWordmark({super.key, this.size = 30, this.color});
 
   final double size;
   final Color? color;

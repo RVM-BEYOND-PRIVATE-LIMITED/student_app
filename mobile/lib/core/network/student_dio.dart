@@ -2,6 +2,7 @@ import 'package:core_network/core_network.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../app_crash.dart';
 import '../env/student_env.dart';
 import '../session/student_session.dart';
 import 'host_guard.dart';
@@ -88,8 +89,40 @@ abstract final class StudentDio {
         renewer: renewer,
       ),
       if (logging) LoggingInterceptor(),
+      const _CrashBreadcrumbInterceptor(),
       const ErrorMappingInterceptor(),
     ]);
     return dio;
+  }
+}
+
+/// Leaves the last API call in Crashlytics' custom keys. The path is cleaned
+/// by [CrashReporter.apiLine], so ids become `{id}` and no token is included.
+class _CrashBreadcrumbInterceptor extends Interceptor {
+  const _CrashBreadcrumbInterceptor();
+
+  @override
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    CrashReporter.note(
+      'last_api',
+      '${response.requestOptions.method} '
+          '${CrashReporter.apiLine(response.requestOptions.method, response.requestOptions.path)} '
+          '-> ${response.statusCode}',
+    );
+    handler.next(response);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    CrashReporter.note(
+      'last_api',
+      '${err.requestOptions.method} '
+          '${CrashReporter.apiLine(err.requestOptions.method, err.requestOptions.path)} '
+          '-> ${err.response?.statusCode ?? err.type.name}',
+    );
+    handler.next(err);
   }
 }

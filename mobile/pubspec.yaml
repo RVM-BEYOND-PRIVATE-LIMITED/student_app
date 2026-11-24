@@ -25,6 +25,8 @@ dependencies:
 
   # The Team app's stack, with the constraints its workspace uses
   # (team_app flutter_app/rvm_team_app/pubspec.yaml).
+  permission_handler: ^12.0.3
+  flutter_local_notifications: ^19.5.0
   flutter_bloc: ^8.1.6
   get_it: ^7.7.0
   equatable: ^2.0.5

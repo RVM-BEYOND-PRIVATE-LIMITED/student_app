@@ -207,24 +207,58 @@ GoRouter createRouter({
         path: Routes.joinHolding,
         builder: (context, state) => const JoinScreen(),
       ),
-      GoRoute(path: Routes.fees, builder: (context, state) => const FeesScreen()),
-      GoRoute(path: Routes.attendance, builder: (context, state) => const AttendanceScreen()),
-      GoRoute(path: Routes.timetable, builder: (context, state) => const TimetableScreen()),
-      GoRoute(path: Routes.announcements, builder: (context, state) => const AnnouncementsScreen()),
-      GoRoute(path: Routes.notifications, builder: (context, state) => const NotificationsScreen()),
-      GoRoute(path: Routes.complaints, builder: (context, state) => const ComplaintsScreen()),
-      GoRoute(path: Routes.community, builder: (context, state) => const CommunityScreen()),
-      GoRoute(path: Routes.visitor, builder: (context, state) => const VisitorScreen()),
-      GoRoute(path: Routes.placement, builder: (context, state) => const PlacementScreen()),
-      GoRoute(path: Routes.learning, builder: (context, state) => const LearningScreen()),
-      GoRoute(path: Routes.deviceRefused, builder: (context, state) => DeviceRefusedScreen(reason: state.extra is String ? state.extra as String : null)),
+      GoRoute(
+        path: Routes.fees,
+        builder: (context, state) => const FeesScreen(),
+      ),
+      GoRoute(
+        path: Routes.attendance,
+        builder: (context, state) => const AttendanceScreen(),
+      ),
+      GoRoute(
+        path: Routes.timetable,
+        builder: (context, state) => const TimetableScreen(),
+      ),
+      GoRoute(
+        path: Routes.announcements,
+        builder: (context, state) => const AnnouncementsScreen(),
+      ),
+      GoRoute(
+        path: Routes.notifications,
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: Routes.complaints,
+        builder: (context, state) => const ComplaintsScreen(),
+      ),
+      GoRoute(
+        path: Routes.community,
+        builder: (context, state) => const CommunityScreen(),
+      ),
+      GoRoute(
+        path: Routes.visitor,
+        builder: (context, state) => const VisitorScreen(),
+      ),
+      GoRoute(
+        path: Routes.placement,
+        builder: (context, state) =>
+            PlacementScreen(openProof: state.extra == true),
+      ),
+      GoRoute(
+        path: Routes.learning,
+        builder: (context, state) => const LearningScreen(),
+      ),
+      GoRoute(
+        path: Routes.deviceRefused,
+        builder: (context, state) => DeviceRefusedScreen(
+          reason: state.extra is String ? state.extra as String : null,
+        ),
+      ),
       GoRoute(
         path: Routes.campus,
         builder: (context, state) {
           final url = state.extra;
-          return CampusWebView(
-            url: url is Uri ? url : Uri.tryParse('$url'),
-          );
+          return CampusWebView(url: url is Uri ? url : Uri.tryParse('$url'));
         },
       ),
       GoRoute(

@@ -12,6 +12,17 @@ import '../../support/screen.dart';
 class _FakeApi extends StudentApi {
   _FakeApi({required this.rewardsOpen}) : super(Dio());
 
+  @override
+  Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(
+    String path,
+  ) async {
+    try {
+      return (await getJson(path), null);
+    } on Failure catch (failure) {
+      return (null, failure);
+    }
+  }
+
   final bool rewardsOpen;
 
   @override
@@ -20,7 +31,10 @@ class _FakeApi extends StudentApi {
       throw const ServerFailure.status(503, code: 'MODULE_OFF');
     }
     if (path == '/v1/me/referral') {
-      return {'code': 'RVMTEST', 'referrals': {'joined': 0, 'rewarded': 0}};
+      return {
+        'code': 'RVMTEST',
+        'referrals': {'joined': 0, 'rewarded': 0},
+      };
     }
     if (path == '/v1/me/payout-account') return {'account': null};
     if (path == '/v1/me/placement-proofs') return {'proofs': <dynamic>[]};
@@ -48,16 +62,22 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  testWidgets('with student_rewards off it says so and offers no Add or Proof',
-      (tester) async {
-    await _pump(tester, rewardsOpen: false);
-    expect(find.text('Placement and referral is not open yet'), findsOneWidget);
-    expect(find.text('Proof'), findsNothing);
-    expect(find.text('Add'), findsNothing);
-  });
+  testWidgets(
+    'with student_rewards off it says so and offers no Add or Proof',
+    (tester) async {
+      await _pump(tester, rewardsOpen: false);
+      expect(
+        find.text('Placement and referral is not open yet'),
+        findsOneWidget,
+      );
+      expect(find.text('Proof'), findsNothing);
+      expect(find.text('Add'), findsNothing);
+    },
+  );
 
-  testWidgets('with the module open the payout Add and Proof actions appear',
-      (tester) async {
+  testWidgets('with the module open the payout Add and Proof actions appear', (
+    tester,
+  ) async {
     await _pump(tester, rewardsOpen: true);
     expect(find.text('Placement and referral is not open yet'), findsNothing);
     expect(find.text('Add'), findsOneWidget);

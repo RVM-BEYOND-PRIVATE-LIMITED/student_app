@@ -90,6 +90,18 @@ sealed class Failure extends Equatable implements Exception {
     }
   }
 
+  /// Map an HTTP reply whose status was accepted (not thrown by dio) into the
+  /// right typed failure. Used where a call asks `validateStatus` to hand back
+  /// 4xx/5xx replies instead of throwing a raw [DioException], so an expected
+  /// refusal never surfaces as an exception: the caller gets this [Failure].
+  factory Failure.fromResponse(Response<dynamic> response) {
+    final data = response.data;
+    return Failure.forModule(
+        Failure.fromStatus(response.statusCode, _extract(data),
+            _extractCode(data), _extractRequestId(data), _extractDetails(data)),
+        ModuleRequest.of(response.requestOptions));
+  }
+
   /// [failure] as the reply to a request for [module]'s API ([ModuleRequest]):
   /// a 404 `NOT_FOUND` there means the module is not open to this person, so
   /// it becomes a [ModuleUnavailableFailure] (team_app #50, item 12). Any

@@ -26,6 +26,7 @@ class StudentApi {
   static const refreshPath = '/v1/auth/refresh';
   static const logoutPath = '/v1/auth/logout';
   static const mePath = '/v1/me';
+  static const todayPath = '/v1/me/today';
   static const languagePath = '/v1/me/language';
   static const preferencesPath = '/v1/me/preferences';
   static const sessionsPath = '/v1/me/sessions';
@@ -156,16 +157,15 @@ class StudentApi {
     asMap(await _get<dynamic>(configPath, options: _anonymous)),
   );
 
-  Future<OtpChallenge> requestOtp(String phone) async =>
-      OtpChallenge.fromJson(
-        asMap(
-          await _post<dynamic>(
-            otpRequestPath,
-            body: {'phone': phone},
-            options: _anonymous,
-          ),
-        ),
-      );
+  Future<OtpChallenge> requestOtp(String phone) async => OtpChallenge.fromJson(
+    asMap(
+      await _post<dynamic>(
+        otpRequestPath,
+        body: {'phone': phone},
+        options: _anonymous,
+      ),
+    ),
+  );
 
   Future<OtpChallenge> resendOtp(String challengeId) async =>
       OtpChallenge.fromJson(
@@ -214,21 +214,61 @@ class StudentApi {
     ),
   );
 
-  Future<void> logout() => _post<void>(logoutPath);
+  /// Best effort: the local session ends even when the server cannot be
+  /// told, and a switched-off route must not throw into the app.
+  Future<void> logout() async {
+    try {
+      await tryPostJson(logoutPath);
+    } catch (_) {}
+  }
 
   Future<StudentAccount> me() async =>
       StudentAccount.fromJson(asMap(await _get<dynamic>(mePath)));
 
+  /// Today's classes and the fee-hold flag. Null when the route is not open
+  /// to this account yet (a Visitor), never a thrown failure.
+  Future<Today?> today() async {
+    try {
+      final (data, failure) = await tryGetJsonResult(todayPath);
+      if (failure != null) return null;
+      return Today.fromJson(data ?? const <String, dynamic>{});
+    } catch (_) {
+      // Today is an extra on Home; a slow or missing route must not hide the
+      // rest of the screen.
+      return null;
+    }
+  }
+
   Future<StudentAccount> setLanguage(String language) async =>
       StudentAccount.fromJson(
-        asMap(
-          await _put<dynamic>(languagePath, body: {'language': language}),
-        ),
+        asMap(await _put<dynamic>(languagePath, body: {'language': language})),
       );
 
-  Future<ThemePreference> preferences() async => ThemePreference.fromJson(
-    asMap(await _get<dynamic>(preferencesPath)),
-  );
+  Future<(StudentAccount?, Failure?)> setLanguageResult(String language) async {
+    final (json, failure) = await tryPutJson(languagePath, {
+      'language': language,
+    });
+    if (failure != null) return (null, failure);
+    return (StudentAccount.fromJson(json ?? const <String, dynamic>{}), null);
+  }
+
+  Future<ThemePreference> preferences() async =>
+      ThemePreference.fromJson(asMap(await _get<dynamic>(preferencesPath)));
+
+  /// The server's theme preference, or null while the switch is closed to
+  /// this student (the route answers 404). That 404 is the normal state, not
+  /// an error, so it is returned as null instead of thrown.
+  Future<ThemePreference?> preferencesIfOpen() async {
+    final response = await _sendResponse<dynamic>(
+      () => _dio.get<dynamic>(preferencesPath, options: _acceptAll(null)),
+    );
+    final status = response.statusCode;
+    if (status == 404) return null;
+    if (status == null || status < 200 || status >= 300) {
+      throw Failure.fromResponse(response);
+    }
+    return ThemePreference.fromJson(asMap(response.data));
+  }
 
   Future<ThemePreference> setPreferences(ThemeChoice theme) async =>
       ThemePreference.fromJson(
@@ -237,15 +277,41 @@ class StudentApi {
         ),
       );
 
+  /// Saves the theme, or returns null while the switch is closed (404). Same
+  /// reason as [preferencesIfOpen]: the closed switch is not a crash.
+  Future<ThemePreference?> trySetPreferences(ThemeChoice theme) async {
+    final response = await _sendResponse<dynamic>(
+      () => _dio.put<dynamic>(
+        preferencesPath,
+        data: {'theme': theme.name},
+        options: _acceptAll(null),
+      ),
+    );
+    final status = response.statusCode;
+    if (status == 404) return null;
+    if (status == null || status < 200 || status >= 300) {
+      throw Failure.fromResponse(response);
+    }
+    return ThemePreference.fromJson(asMap(response.data));
+  }
+
   /// Registers this handset's FCM token for the install that signed in
   /// (`PUT /v1/me/push-token`).
+  /// Best effort: push is optional, and a switched-off push module (503
+  /// MODULE_OFF) must not throw into the app.
   Future<void> setPushToken({
     required String installId,
     required String token,
-  }) => _put<void>(
-    pushTokenPath,
-    body: {'install_id': installId, 'token': token},
-  );
+  }) async {
+    try {
+      await tryPutJson(pushTokenPath, {
+        'install_id': installId,
+        'token': token,
+      });
+    } catch (_) {
+      // The next sign-in or token refresh tries again.
+    }
+  }
 
   Future<List<Branch>> branches() async {
     final json = asMap(await _get<dynamic>(branchesPath));
@@ -257,6 +323,23 @@ class StudentApi {
 
   Future<LinkResult> linkAutomatically() async =>
       LinkResult.fromJson(asMap(await _post<dynamic>(linkAutoPath)));
+
+  /// "I have already paid", without treating "no admission yet" as an
+  /// exception. A 404 is the server saying this phone has no match right now,
+  /// which is the "ask your centre" answer: it is returned as null instead of
+  /// a thrown [Failure], so the screen can show its next step without the
+  /// debugger pausing on an expected refusal. Any other refusal still throws.
+  Future<LinkResult?> tryLinkAutomatically() async {
+    final response = await _sendResponse<dynamic>(
+      () => _dio.post<dynamic>(linkAutoPath, options: _acceptAll(null)),
+    );
+    final status = response.statusCode;
+    if (status == 404) return null;
+    if (status == null || status < 200 || status >= 300) {
+      throw Failure.fromResponse(response);
+    }
+    return LinkResult.fromJson(asMap(response.data));
+  }
 
   Future<LinkResult> requestLink({
     required int branchId,
@@ -279,6 +362,23 @@ class StudentApi {
   Future<Admission> admission() async =>
       Admission.fromJson(asMap(await _get<dynamic>(admissionPath)));
 
+  /// The linked admission, or null when the server says this account is not
+  /// linked yet. That 404 is an expected answer on the "I have already paid"
+  /// screen, so it is returned as null instead of a thrown [Failure]; a
+  /// thrown exception pauses the debugger and reads as a crash. Any other
+  /// refusal still throws.
+  Future<Admission?> admissionIfLinked() async {
+    final response = await _sendResponse<dynamic>(
+      () => _dio.get<dynamic>(admissionPath, options: _acceptAll(null)),
+    );
+    final status = response.statusCode;
+    if (status == 404) return null;
+    if (status == null || status < 200 || status >= 300) {
+      throw Failure.fromResponse(response);
+    }
+    return Admission.fromJson(asMap(response.data));
+  }
+
   Future<List<ConsentText>> consentTexts() async {
     final json = asMap(await _get<dynamic>(consentTextsPath));
     return [
@@ -293,6 +393,18 @@ class StudentApi {
       for (final record in asList(json['consents']))
         ConsentRecord.fromJson(asMap(record)),
     ];
+  }
+
+  Future<(List<ConsentRecord>?, Failure?)> consentsResult() async {
+    final (json, failure) = await tryGetJsonResult(consentsPath);
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final record in asList(json?['consents']))
+          ConsentRecord.fromJson(asMap(record)),
+      ],
+      null,
+    );
   }
 
   Future<List<ConsentRecord>> setConsents({
@@ -320,9 +432,32 @@ class StudentApi {
     ];
   }
 
-  Future<StudentAccount> confirmAge() async => StudentAccount.fromJson(
-    asMap(await _post<dynamic>(ageConfirmationPath)),
-  );
+  Future<(List<ConsentRecord>?, Failure?)> setConsentsResult({
+    required bool shareProfile,
+    required bool marketingStory,
+    required int shareProfileVersion,
+    required int marketingStoryVersion,
+  }) async {
+    final (json, failure) = await tryPutJson(consentsPath, {
+      'share_profile': shareProfile,
+      'marketing_story': marketingStory,
+      'text_versions': {
+        'share_profile': shareProfileVersion,
+        'marketing_story': marketingStoryVersion,
+      },
+    });
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final record in asList(json?['consents']))
+          ConsentRecord.fromJson(asMap(record)),
+      ],
+      null,
+    );
+  }
+
+  Future<StudentAccount> confirmAge() async =>
+      StudentAccount.fromJson(asMap(await _post<dynamic>(ageConfirmationPath)));
 
   Future<JobsAccess> jobsAccess() async =>
       JobsAccess.fromJson(asMap(await _get<dynamic>(jobsAccessPath)));
@@ -338,10 +473,32 @@ class StudentApi {
     ];
   }
 
+  /// The cards a switched-off module does not serve: returned as empty with
+  /// the typed failure instead of thrown, so Home still opens.
+  Future<(List<PlacementPrompt>?, Failure?)> placementPromptsResult() async {
+    final (json, failure) = await tryGetJsonResult(placementPromptsPath);
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final prompt in asList(json?['prompts']))
+          PlacementPrompt.fromJson(asMap(prompt)),
+      ],
+      null,
+    );
+  }
+
   Future<PlacementPrompt> dismissPlacementPrompt(String id) async =>
       PlacementPrompt.fromJson(
         asMap(await _post<dynamic>('$placementPromptsPath/$id/dismiss')),
       );
+
+  Future<Failure?> dismissPlacementPromptResult(String id) async {
+    final (_, failure) = await tryPostJson(
+      '$placementPromptsPath/$id/dismiss',
+      {},
+    );
+    return failure;
+  }
 
   Future<List<ConsentRequest>> consentRequests() async {
     final json = asMap(await _get<dynamic>(consentRequestsPath));
@@ -349,6 +506,18 @@ class StudentApi {
       for (final request in asList(json['requests']))
         ConsentRequest.fromJson(asMap(request)),
     ];
+  }
+
+  Future<(List<ConsentRequest>?, Failure?)> consentRequestsResult() async {
+    final (json, failure) = await tryGetJsonResult(consentRequestsPath);
+    if (failure != null) return (null, failure);
+    return (
+      [
+        for (final request in asList(json?['requests']))
+          ConsentRequest.fromJson(asMap(request)),
+      ],
+      null,
+    );
   }
 
   Future<ConsentRequest> answerConsentRequest({
@@ -363,6 +532,16 @@ class StudentApi {
     ),
   );
 
+  Future<Failure?> answerConsentRequestResult({
+    required String id,
+    required bool yes,
+  }) async {
+    final (_, failure) = await tryPostJson('$consentRequestsPath/$id/answer', {
+      'answer': yes ? 'yes' : 'no',
+    });
+    return failure;
+  }
+
   // ── The Stage 3/4 modules (#3-#6, #9) ─────────────────────────────────
   // These use the same transport as everything else (host guard, headers,
   // Idempotency-Key, session, renewer and typed Failure). They return the
@@ -371,18 +550,92 @@ class StudentApi {
   Future<Map<String, dynamic>> getJson(String path) async =>
       asMap(await _get<dynamic>(path));
 
+  /// A GET whose refusal is an expected answer, not an error: null for any
+  /// non-2xx reply, without throwing. Used for calls a screen keeps
+  /// best-effort (for example the batches a Visitor may not read yet), so an
+  /// expected 403/404 is not a crash and does not pause the debugger.
+  /// A GET that returns the typed failure instead of throwing it, for a
+  /// screen that wants to show the real cause without the debugger stopping.
+  Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(String path) =>
+      _tryJson(() => _dio.get<dynamic>(path, options: _acceptAll(null)));
+
+  Future<Map<String, dynamic>?> tryGetJson(String path) async =>
+      (await tryGetJsonResult(path)).$1;
+
   Future<Map<String, dynamic>> postJson(String path, [Object? body]) async =>
       asMap(await _post<dynamic>(path, body: body));
+
+  /// Records that this visitor opened a free lecture, for the CRM lead.
+  /// Best effort: a refused event must not stop the lecture opening.
+  Future<void> markVisitorLectureWatched(String id) async {
+    try {
+      await tryPostJson('/v1/visitor/lectures/$id/watched', {});
+    } catch (_) {
+      // Best effort; the lecture still opens.
+    }
+  }
+
+  /// A POST whose refusal is returned instead of thrown. The write either
+  /// returns the reply, or `(null, failure)`, so a 400 validation answer can
+  /// be shown to the student without the debugger stopping on the throw.
+  Future<(Map<String, dynamic>?, Failure?)> tryPostJson(
+    String path, [
+    Object? body,
+  ]) => _tryJson(
+    () => _dio.post<dynamic>(path, data: body, options: _acceptAll(null)),
+  );
 
   Future<Map<String, dynamic>> putJson(String path, [Object? body]) async =>
       asMap(await _put<dynamic>(path, body: body));
 
+  /// Same as [tryPostJson], for a PUT.
+  Future<(Map<String, dynamic>?, Failure?)> tryPutJson(
+    String path, [
+    Object? body,
+  ]) => _tryJson(
+    () => _dio.put<dynamic>(path, data: body, options: _acceptAll(null)),
+  );
+
+  Future<(Map<String, dynamic>?, Failure?)> _tryJson(
+    Future<Response<dynamic>> Function() call,
+  ) async {
+    try {
+      final response = await _sendResponse(call);
+      final status = response.statusCode;
+      if (status == null || status < 200 || status >= 300) {
+        return (null, Failure.fromResponse(response));
+      }
+      return (asMap(response.data), null);
+    } on Failure catch (failure) {
+      return (null, failure);
+    } catch (_) {
+      return (null, const UnknownFailure());
+    }
+  }
+
   Future<Map<String, dynamic>> patchJson(String path, [Object? body]) async =>
-      asMap(await _send<dynamic>(() => _dio.patch<dynamic>(path, data: body)));
+      asMap(
+        await _send<dynamic>(
+          () =>
+              _dio.patch<dynamic>(path, data: body, options: _acceptAll(null)),
+        ),
+      );
+
+  Future<(Map<String, dynamic>?, Failure?)> tryPatchJson(
+    String path, [
+    Object? body,
+  ]) => _tryJson(
+    () => _dio.patch<dynamic>(path, data: body, options: _acceptAll(null)),
+  );
 
   Future<void> deletePath(String path) async {
-    await _send<dynamic>(() => _dio.delete<dynamic>(path));
+    await _send<dynamic>(
+      () => _dio.delete<dynamic>(path, options: _acceptAll(null)),
+    );
   }
+
+  Future<(Map<String, dynamic>?, Failure?)> tryDeletePath(String path) =>
+      _tryJson(() => _dio.delete<dynamic>(path, options: _acceptAll(null)));
 
   /// A multipart write with one file (the ID document, a placement proof).
   Future<Map<String, dynamic>> uploadMultipart({
@@ -391,13 +644,43 @@ class StudentApi {
     required String filePath,
     String fileField = 'file',
   }) async {
-    final form = FormData.fromMap({
-      ...fields,
-      fileField: await _file(filePath),
-    });
-    return asMap(
-      await _send<dynamic>(() => _dio.post<dynamic>(path, data: form)),
+    final (data, failure) = await tryUploadMultipart(
+      path: path,
+      fields: fields,
+      filePath: filePath,
+      fileField: fileField,
     );
+    if (failure != null) throw failure;
+    return data!;
+  }
+
+  /// The multipart write, with an HTTP refusal returned as data instead of
+  /// thrown. Used where a 409/403 is an expected answer, e.g. an unlinked
+  /// account uploading a placement proof.
+  Future<(Map<String, dynamic>?, Failure?)> tryUploadMultipart({
+    required String path,
+    required Map<String, String> fields,
+    required String filePath,
+    String fileField = 'file',
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        ...fields,
+        fileField: await _file(filePath),
+      });
+      final response = await _sendResponse<dynamic>(
+        () => _dio.post<dynamic>(path, data: form, options: _acceptAll(null)),
+      );
+      final status = response.statusCode;
+      if (status == null || status < 200 || status >= 300) {
+        return (null, Failure.fromResponse(response));
+      }
+      return (asMap(response.data), null);
+    } on Failure catch (failure) {
+      return (null, failure);
+    } catch (_) {
+      return (null, const UnknownFailure());
+    }
   }
 
   /// The file with the type its extension names. The servers check the MIME
@@ -424,26 +707,47 @@ class StudentApi {
         () => _dio.post<dynamic>(
           '/v1/me/registrations/$registrationId/id-document',
           data: form,
+          options: _acceptAll(null),
         ),
       ),
     );
   }
 
-  Future<T> _get<T>(String path, {Options? options}) => _send<T>(
-    () => _dio.get<T>(path, options: options),
-  );
+  /// Hands a 4xx/5xx reply back as a [Response] instead of a raw
+  /// [DioException], so [Failure.fromResponse] can make the typed [Failure]
+  /// without an exception being thrown and paused on in the debugger.
+  static Options _acceptAll(Options? options) =>
+      (options ?? Options()).copyWith(validateStatus: (_) => true);
+
+  Future<T> _get<T>(String path, {Options? options}) =>
+      _send<T>(() => _dio.get<T>(path, options: _acceptAll(options)));
 
   Future<T> _post<T>(String path, {Object? body, Options? options}) => _send<T>(
-    () => _dio.post<T>(path, data: body, options: options),
+    () => _dio.post<T>(path, data: body, options: _acceptAll(options)),
   );
 
   Future<T> _put<T>(String path, {Object? body, Options? options}) => _send<T>(
-    () => _dio.put<T>(path, data: body, options: options),
+    () => _dio.put<T>(path, data: body, options: _acceptAll(options)),
   );
 
   Future<T> _send<T>(Future<Response<T>> Function() call) async {
+    final response = await _sendResponse(call);
+    final status = response.statusCode;
+    if (status == null || status < 200 || status >= 300) {
+      throw Failure.fromResponse(response);
+    }
+    return response.data as T;
+  }
+
+  /// The reply as dio gave it back, mapped to a typed [Failure] only for a
+  /// transport error. Kept apart from [_send] for callers where a 4xx is an
+  /// expected answer (for example a 404 meaning "this account is not linked
+  /// yet"): they inspect the status and never throw for it.
+  Future<Response<T>> _sendResponse<T>(
+    Future<Response<T>> Function() call,
+  ) async {
     try {
-      return (await call()).data as T;
+      return await call();
     } on DioException catch (error) {
       throw error.asFailure;
     }

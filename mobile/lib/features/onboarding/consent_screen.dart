@@ -24,12 +24,13 @@ class ConsentScreen extends StatelessWidget {
     final account = context.select((AuthBloc bloc) => bloc.state.account);
     if (account == null) return const SizedBox.shrink();
     return BlocProvider<ConsentBloc>(
-      create: (_) => ConsentBloc(getIt<StudentApi>())..add(
-        ConsentStarted(
-          language: Localizations.localeOf(context).languageCode,
-          account: account,
+      create: (_) => ConsentBloc(getIt<StudentApi>())
+        ..add(
+          ConsentStarted(
+            language: Localizations.localeOf(context).languageCode,
+            account: account,
+          ),
         ),
-      ),
       child: const _ConsentView(),
     );
   }
@@ -59,9 +60,7 @@ class _ConsentView extends StatelessWidget {
                     failure: state.failure ?? const UnknownFailure(),
                     onRetry: () => bloc.add(
                       ConsentStarted(
-                        language: Localizations.localeOf(
-                          context,
-                        ).languageCode,
+                        language: Localizations.localeOf(context).languageCode,
                         account: context.read<AuthBloc>().state.account!,
                       ),
                     ),
@@ -191,10 +190,7 @@ class _Tick extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Checkbox(
-            value: value,
-            onChanged: (next) => onChanged(next ?? false),
-          ),
+          Checkbox(value: value, onChanged: (next) => onChanged(next ?? false)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,5 +209,3 @@ class _Tick extends StatelessWidget {
     );
   }
 }
-
-

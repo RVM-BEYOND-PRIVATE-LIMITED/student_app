@@ -23,14 +23,16 @@ class _FakeApi extends StudentApi {
   final puts = <ThemeChoice>[];
 
   @override
-  Future<ThemePreference> preferences() async {
+  Future<ThemePreference?> preferencesIfOpen() async {
+    if (getError is NotFoundFailure) return null;
     if (getError != null) throw getError!;
     return nextGet;
   }
 
   @override
-  Future<ThemePreference> setPreferences(ThemeChoice theme) async {
+  Future<ThemePreference?> trySetPreferences(ThemeChoice theme) async {
     puts.add(theme);
+    if (putError is NotFoundFailure) return null;
     if (putError != null) throw putError!;
     nextGet = ThemePreference(theme: theme, themeOpen: true);
     return nextGet;
@@ -94,56 +96,62 @@ void main() {
     expect(store.values[ThemeStore.choiceKey], 'dark');
   });
 
-  test('a failed save keeps the choice and retries on the next resume', () async {
-    final api = _FakeApi()
-      ..nextGet = const ThemePreference(
-        theme: ThemeChoice.light,
-        themeOpen: true,
-      )
-      ..putError = const UnknownFailure();
-    final store = FakeSecureStore();
-    final controller = ThemeController(
-      api: api,
-      store: ThemeStore(store),
-      saved: const SavedTheme(
-        choice: ThemeChoice.light,
-        open: true,
-        pending: false,
-      ),
-    );
-
-    await controller.select(ThemeChoice.dark);
-    expect(controller.mode, ThemeMode.dark);
-    expect(controller.pending, isTrue);
-
-    api.putError = null;
-    await controller.refreshFromServer();
-    expect(api.puts, [ThemeChoice.dark, ThemeChoice.dark]);
-    expect(controller.pending, isFalse);
-  });
-
-  test('a closed switch on the server forces Light and clears the choice', () async {
-    final api = _FakeApi()
-      ..nextGet = const ThemePreference(
-        theme: ThemeChoice.light,
-        themeOpen: false,
+  test(
+    'a failed save keeps the choice and retries on the next resume',
+    () async {
+      final api = _FakeApi()
+        ..nextGet = const ThemePreference(
+          theme: ThemeChoice.light,
+          themeOpen: true,
+        )
+        ..putError = const UnknownFailure();
+      final store = FakeSecureStore();
+      final controller = ThemeController(
+        api: api,
+        store: ThemeStore(store),
+        saved: const SavedTheme(
+          choice: ThemeChoice.light,
+          open: true,
+          pending: false,
+        ),
       );
-    final store = FakeSecureStore({
-      ThemeStore.choiceKey: 'dark',
-      ThemeStore.openKey: 'true',
-    });
-    final controller = ThemeController(
-      api: api,
-      store: ThemeStore(store),
-      saved: await ThemeStore(store).read(),
-    );
 
-    await controller.refreshFromServer();
+      await controller.select(ThemeChoice.dark);
+      expect(controller.mode, ThemeMode.dark);
+      expect(controller.pending, isTrue);
 
-    expect(controller.mode, ThemeMode.light);
-    expect(controller.open, isFalse);
-    expect(store.values.containsKey(ThemeStore.choiceKey), isFalse);
-  });
+      api.putError = null;
+      await controller.refreshFromServer();
+      expect(api.puts, [ThemeChoice.dark, ThemeChoice.dark]);
+      expect(controller.pending, isFalse);
+    },
+  );
+
+  test(
+    'a closed switch on the server forces Light and clears the choice',
+    () async {
+      final api = _FakeApi()
+        ..nextGet = const ThemePreference(
+          theme: ThemeChoice.light,
+          themeOpen: false,
+        );
+      final store = FakeSecureStore({
+        ThemeStore.choiceKey: 'dark',
+        ThemeStore.openKey: 'true',
+      });
+      final controller = ThemeController(
+        api: api,
+        store: ThemeStore(store),
+        saved: await ThemeStore(store).read(),
+      );
+
+      await controller.refreshFromServer();
+
+      expect(controller.mode, ThemeMode.light);
+      expect(controller.open, isFalse);
+      expect(store.values.containsKey(ThemeStore.choiceKey), isFalse);
+    },
+  );
 
   test('a 404 on GET is the rollback path, not a failure', () async {
     final api = _FakeApi()

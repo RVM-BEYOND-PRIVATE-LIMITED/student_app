@@ -3,6 +3,7 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api/student_api.dart';
+import '../../core/async/observed_future.dart';
 import '../../injection.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
@@ -37,37 +38,41 @@ class ApiListScreen extends StatefulWidget {
 }
 
 class _ApiListScreenState extends State<ApiListScreen> {
-  late Future<Map<String, dynamic>> _future = _load();
+  late Future<(Map<String, dynamic>?, Failure?)> _future = _load().observed();
 
-  Future<Map<String, dynamic>> _load() => getIt<StudentApi>().getJson(widget.path);
+  Future<(Map<String, dynamic>?, Failure?)> _load() =>
+      getIt<StudentApi>().tryGetJsonResult(widget.path);
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+    _future = _load().observed();
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: widget.actions),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 4);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: _reload,
-            );
+          final (data, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
+            return StudentErrorState(failure: failure, onRetry: _reload);
           }
-          final json = snapshot.data ?? const <String, dynamic>{};
+          final json = data ?? const <String, dynamic>{};
           final items = (json[widget.listKey] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              // The FutureBuilder shows a failed reload; consuming the error
+              // here keeps it from escaping as an uncaught failure.
+              try {
+                await _future;
+              } catch (_) {}
             },
             child: ListView(
               padding: const EdgeInsets.all(RvmSpacing.lg),

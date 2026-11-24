@@ -19,6 +19,9 @@ enum CrashKind {
   /// An error that escaped every handler (`runZonedGuarded`).
   zone,
 
+  /// An event handler in a bloc threw something its screen did not catch.
+  bloc,
+
   /// A test record made from the Developer menu.
   test,
 }
@@ -108,8 +111,8 @@ class MemoryCrashLogStore implements CrashLogStore {
 ///
 /// The folder is in the app's own storage, which other apps cannot read, and
 /// the backup rules keep it out of backups. This store never sends anything:
-/// release builds send a redacted copy to Firebase Crashlytics separately
-/// (student_app #75), and debug builds send nothing.
+/// [CrashReporter] sends the redacted copy to Firebase Crashlytics separately
+/// (student_app #75).
 class FileCrashLogStore implements CrashLogStore {
   FileCrashLogStore(this._directory, {this.maxRecords = CrashLog.maxRecords});
 
@@ -182,9 +185,10 @@ class FileCrashLogStore implements CrashLogStore {
 ///
 /// Every error passes through [StudentRedact] before anything is kept, so no
 /// phone number, OTP, token or name lands in the log. Nothing is printed in a
-/// release build, so the device log stays clean too. Release builds also send
-/// a redacted copy to Firebase Crashlytics (student_app #75); debug builds
-/// send nothing. The Developer menu shows the on-device records.
+/// release build, so the device log stays clean too. A redacted copy also goes
+/// to Firebase Crashlytics (student_app #75); debug builds send it too unless
+/// `--dart-define=USE_FIREBASE=false` is passed. The Developer menu shows the
+/// on-device records.
 abstract final class CrashLog {
   static const maxRecords = 20;
   static const _maxSummary = 1000;

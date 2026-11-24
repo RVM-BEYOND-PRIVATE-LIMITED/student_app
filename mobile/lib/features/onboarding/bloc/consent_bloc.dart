@@ -145,15 +145,19 @@ class ConsentBloc extends Bloc<ConsentEvent, ConsentState> {
         ConsentState(
           loading: false,
           texts: chosen.toList()
-            ..sort((a, b) => a.required == b.required
-                ? a.purpose.compareTo(b.purpose)
-                : (a.required ? -1 : 1)),
+            ..sort(
+              (a, b) => a.required == b.required
+                  ? a.purpose.compareTo(b.purpose)
+                  : (a.required ? -1 : 1),
+            ),
           ageConfirmed: event.account.ageConfirmed,
           shareProfile: event.account.requiredConsentGiven,
         ),
       );
     } on Failure catch (failure) {
       emit(ConsentState(loading: false, failure: failure));
+    } catch (_) {
+      emit(const ConsentState(loading: false, failure: UnknownFailure()));
     }
   }
 
@@ -177,6 +181,8 @@ class ConsentBloc extends Bloc<ConsentEvent, ConsentState> {
       emit(state.copyWith(saving: false, savedAccount: account));
     } on Failure catch (failure) {
       emit(state.copyWith(saving: false, failure: failure));
+    } catch (_) {
+      emit(state.copyWith(saving: false, failure: const UnknownFailure()));
     }
   }
 }

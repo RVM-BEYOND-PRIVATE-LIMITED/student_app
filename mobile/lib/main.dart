@@ -4,8 +4,10 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:core_auth/core_auth.dart';
 import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'app.dart';
+import 'app_bloc_observer.dart';
 import 'app_crash.dart';
 import 'config_error_app.dart';
 import 'core/api/models.dart';
@@ -26,6 +28,9 @@ void main() {
   // (app_crash.dart), cleaned of personal data.
   runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    // A bloc event whose handler throws is shown to the student and kept in
+    // the log, never left as an uncaught error.
+    Bloc.observer = const AppBlocObserver();
     installCrashCapture(FileCrashLogStore.inAppStorage());
     await CrashReporter.init();
     unawaited(PushService.instance.init());

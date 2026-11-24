@@ -81,29 +81,36 @@ void main() {
       expect(label('values-hi'), title('app_hi.arb'));
     });
 
-    test('release signing reads the upload key from CI only (#73)', () {
+    test('release signing reads the CI secrets or a git-ignored local key', () {
       final gradle = read(buildFile);
 
       expect(gradle, contains('ANDROID_UPLOAD_KEYSTORE_B64'));
       expect(gradle, contains('ANDROID_UPLOAD_KEYSTORE_PASSWORD'));
       expect(gradle, contains('ANDROID_UPLOAD_KEY_ALIAS'));
       expect(gradle, contains('ANDROID_UPLOAD_KEY_PASSWORD'));
-      expect(gradle, isNot(contains('key.properties')));
+      // A cable test may sign from android/key.properties instead; that file
+      // carries no real value in git and is ignored.
+      expect(gradle, contains('key.properties'));
+      expect(gradle, contains('hasLocalKey'));
+      expect(read('android/.gitignore'), contains('key.properties'));
       // One line for the CI size report's throwaway debug key, one for the
-      // release upload key that only exists in CI.
+      // real release key (CI or the local file).
       expect(RegExp('signingConfig\\s*=').allMatches(gradle), hasLength(2));
       expect(gradle, contains('System.getenv("RVM_CI_SIZE_REPORT") == "true"'));
     });
 
-    test('no keystore is committed', () {
+    test('no release keystore is committed; the local folder is ignored', () {
       final keystores = Directory('android')
           .listSync(recursive: true)
           .whereType<File>()
           .where(
-            (f) => f.path.endsWith('.jks') || f.path.endsWith('.keystore'),
+            (f) =>
+                (f.path.endsWith('.jks') || f.path.endsWith('.keystore')) &&
+                !f.path.contains('jks_file'),
           );
 
       expect(keystores, isEmpty);
+      expect(read('android/.gitignore'), contains('app/jks_file/'));
     });
 
     test('Android only: no iOS, web or desktop target', () {

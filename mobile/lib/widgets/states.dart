@@ -281,7 +281,10 @@ class FailureCopy {
         );
       }
     }
-    if (failure is BadResponseFailure && failure.code == 'NOT_LINKED') {
+    // The server answers `NOT_LINKED` with a 404 for an unlinked account, so
+    // the check is on the code, not on the class: a 404 would otherwise read
+    // as a plain "not found".
+    if (failure.code == 'NOT_LINKED') {
       return FailureCopy(
         icon: Icons.link_off_rounded,
         title: l10n.errorNotLinkedTitle,

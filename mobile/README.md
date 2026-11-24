@@ -175,8 +175,9 @@ minimum version.
   recognised, so it stays)
   (`lib/core/redact/student_redact.dart`)
   and kept on the phone in the app's private storage, out of backups. The
-  Developer menu shows them. Release builds also send a redacted copy to
-  Firebase Crashlytics (student_app #75); debug builds send nothing.
+  Developer menu shows them. A redacted copy also goes to Firebase
+  Crashlytics (student_app #75). Debug builds send it too (useful on a test
+  phone); pass `--dart-define=USE_FIREBASE=false` to switch it off.
 
 ## Device security (student_app #8)
 

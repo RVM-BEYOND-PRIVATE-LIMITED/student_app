@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
+import '../../core/async/observed_future.dart';
 import '../../core/api/student_api.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
@@ -21,7 +22,9 @@ class JoinHoldingScreen extends StatefulWidget {
 }
 
 class _JoinHoldingScreenState extends State<JoinHoldingScreen> {
-  late Future<List<Branch>> _branches = getIt<StudentApi>().branches();
+  late Future<List<Branch>> _branches = getIt<StudentApi>()
+      .branches()
+      .observed();
 
   @override
   Widget build(BuildContext context) {
@@ -39,9 +42,9 @@ class _JoinHoldingScreenState extends State<JoinHoldingScreen> {
             final error = snapshot.error;
             return StudentErrorState(
               failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: () => setState(
-                () => _branches = getIt<StudentApi>().branches(),
-              ),
+              onRetry: () => setState(() {
+                _branches = getIt<StudentApi>().branches().observed();
+              }),
             );
           }
           return ListView(

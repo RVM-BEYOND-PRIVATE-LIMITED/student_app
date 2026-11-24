@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../l10n/l10n.dart';
 import '../../router/app_router.dart';
+import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
 
 /// Phone sign-in (student_app #2, item 1): the student's own number, one
@@ -33,6 +35,7 @@ class _SignInScreenState extends State<SignInScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final text = Theme.of(context).textTheme;
+    final palette = context.palette;
     return BlocListener<AuthBloc, AuthState>(
       listenWhen: (p, c) =>
           p.phase != AuthPhase.codeSent && c.phase == AuthPhase.codeSent,
@@ -48,46 +51,72 @@ class _SignInScreenState extends State<SignInScreen> {
               child: Form(
                 key: _formKey,
                 child: ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.lg),
+                  padding: const EdgeInsets.fromLTRB(
+                    RvmSpacing.md,
+                    RvmSpacing.md,
+                    RvmSpacing.md,
+                    RvmSpacing.xl,
+                  ),
                   children: [
-                    Text(l10n.signInPhoneTitle, style: text.headlineSmall),
-                    const SizedBox(height: RvmSpacing.sm),
-                    Text(
-                      l10n.signInOwnNumber,
-                      style: text.bodyMedium?.copyWith(
-                        color: context.palette.fg2,
+                    StudentHero(
+                      eyebrow: l10n.signInTitle,
+                      title: l10n.signInPhoneTitle,
+                      subtitle: l10n.signInOwnNumber,
+                      trailing: Icon(
+                        Icons.smartphone_rounded,
+                        color: palette.white,
+                        size: 28,
                       ),
                     ),
-                    const SizedBox(height: RvmSpacing.lg),
-                    TextFormField(
-                      controller: _phone,
-                      autofocus: true,
-                      keyboardType: TextInputType.phone,
-                      textInputAction: TextInputAction.done,
-                      maxLength: 16,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')),
-                      ],
-                      decoration: InputDecoration(
-                        labelText: l10n.signInPhoneLabel,
-                        prefixText: '+91 ',
-                        counterText: '',
+                    const SizedBox(height: RvmSpacing.md),
+                    StudentCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tr(
+                              context,
+                              'Your mobile number',
+                              'आपका मोबाइल नंबर',
+                            ),
+                            style: text.titleSmall,
+                          ),
+                          const SizedBox(height: RvmSpacing.sm),
+                          TextFormField(
+                            controller: _phone,
+                            autofocus: true,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.done,
+                            maxLength: 16,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'[0-9+ ]'),
+                              ),
+                            ],
+                            decoration: InputDecoration(
+                              labelText: l10n.signInPhoneLabel,
+                              prefixText: '+91 ',
+                              counterText: '',
+                            ),
+                            validator: (value) =>
+                                normalizePhone(value ?? '') == null
+                                ? l10n.signInPhoneInvalid
+                                : null,
+                            onFieldSubmitted: (_) => _submit(context),
+                          ),
+                          if (state.failure != null) ...[
+                            const SizedBox(height: RvmSpacing.md),
+                            Text(
+                              failureLine(state.failure!, l10n),
+                              style: text.bodyMedium?.copyWith(
+                                color: palette.danger,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      validator: (value) => normalizePhone(value ?? '') == null
-                          ? l10n.signInPhoneInvalid
-                          : null,
-                      onFieldSubmitted: (_) => _submit(context),
                     ),
-                    if (state.failure != null) ...[
-                      const SizedBox(height: RvmSpacing.md),
-                      Text(
-                        failureLine(state.failure!, l10n),
-                        style: text.bodyMedium?.copyWith(
-                          color: context.palette.danger,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: RvmSpacing.xl),
+                    const SizedBox(height: RvmSpacing.md),
                     FilledButton(
                       onPressed: sending ? null : () => _submit(context),
                       style: FilledButton.styleFrom(
@@ -100,6 +129,28 @@ class _SignInScreenState extends State<SignInScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : Text(l10n.signInSendCode),
+                    ),
+                    const SizedBox(height: RvmSpacing.md),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.lock_outline_rounded,
+                          size: 18,
+                          color: palette.fg3,
+                        ),
+                        const SizedBox(width: RvmSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            tr(
+                              context,
+                              'We use this number only for your RVM student account.',
+                              'हम इस नंबर का उपयोग केवल आपके RVM स्टूडेंट खाते के लिए करते हैं।',
+                            ),
+                            style: text.bodySmall?.copyWith(color: palette.fg3),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

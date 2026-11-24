@@ -9,22 +9,23 @@ import 'package:rvm_student/injection.dart';
 import '../../support/screen.dart';
 
 class _FakeApi extends StudentApi {
-  _FakeApi({this.linkedAdmission, this.linkState}) : super(Dio());
+  _FakeApi({this.linkedAdmission, this.linkState, this.linkNotFound = false})
+    : super(Dio());
 
   final Admission? linkedAdmission;
   final LinkResultState? linkState;
+
+  /// The server has no match for this phone: a 404, not a failure.
+  final bool linkNotFound;
   int autoCalls = 0;
 
   @override
-  Future<Admission> admission() async {
-    final value = linkedAdmission;
-    if (value == null) throw const NotFoundFailure();
-    return value;
-  }
+  Future<Admission?> admissionIfLinked() async => linkedAdmission;
 
   @override
-  Future<LinkResult> linkAutomatically() async {
+  Future<LinkResult?> tryLinkAutomatically() async {
     autoCalls += 1;
+    if (linkNotFound) return null;
     final state = linkState;
     if (state == null) {
       throw const BadResponseFailure(
@@ -37,8 +38,9 @@ class _FakeApi extends StudentApi {
   }
 
   @override
-  Future<List<Branch>> branches() async =>
-      const [Branch(id: 2, name: 'Pune', callNumber: '9000000002')];
+  Future<List<Branch>> branches() async => const [
+    Branch(id: 2, name: 'Pune', callNumber: '9000000002'),
+  ];
 }
 
 const _account = StudentAccount(
@@ -77,22 +79,36 @@ Future<void> _pump(WidgetTester tester, _FakeApi api) async {
 }
 
 void main() {
-  testWidgets('an already-linked account shows its admission, not "Request not completed"',
-      (tester) async {
-    final api = _FakeApi(linkedAdmission: _admission());
-    await _pump(tester, api);
+  testWidgets(
+    'an already-linked account shows its admission, not "Request not completed"',
+    (tester) async {
+      final api = _FakeApi(linkedAdmission: _admission());
+      await _pump(tester, api);
 
-    expect(find.text('RVM/TEST/0001'), findsOneWidget);
-    expect(find.text('Request not completed'), findsNothing);
-    expect(api.autoCalls, 0);
-  });
+      expect(find.text('RVM/TEST/0001'), findsOneWidget);
+      expect(find.text('Request not completed'), findsNothing);
+      expect(api.autoCalls, 0);
+    },
+  );
 
-  testWidgets('an unlinked account asks the centre and lists the branches',
-      (tester) async {
+  testWidgets('an unlinked account asks the centre and lists the branches', (
+    tester,
+  ) async {
     final api = _FakeApi(linkState: LinkResultState.needsCentre);
     await _pump(tester, api);
 
     expect(find.text('Pune'), findsOneWidget);
+    expect(api.autoCalls, 1);
+  });
+
+  testWidgets('a 404 from link/auto asks the centre instead of crashing', (
+    tester,
+  ) async {
+    final api = _FakeApi(linkNotFound: true);
+    await _pump(tester, api);
+
+    expect(find.text('Pune'), findsOneWidget);
+    expect(find.text('Request not completed'), findsNothing);
     expect(api.autoCalls, 1);
   });
 }

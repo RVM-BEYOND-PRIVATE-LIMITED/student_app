@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -36,7 +37,18 @@ class _FakeApi extends StudentApi {
   }
 
   @override
+  Future<ThemePreference?> preferencesIfOpen() async => preference;
+
+  @override
+  Future<ThemePreference?> trySetPreferences(ThemeChoice theme) async =>
+      setPreferences(theme);
+
+  @override
   Future<List<ConsentRecord>> consents() async => const [];
+
+  @override
+  Future<(List<ConsentRecord>?, Failure?)> consentsResult() async =>
+      (await consents(), null);
 
   @override
   Future<Map<String, dynamic>> getJson(String path) async => switch (path) {
@@ -47,10 +59,21 @@ class _FakeApi extends StudentApi {
   };
 
   @override
+  Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(
+    String path,
+  ) async => (await getJson(path), null);
+
+  @override
   Future<Map<String, dynamic>> patchJson(String path, [Object? body]) async {
     patched = body is Map<String, dynamic> ? body : null;
     return getJson(path);
   }
+
+  @override
+  Future<(Map<String, dynamic>?, Failure?)> tryPatchJson(
+    String path, [
+    Object? body,
+  ]) async => (await patchJson(path, body), null);
 }
 
 const _account = StudentAccount(

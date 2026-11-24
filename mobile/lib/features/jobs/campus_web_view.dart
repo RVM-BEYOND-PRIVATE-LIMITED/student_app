@@ -14,8 +14,7 @@ import '../../widgets/states.dart';
 /// Clears Campus's cookies from the web view (student_app #2, item 10). The
 /// page never gets the app's token; the Campus session lives only in the web
 /// view's cookie store, and it goes on sign-out and when the gate closes.
-Future<void> clearCampusCookies() =>
-    WebViewCookieManager().clearCookies();
+Future<void> clearCampusCookies() => WebViewCookieManager().clearCookies();
 
 /// Campus inside the Jobs tab (student_app #2, item 9). The one-minute
 /// hand-off link is loaded as the top-level page and is never stored, logged
@@ -50,7 +49,12 @@ class _CampusWebViewState extends State<CampusWebView> {
         NavigationDelegate(
           onNavigationRequest: _onNavigation,
           onPageStarted: (_) {
-            if (mounted) setState(() { _loading = true; _failed = false; });
+            if (mounted) {
+              setState(() {
+                _loading = true;
+                _failed = false;
+              });
+            }
           },
           onPageFinished: (_) {
             if (mounted) setState(() => _loading = false);
@@ -62,7 +66,12 @@ class _CampusWebViewState extends State<CampusWebView> {
           onWebResourceError: (error) {
             // A sub-resource failing does not blank the page.
             if (error.isForMainFrame ?? false) {
-              if (mounted) setState(() { _loading = false; _failed = true; });
+              if (mounted) {
+                setState(() {
+                  _loading = false;
+                  _failed = true;
+                });
+              }
             }
           },
         ),
@@ -105,7 +114,8 @@ class _CampusWebViewState extends State<CampusWebView> {
 
   /// Installed after every page load. It is idempotent per document, so a
   /// page that replaces `window.open` after us is caught again.
-  static const _openLinkBridge = '''
+  static const _openLinkBridge =
+      '''
 (function () {
   if (window.__rvmOpenLinkInstalled) return;
   window.__rvmOpenLinkInstalled = true;

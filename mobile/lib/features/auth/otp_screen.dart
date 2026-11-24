@@ -7,9 +7,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../l10n/l10n.dart';
+import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
 
 /// The six-digit code (student_app #2, item 1). The server sets the wait
@@ -45,9 +47,10 @@ class _OtpScreenState extends State<OtpScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final text = Theme.of(context).textTheme;
+    final palette = context.palette;
     return BlocListener<AuthBloc, AuthState>(
-      listenWhen: (p, c) => p.status != AuthStatus.signedIn &&
-          c.status == AuthStatus.signedIn,
+      listenWhen: (p, c) =>
+          p.status != AuthStatus.signedIn && c.status == AuthStatus.signedIn,
       listener: (context, state) {
         // The router sends an onboarded student Home and a new one to
         // Consent; nothing is pushed here.
@@ -70,109 +73,143 @@ class _OtpScreenState extends State<OtpScreen> {
             appBar: AppBar(title: Text(l10n.otpTitle)),
             body: SafeArea(
               child: ListView(
-                padding: const EdgeInsets.all(RvmSpacing.lg),
+                padding: const EdgeInsets.fromLTRB(
+                  RvmSpacing.md,
+                  RvmSpacing.md,
+                  RvmSpacing.md,
+                  RvmSpacing.xl,
+                ),
                 children: [
-                  Text(
-                    // Scheduler_Backend #570: in pilot the reply is the same
-                    // whether or not a code was sent, so say only what is true.
-                    challenge.pilot
-                        ? l10n.otpSentPilot(maskPhone(state.phone ?? ''))
-                        : challenge.byWhatsApp
-                        ? l10n.otpSentWhatsApp(maskPhone(state.phone ?? ''))
-                        : l10n.otpSentSms(maskPhone(state.phone ?? '')),
-                    style: text.titleMedium,
-                  ),
-                  // Scheduler_Backend #203: the server sends the same code by
-                  // SMS if WhatsApp has not delivered it by this time.
-                  if (challenge.byWhatsApp &&
-                      !challenge.pilot &&
-                      challenge.smsFallbackAt != null) ...[
-                    const SizedBox(height: RvmSpacing.sm),
-                    Text(
-                      fallbackWait > 0
-                          ? l10n.otpSmsFallbackIn(_clock(fallbackWait))
-                          : l10n.otpSmsFallbackSent,
-                      style: text.bodyMedium,
+                  StudentHero(
+                    eyebrow: l10n.otpTitle,
+                    title: maskPhone(state.phone ?? ''),
+                    subtitle: tr(
+                      context,
+                      'Enter the six-digit code to continue.',
+                      'जारी रखने के लिए छह अंकों का कोड डालें।',
                     ),
-                  ],
-                  const SizedBox(height: RvmSpacing.lg),
-                  TextField(
-                    controller: _code,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    maxLength: 6,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: text.headlineSmall?.copyWith(letterSpacing: 8),
-                    textAlign: TextAlign.center,
-                    decoration: InputDecoration(
-                      labelText: l10n.otpCodeLabel,
-                      counterText: '',
+                    trailing: Icon(
+                      Icons.verified_user_outlined,
+                      color: palette.white,
+                      size: 28,
                     ),
-                    onChanged: (value) {
-                      if (value.length == 6 && !verifying) {
-                        context.read<AuthBloc>().add(AuthOtpSubmitted(value));
-                      }
-                    },
                   ),
-                  if (state.failure != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: RvmSpacing.sm),
-                      child: Text(
-                        deviceChange
-                            ? l10n.otpDeviceChange
-                            : failureLine(state.failure!, l10n),
-                        style: text.bodyMedium?.copyWith(
-                          color: context.palette.danger,
+                  const SizedBox(height: RvmSpacing.md),
+                  StudentCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          // Scheduler_Backend #570: in pilot the reply is the same
+                          // whether or not a code was sent, so say only what is true.
+                          challenge.pilot
+                              ? l10n.otpSentPilot(maskPhone(state.phone ?? ''))
+                              : challenge.byWhatsApp
+                              ? l10n.otpSentWhatsApp(
+                                  maskPhone(state.phone ?? ''),
+                                )
+                              : l10n.otpSentSms(maskPhone(state.phone ?? '')),
+                          style: text.titleSmall,
                         ),
-                      ),
-                    ),
-                  const SizedBox(height: RvmSpacing.lg),
-                  FilledButton(
-                    onPressed: verifying
-                        ? null
-                        : () {
-                            if (_code.text.length == 6) {
+                        // Scheduler_Backend #203: the server sends the same code by
+                        // SMS if WhatsApp has not delivered it by this time.
+                        if (challenge.byWhatsApp &&
+                            !challenge.pilot &&
+                            challenge.smsFallbackAt != null) ...[
+                          const SizedBox(height: RvmSpacing.sm),
+                          Text(
+                            fallbackWait > 0
+                                ? l10n.otpSmsFallbackIn(_clock(fallbackWait))
+                                : l10n.otpSmsFallbackSent,
+                            style: text.bodySmall?.copyWith(color: palette.fg2),
+                          ),
+                        ],
+                        const SizedBox(height: RvmSpacing.md),
+                        TextField(
+                          controller: _code,
+                          autofocus: true,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          maxLength: 6,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          style: text.headlineSmall?.copyWith(letterSpacing: 8),
+                          textAlign: TextAlign.center,
+                          decoration: InputDecoration(
+                            labelText: l10n.otpCodeLabel,
+                            counterText: '',
+                          ),
+                          onChanged: (value) {
+                            if (value.length == 6 && !verifying) {
                               context.read<AuthBloc>().add(
-                                AuthOtpSubmitted(_code.text),
+                                AuthOtpSubmitted(value),
                               );
                             }
                           },
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                    child: verifying
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(l10n.otpVerify),
-                  ),
-                  const SizedBox(height: RvmSpacing.md),
-                  Center(
-                    child: TextButton(
-                      onPressed: (wait > 0 || state.resending)
-                          ? null
-                          : () => context.read<AuthBloc>().add(
-                              const AuthOtpResent(),
+                        ),
+                        if (state.failure != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: RvmSpacing.sm),
+                            child: Text(
+                              deviceChange
+                                  ? l10n.otpDeviceChange
+                                  : failureLine(state.failure!, l10n),
+                              style: text.bodyMedium?.copyWith(
+                                color: palette.danger,
+                              ),
                             ),
-                      child: Text(
-                        wait > 0
-                            ? l10n.otpResendIn(_clock(wait))
-                            : state.resending
-                            ? l10n.otpResending
-                            : l10n.otpResend,
-                      ),
+                          ),
+                        const SizedBox(height: RvmSpacing.md),
+                        FilledButton(
+                          onPressed: verifying
+                              ? null
+                              : () {
+                                  if (_code.text.length == 6) {
+                                    context.read<AuthBloc>().add(
+                                      AuthOtpSubmitted(_code.text),
+                                    );
+                                  }
+                                },
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52),
+                          ),
+                          child: verifying
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(l10n.otpVerify),
+                        ),
+                        Center(
+                          child: TextButton(
+                            onPressed: (wait > 0 || state.resending)
+                                ? null
+                                : () => context.read<AuthBloc>().add(
+                                    const AuthOtpResent(),
+                                  ),
+                            child: Text(
+                              wait > 0
+                                  ? l10n.otpResendIn(_clock(wait))
+                                  : state.resending
+                                  ? l10n.otpResending
+                                  : l10n.otpResend,
+                            ),
+                          ),
+                        ),
+                        if (deviceChange) ...[
+                          const SizedBox(height: RvmSpacing.sm),
+                          OutlinedButton(
+                            onPressed: () => context.go(Routes.alreadyPaid),
+                            child: Text(l10n.otpAskCentre),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (deviceChange) ...[
-                    const SizedBox(height: RvmSpacing.md),
-                    OutlinedButton(
-                      onPressed: () => context.go(Routes.alreadyPaid),
-                      child: Text(l10n.otpAskCentre),
-                    ),
-                  ],
                 ],
               ),
             ),

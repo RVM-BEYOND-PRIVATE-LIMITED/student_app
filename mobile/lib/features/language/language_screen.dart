@@ -170,7 +170,9 @@ class _LanguageOption extends StatelessWidget {
                     selected
                         ? Icons.check_circle_rounded
                         : Icons.radio_button_unchecked_rounded,
-                    color: selected ? context.palette.accent : context.palette.fg3,
+                    color: selected
+                        ? context.palette.accent
+                        : context.palette.fg3,
                   ),
                 ],
               ),

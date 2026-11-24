@@ -7,16 +7,16 @@ library;
 Map<String, dynamic> asMap(Object? value) =>
     value is Map<String, dynamic> ? value : <String, dynamic>{};
 
-List<dynamic> asList(Object? value) => value is List<dynamic> ? value : const [];
+List<dynamic> asList(Object? value) =>
+    value is List<dynamic> ? value : const [];
 
 String asString(Object? value, [String fallback = '']) =>
     value is String ? value : fallback;
 
 String? asStringOrNull(Object? value) => value is String ? value : null;
 
-int asInt(Object? value, [int fallback = 0]) => value is num
-    ? value.toInt()
-    : int.tryParse('${value ?? ''}') ?? fallback;
+int asInt(Object? value, [int fallback = 0]) =>
+    value is num ? value.toInt() : int.tryParse('${value ?? ''}') ?? fallback;
 
 bool asBool(Object? value, [bool fallback = false]) =>
     value is bool ? value : fallback;
@@ -67,8 +67,7 @@ class JobsHeader {
     title: asString(json['title']),
     subtitle: asStringOrNull(json['subtitle']),
     logos: [
-      for (final logo in asList(json['logos']))
-        JobLogo.fromJson(asMap(logo)),
+      for (final logo in asList(json['logos'])) JobLogo.fromJson(asMap(logo)),
     ],
   );
 
@@ -129,7 +128,11 @@ class OtpChallenge {
 
 /// `/v1/auth/otp/verify`.
 class SignedIn {
-  const SignedIn({required this.tokens, required this.account, required this.created});
+  const SignedIn({
+    required this.tokens,
+    required this.account,
+    required this.created,
+  });
 
   factory SignedIn.fromJson(Map<String, dynamic> json) => SignedIn(
     tokens: TokenPair.fromJson(asMap(json['tokens'])),
@@ -269,7 +272,11 @@ enum LinkState {
 
 /// `/v1/branches`.
 class Branch {
-  const Branch({required this.id, required this.name, required this.callNumber});
+  const Branch({
+    required this.id,
+    required this.name,
+    required this.callNumber,
+  });
 
   factory Branch.fromJson(Map<String, dynamic> json) => Branch(
     id: asInt(json['id']),
@@ -484,6 +491,68 @@ enum JobsReason {
   };
 }
 
+/// `GET /v1/me/today`: today's classes and the fee-hold flag.
+class Today {
+  const Today({
+    required this.date,
+    required this.classes,
+    required this.feeHold,
+  });
+
+  factory Today.fromJson(Map<String, dynamic> json) {
+    final hold = asMap(json['fee_hold']);
+    return Today(
+      date: asString(json['date']),
+      classes: [
+        for (final row in asList(json['classes']))
+          TodayClass.fromJson(asMap(row)),
+      ],
+      feeHold: FeeHold(
+        onHold: asBool(hold['on_hold']),
+        since: asDateOrNull(hold['since']),
+      ),
+    );
+  }
+
+  final String date;
+  final List<TodayClass> classes;
+  final FeeHold feeHold;
+}
+
+class TodayClass {
+  const TodayClass({
+    required this.date,
+    required this.batchId,
+    required this.startTime,
+    required this.endTime,
+    required this.facultyName,
+    required this.courses,
+  });
+
+  factory TodayClass.fromJson(Map<String, dynamic> json) => TodayClass(
+    date: asString(json['date']),
+    batchId: asString(json['batch_id']),
+    startTime: asString(json['start_time']),
+    endTime: asString(json['end_time']),
+    facultyName: asStringOrNull(json['faculty_name']),
+    courses: [for (final course in asList(json['courses'])) '$course'],
+  );
+
+  final String date;
+  final String batchId;
+  final String startTime;
+  final String endTime;
+  final String? facultyName;
+  final List<String> courses;
+}
+
+class FeeHold {
+  const FeeHold({required this.onHold, required this.since});
+
+  final bool onHold;
+  final DateTime? since;
+}
+
 /// `POST /v1/me/campus-handoff`.
 class CampusHandoff {
   const CampusHandoff({required this.url, required this.expiresAt});
@@ -602,7 +671,8 @@ class Undertaking {
   final int? videoSeconds;
   final List<UndertakingTerm> terms;
 
-  Uri get videoUri => Uri.parse('https://www.youtube.com/watch?v=$videoYoutubeId');
+  Uri get videoUri =>
+      Uri.parse('https://www.youtube.com/watch?v=$videoYoutubeId');
 }
 
 class UndertakingTerm {

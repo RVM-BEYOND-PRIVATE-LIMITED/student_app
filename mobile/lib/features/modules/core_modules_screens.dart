@@ -11,6 +11,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
+import '../../core/format/server_text.dart';
+import '../../core/async/observed_future.dart';
 import '../../core/payments/razorpay_checkout.dart';
 import '../../core/push/notification_routes.dart';
 import '../../injection.dart';
@@ -29,36 +31,90 @@ class FeesScreen extends StatefulWidget {
 }
 
 class _FeesScreenState extends State<FeesScreen> {
-  late Future<Map<String, dynamic>> _fees = _load();
-  late Future<Map<String, dynamic>> _receipts = _loadReceipts();
+  late Future<(Map<String, dynamic>?, Failure?)> _fees = _load().observed();
+  late Future<(Map<String, dynamic>?, Failure?)> _receipts = _loadReceipts()
+      .observed();
   bool _paying = false;
 
-  Future<Map<String, dynamic>> _load() =>
-      getIt<StudentApi>().getJson('/v1/me/fees');
-  Future<Map<String, dynamic>> _loadReceipts() =>
-      getIt<StudentApi>().getJson('/v1/me/receipts');
+  Future<(Map<String, dynamic>?, Failure?)> _load() =>
+      getIt<StudentApi>().tryGetJsonResult('/v1/me/fees').observed();
+  Future<(Map<String, dynamic>?, Failure?)> _loadReceipts() =>
+      getIt<StudentApi>().tryGetJsonResult('/v1/me/receipts').observed();
 
   void _reload() => setState(() {
-    _fees = _load();
-    _receipts = _loadReceipts();
+    _fees = _load().observed();
+    _receipts = _loadReceipts().observed();
   });
 
   void _toast(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
+  Future<bool> _confirmPayment(BuildContext context) async {
+    var accepted = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: Text(tr(context, 'Before you pay', 'भुगतान से पहले')),
+          content: CheckboxListTile(
+            value: accepted,
+            onChanged: (value) => setDialog(() => accepted = value ?? false),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(
+              tr(
+                context,
+                'Every payment is part of the course fee and is non-refundable and non-transferable in every case.',
+                'हर भुगतान कोर्स फ़ीस का हिस्सा है और किसी भी स्थिति में वापस नहीं होगा और न ही हस्तांतरित होगा।',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr(context, 'Cancel', 'रद्द')),
+            ),
+            FilledButton(
+              onPressed: accepted ? () => Navigator.pop(context, true) : null,
+              child: Text(tr(context, 'Continue', 'आगे बढ़ें')),
+            ),
+          ],
+        ),
+      ),
+    );
+    return ok == true && accepted;
+  }
+
   Future<void> _pay(Map<String, dynamic> row) async {
     if (_paying) return;
+    if (!await _confirmPayment(context)) return;
+    if (!mounted) return;
     setState(() => _paying = true);
     try {
-      final order = await getIt<StudentApi>()
-          .postJson('/v1/me/payment-orders', {
+      final api = getIt<StudentApi>();
+      final (orderData, failure) = await api
+          .tryPostJson('/v1/me/payment-orders', {
             'purpose': 'instalment',
             'due_date': row['due_date'],
             'accept_non_refundable': true,
             'text_version': 1,
           });
       if (!mounted) return;
+      if (failure != null) {
+        final message =
+            failure.code == 'MODULE_OFF' || failure.code == 'NOT_READY'
+            ? tr(
+                context,
+                'Payments are not open yet. Your centre will confirm it.',
+                'भुगतान अभी खुला नहीं है। आपका सेंटर इसकी पुष्टि करेगा।',
+              )
+            : failureLine(failure, context.l10n);
+        _toast(message);
+        return;
+      }
+      final order = orderData ?? const <String, dynamic>{};
       if (order['mode'] == 'dry_run') {
         _toast(
           tr(
@@ -86,9 +142,9 @@ class _FeesScreenState extends State<FeesScreen> {
       if (!mounted) return;
       switch (result) {
         case CheckoutResult.paid:
-          final reply = await getIt<StudentApi>().getJson(
-            '/v1/me/payment-orders/${order['id']}',
-          );
+          final reply =
+              await api.tryGetJson('/v1/me/payment-orders/${order['id']}') ??
+              const <String, dynamic>{};
           if (!mounted) return;
           _toast(
             reply['paid'] == true
@@ -132,11 +188,13 @@ class _FeesScreenState extends State<FeesScreen> {
     if (id.isEmpty) return;
     final subject = tr(context, 'RVM receipt', 'RVM रसीद');
     try {
-      final json = await getIt<StudentApi>().getJson('/v1/me/receipts/$id/pdf');
-      final base64 = '${json['pdf_base64'] ?? ''}';
+      final json = await getIt<StudentApi>().tryGetJson(
+        '/v1/me/receipts/$id/pdf',
+      );
+      final base64 = '${json?['pdf_base64'] ?? ''}';
       if (base64.isEmpty) return;
       final dir = await getTemporaryDirectory();
-      final name = '${json['filename'] ?? 'receipt.pdf'}';
+      final name = '${json?['filename'] ?? 'receipt.pdf'}';
       final file = File('${dir.path}/$name');
       await file.writeAsBytes(base64Decode(base64), flush: true);
       await SharePlus.instance.share(
@@ -160,27 +218,41 @@ class _FeesScreenState extends State<FeesScreen> {
       appBar: AppBar(
         title: Text(tr(context, 'Fees and receipts', 'फीस और रसीदें')),
       ),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _fees,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 4);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: _reload,
-            );
+          final (feesJson, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
+            // A 404 on fees means this account is not linked to an admission
+            // yet. That is the normal state for a visitor, not a crash.
+            if (failure.statusCode == 404) {
+              return StudentEmptyState(
+                icon: Icons.link_off_rounded,
+                title: context.l10n.errorNotLinkedTitle,
+                message: context.l10n.errorNotLinkedBody,
+                action: TextButton(
+                  onPressed: _reload,
+                  child: Text(context.l10n.retry),
+                ),
+              );
+            }
+            return StudentErrorState(failure: failure, onRetry: _reload);
           }
-          final fees = snapshot.data ?? const <String, dynamic>{};
+          final fees = feesJson ?? const <String, dynamic>{};
           final plan = (fees['plan'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _fees;
+              // The FutureBuilder shows a failed reload; consuming the error
+              // here keeps it from escaping as an uncaught failure.
+              try {
+                await _fees;
+              } catch (_) {}
             },
             child: ListView(
               padding: const EdgeInsets.all(RvmSpacing.lg),
@@ -249,7 +321,7 @@ class _FeesScreenState extends State<FeesScreen> {
                               children: [
                                 Text('${row['due_date'] ?? ''}'),
                                 Text(
-                                  '${tr(context, 'Due', 'बाकी')}: ${money((row['balance_due_paise'] as num?)?.toInt() ?? 0)} · ${row['status'] ?? ''}',
+                                  '${tr(context, 'Due', 'बाकी')}: ${money((row['balance_due_paise'] as num?)?.toInt() ?? 0)} · ${serverText(context, '${row['status'] ?? ''}')}',
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ],
@@ -258,6 +330,11 @@ class _FeesScreenState extends State<FeesScreen> {
                           if ((row['balance_due_paise'] as num?)?.toInt() != 0)
                             FilledButton(
                               onPressed: _paying ? null : () => _pay(row),
+                              // The button theme sets an infinite minimum
+                              // width; beside the Expanded row that is invalid.
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 52),
+                              ),
                               child: Text(tr(context, 'Pay', 'भुगतान')),
                             ),
                         ],
@@ -270,11 +347,11 @@ class _FeesScreenState extends State<FeesScreen> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: RvmSpacing.sm),
-                FutureBuilder<Map<String, dynamic>>(
+                FutureBuilder<(Map<String, dynamic>?, Failure?)>(
                   future: _receipts,
                   builder: (context, receipts) {
                     final rows =
-                        (receipts.data?['receipts'] as List<dynamic>? ??
+                        (receipts.data?.$1?['receipts'] as List<dynamic>? ??
                                 const [])
                             .whereType<Map<String, dynamic>>()
                             .toList();
@@ -353,16 +430,21 @@ class AttendanceScreen extends StatefulWidget {
 }
 
 class _AttendanceScreenState extends State<AttendanceScreen> {
-  late Future<Map<String, dynamic>> _future = getIt<StudentApi>().getJson(
-    '/v1/me/attendance',
-  );
-  late Future<Map<String, dynamic>> _corrections = getIt<StudentApi>().getJson(
-    '/v1/me/attendance-corrections',
-  );
+  late Future<(Map<String, dynamic>?, Failure?)> _future = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/attendance')
+      .observed();
+  late Future<(Map<String, dynamic>?, Failure?)> _corrections =
+      getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/attendance-corrections')
+          .observed();
 
   void _reload() => setState(() {
-    _future = getIt<StudentApi>().getJson('/v1/me/attendance');
-    _corrections = getIt<StudentApi>().getJson('/v1/me/attendance-corrections');
+    _future = getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/attendance')
+        .observed();
+    _corrections = getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/attendance-corrections')
+        .observed();
   });
 
   Future<void> _askCorrection(Map<String, dynamic> session) async {
@@ -396,48 +478,47 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       ),
     );
     if (ok != true || reason.text.trim().length < 5) return;
-    try {
-      await getIt<StudentApi>().postJson('/v1/me/attendance-corrections', {
-        'batch_id': session['batch_id'],
-        'date': session['date'],
-        'reason': reason.text.trim(),
-      });
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            tr(context, 'Sent to your centre.', 'आपके सेंटर को भेज दिया।'),
-          ),
-        ),
-      );
-      _reload();
-    } catch (error) {
-      if (!mounted) return;
-      final failure = error is Failure ? error : const UnknownFailure();
+    final result = await getIt<StudentApi>()
+        .tryPostJson('/v1/me/attendance-corrections', {
+          'batch_id': session['batch_id'],
+          'date': session['date'],
+          'reason': reason.text.trim(),
+        });
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(failureLine(failure, context.l10n))),
       );
+      return;
     }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          tr(context, 'Sent to your centre.', 'आपके सेंटर को भेज दिया।'),
+        ),
+      ),
+    );
+    _reload();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Attendance', 'उपस्थिति'))),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 4);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: _reload,
-            );
+          final (data, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
+            // 403 STAGE_REQUIRED / 404 NOT_FOUND are the normal answers for a
+            // Visitor, not a crash.
+            return StudentErrorState(failure: failure, onRetry: _reload);
           }
-          final json = snapshot.data ?? const <String, dynamic>{};
+          final json = data ?? const <String, dynamic>{};
           final overall =
               (json['overall'] as Map<String, dynamic>?) ??
               const <String, dynamic>{};
@@ -472,7 +553,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            '${dateText(session['date']?.toString())} · ${session['status'] ?? ''}',
+                            '${dateText(session['date']?.toString())} · ${serverText(context, '${session['status'] ?? ''}')}',
                           ),
                         ),
                         if (session['status'] != 'present')
@@ -484,11 +565,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     ),
                   ),
                 ),
-              FutureBuilder<Map<String, dynamic>>(
+              FutureBuilder<(Map<String, dynamic>?, Failure?)>(
                 future: _corrections,
                 builder: (context, snapshot) {
                   final rows =
-                      (snapshot.data?['requests'] as List<dynamic>? ?? const [])
+                      (snapshot.data?.$1?['requests'] as List<dynamic>? ??
+                              const [])
                           .whereType<Map<String, dynamic>>()
                           .toList();
                   if (rows.isEmpty) return const SizedBox.shrink();
@@ -513,7 +595,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${dateText(row['date']?.toString())} · ${row['status'] ?? ''}',
+                                  '${dateText(row['date']?.toString())} · ${serverText(context, '${row['status'] ?? ''}')}',
                                 ),
                                 if (row['reason'] != null)
                                   Text(
@@ -554,43 +636,40 @@ class TimetableScreen extends StatefulWidget {
 }
 
 class _TimetableScreenState extends State<TimetableScreen> {
-  late Future<(Map<String, dynamic>, Map<String, dynamic>?)> _future = _load();
+  late Future<(Map<String, dynamic>?, Map<String, dynamic>?, Failure?)>
+  _future = _load().observed();
 
-  Future<(Map<String, dynamic>, Map<String, dynamic>?)> _load() async {
+  Future<(Map<String, dynamic>?, Map<String, dynamic>?, Failure?)>
+  _load() async {
     final api = getIt<StudentApi>();
-    final classes = await api.getJson('/v1/me/timetable');
-    Map<String, dynamic>? practice;
-    try {
-      practice = await api.getJson('/v1/me/practice-slots');
-    } catch (_) {
-      // Only hybrid students get slots; a closed switch or another stage
-      // must never hide the timetable.
-      practice = null;
-    }
-    return (classes, practice);
+    final classes = await api.tryGetJsonResult('/v1/me/timetable');
+    if (classes.$2 != null) return (null, null, classes.$2);
+    // Only hybrid students get slots; a closed switch or another stage must
+    // never hide the timetable.
+    final practice = await api.tryGetJsonResult('/v1/me/practice-slots');
+    return (classes.$1, practice.$1, null);
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+    _future = _load().observed();
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Timetable', 'समय-सारिणी'))),
-      body: FutureBuilder<(Map<String, dynamic>, Map<String, dynamic>?)>(
+      body: FutureBuilder<(Map<String, dynamic>?, Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 4);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: _reload,
-            );
+          final (classes, practice, failure) =
+              snapshot.data ?? (null, null, null);
+          if (failure != null) {
+            return StudentErrorState(failure: failure, onRetry: _reload);
           }
-          final (classes, practice) = snapshot.data!;
-          final rows = (classes['classes'] as List<dynamic>? ?? const [])
+          final rows = (classes?['classes'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
           final slots = (practice?['slots'] as List<dynamic>? ?? const [])
@@ -605,7 +684,11 @@ class _TimetableScreenState extends State<TimetableScreen> {
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              // The FutureBuilder shows a failed reload; consuming the error
+              // here keeps it from escaping as an uncaught failure.
+              try {
+                await _future;
+              } catch (_) {}
             },
             child: ListView(
               padding: const EdgeInsets.all(RvmSpacing.lg),
@@ -733,41 +816,44 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  late Future<Map<String, dynamic>> _future = getIt<StudentApi>().getJson(
-    '/v1/me/notifications',
-  );
+  late Future<(Map<String, dynamic>?, Failure?)> _future = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/notifications')
+      .observed();
 
   Future<void> _open(Map<String, dynamic> row) async {
     final id = '${row['id'] ?? ''}';
     if (id.isNotEmpty && row['read_at'] == null) {
-      try {
-        await getIt<StudentApi>().postJson('/v1/me/notifications/read', {
-          'ids': [id],
-        });
-      } catch (_) {
-        // Opening the notice is still useful; the next load shows it unread.
-      }
+      await getIt<StudentApi>().tryPostJson('/v1/me/notifications/read', {
+        'ids': [id],
+      });
     }
     final route = NotificationRoutes.forServerRoute('${row['route'] ?? ''}');
     if (!mounted) return;
     if (route != null) await context.push(route);
     if (!mounted) return;
-    setState(
-      () => _future = getIt<StudentApi>().getJson('/v1/me/notifications'),
-    );
+    setState(() {
+      _future = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/notifications')
+          .observed();
+    });
   }
 
   Future<void> _markRead() async {
-    try {
-      await getIt<StudentApi>().postJson('/v1/me/notifications/read', {});
-      if (!mounted) return;
-      setState(
-        () => _future = getIt<StudentApi>().getJson('/v1/me/notifications'),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+    final result = await getIt<StudentApi>().tryPostJson(
+      '/v1/me/notifications/read',
+      {},
+    );
+    if (!mounted) return;
+    final failure = result.$2;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    setState(() {
+      _future = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/notifications')
+          .observed();
+    });
   }
 
   @override
@@ -782,27 +868,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
         ],
       ),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const SkeletonList(count: 4);
           }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
+          final (data, failure) = snapshot.data ?? (null, null);
+          if (failure != null) {
             return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: () => setState(
-                () => _future = getIt<StudentApi>().getJson(
-                  '/v1/me/notifications',
-                ),
-              ),
+              failure: failure,
+              onRetry: () => setState(() {
+                _future = getIt<StudentApi>()
+                    .tryGetJsonResult('/v1/me/notifications')
+                    .observed();
+              }),
             );
           }
-          final rows =
-              (snapshot.data?['notifications'] as List<dynamic>? ?? const [])
-                  .whereType<Map<String, dynamic>>()
-                  .toList();
+          final rows = (data?['notifications'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
           if (rows.isEmpty) {
             return StudentEmptyState(
               icon: Icons.notifications_none_rounded,

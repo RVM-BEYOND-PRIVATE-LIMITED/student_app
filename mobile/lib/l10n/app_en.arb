@@ -202,6 +202,11 @@
   "homeFeePaid": "Your course fee is fully paid.",
   "homeFeeDue": "Your course fee still has a balance.",
   "homeLinkRequested": "Your centre has your request to link this admission.",
+  "todayTitle": "Today",
+  "todayNoClasses": "No classes today.",
+  "todayFeeHold": "Classes are paused",
+  "todayFeeHoldBody": "Your fees are on hold. Pay the due amount to open classes again.",
+  "todayPayFees": "Pay fees",
 
   "proofPromptTitle": "You were selected",
   "proofPromptBody": "{company} marked you selected for {job}. Upload your proof to tell your centre.",

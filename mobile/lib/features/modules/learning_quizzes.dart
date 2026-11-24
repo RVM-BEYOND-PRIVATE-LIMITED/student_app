@@ -1,13 +1,11 @@
 import 'dart:async';
 
-import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
 import '../../injection.dart';
-import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
@@ -15,7 +13,11 @@ import 'api_list_screen.dart';
 
 /// One question as the contract sends it: an id, a prompt and its options.
 class QuizQuestion {
-  const QuizQuestion({required this.id, required this.prompt, required this.options});
+  const QuizQuestion({
+    required this.id,
+    required this.prompt,
+    required this.options,
+  });
 
   final String id;
   final String prompt;
@@ -69,24 +71,23 @@ class _DailyQuizScreenState extends State<DailyQuizScreen> {
   Map<String, dynamic>? _result;
   bool _busy = false;
 
-  List<QuizQuestion> get _questions => QuizQuestion.listFromJson(widget.quiz['questions']);
+  List<QuizQuestion> get _questions =>
+      QuizQuestion.listFromJson(widget.quiz['questions']);
 
   Future<void> _submit() async {
     if (_busy || _answers.length != _questions.length) return;
     setState(() => _busy = true);
     try {
-      final result = await getIt<StudentApi>().postJson(
+      final (result, failure) = await getIt<StudentApi>().tryPostJson(
         '/v1/quizzes/daily/submit',
         {'answers': _answers},
       );
       if (!mounted) return;
-      setState(() => _result = result);
-    } catch (error) {
-      if (!mounted) return;
-      final failure = error is Failure ? error : const UnknownFailure();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(failureLine(failure, context.l10n))),
-      );
+      if (failure != null) {
+        showFailureSnackBar(context, failure);
+        return;
+      }
+      setState(() => _result = result ?? const <String, dynamic>{});
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -99,11 +100,17 @@ class _DailyQuizScreenState extends State<DailyQuizScreen> {
     final result = _result;
     final correct = asMap(result?['answers'] ?? widget.quiz);
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'Quiz of the day', 'आज की क्विज़'))),
+      appBar: AppBar(
+        title: Text(tr(context, 'Quiz of the day', 'आज की क्विज़')),
+      ),
       body: !available
           ? StudentEmptyState(
               icon: Icons.quiz_outlined,
-              title: tr(context, 'There is no quiz today.', 'आज कोई क्विज़ नहीं है।'),
+              title: tr(
+                context,
+                'There is no quiz today.',
+                'आज कोई क्विज़ नहीं है।',
+              ),
             )
           : ListView(
               padding: const EdgeInsets.all(RvmSpacing.lg),
@@ -119,7 +126,11 @@ class _DailyQuizScreenState extends State<DailyQuizScreen> {
                   )
                 else
                   Text(
-                    tr(context, 'Answer every question, then send.', 'सभी सवालों के जवाब दें, फिर भेजें।'),
+                    tr(
+                      context,
+                      'Answer every question, then send.',
+                      'सभी सवालों के जवाब दें, फिर भेजें।',
+                    ),
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 const SizedBox(height: RvmSpacing.md),
@@ -129,21 +140,29 @@ class _DailyQuizScreenState extends State<DailyQuizScreen> {
                     child: _QuestionCard(
                       question: question,
                       selected: _answers[question.id],
-                      correctKey: result == null ? null : '${correct[question.id] ?? ''}',
+                      correctKey: result == null
+                          ? null
+                          : '${correct[question.id] ?? ''}',
                       onChanged: result != null
                           ? null
-                          : (key) => setState(() => _answers[question.id] = key),
+                          : (key) =>
+                                setState(() => _answers[question.id] = key),
                     ),
                   ),
                 if (result == null && !answered)
                   FilledButton(
-                    onPressed: _busy || _answers.length != _questions.length ? null : _submit,
+                    onPressed: _busy || _answers.length != _questions.length
+                        ? null
+                        : _submit,
                     child: Text(tr(context, 'Send answers', 'जवाब भेजें')),
                   )
                 else if (result?['late'] == true)
                   Text(
-                    tr(context, 'Sent after the time was over; it was not scored.',
-                        'समय खत्म होने के बाद भेजा गया; स्कोर नहीं हुआ।'),
+                    tr(
+                      context,
+                      'Sent after the time was over; it was not scored.',
+                      'समय खत्म होने के बाद भेजा गया; स्कोर नहीं हुआ।',
+                    ),
                     style: TextStyle(color: context.palette.warning),
                   ),
               ],
@@ -188,14 +207,19 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
   Future<void> _start() async {
     setState(() => _busy = true);
     try {
-      final started = await getIt<StudentApi>().postJson(
+      final (started, failure) = await getIt<StudentApi>().tryPostJson(
         '/v1/quizzes/mock/attempts',
         {'role_id': widget.role['id']},
       );
       if (!mounted) return;
+      if (failure != null) {
+        showFailureSnackBar(context, failure);
+        return;
+      }
+      final data = started ?? const <String, dynamic>{};
       setState(() {
-        _started = started;
-        _left = _deadlineLeft(started['deadline_at']);
+        _started = data;
+        _left = _deadlineLeft(data['deadline_at']);
       });
       _clock?.cancel();
       _clock = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -204,12 +228,6 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
         setState(() => _left = left);
         if (left == Duration.zero) unawaited(_submit(automatic: true));
       });
-    } catch (error) {
-      if (!mounted) return;
-      final failure = error is Failure ? error : const UnknownFailure();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(failureLine(failure, context.l10n))),
-      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -229,19 +247,17 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
     _clock?.cancel();
     setState(() => _busy = true);
     try {
-      final result = await getIt<StudentApi>().postJson(
+      final (result, failure) = await getIt<StudentApi>().tryPostJson(
         '/v1/quizzes/attempts/${started['attempt_id']}/submit',
         {'answers': _answers},
       );
       if (!mounted) return;
-      setState(() => _result = result);
-    } catch (error) {
-      if (!mounted) return;
-      _submitted = false;
-      final failure = error is Failure ? error : const UnknownFailure();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(failureLine(failure, context.l10n))),
-      );
+      if (failure != null) {
+        _submitted = false;
+        showFailureSnackBar(context, failure);
+        return;
+      }
+      setState(() => _result = result ?? const <String, dynamic>{});
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -255,7 +271,9 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
     final correct = asMap(result?['answers']);
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.role['name'] ?? tr(context, 'Mock interview', 'मॉक इंटरव्यू')}'),
+        title: Text(
+          '${widget.role['name'] ?? tr(context, 'Mock interview', 'मॉक इंटरव्यू')}',
+        ),
       ),
       body: started == null
           ? const Center(child: CircularProgressIndicator())
@@ -291,10 +309,13 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
                     child: _QuestionCard(
                       question: question,
                       selected: _answers[question.id],
-                      correctKey: result == null ? null : '${correct[question.id] ?? ''}',
+                      correctKey: result == null
+                          ? null
+                          : '${correct[question.id] ?? ''}',
                       onChanged: result != null
                           ? null
-                          : (key) => setState(() => _answers[question.id] = key),
+                          : (key) =>
+                                setState(() => _answers[question.id] = key),
                     ),
                   ),
                 if (result == null)
@@ -304,8 +325,11 @@ class _MockQuizScreenState extends State<MockQuizScreen> {
                   )
                 else if (result['late'] == true)
                   Text(
-                    tr(context, 'Sent after the time was over; it was not scored.',
-                        'समय खत्म होने के बाद भेजा गया; स्कोर नहीं हुआ।'),
+                    tr(
+                      context,
+                      'Sent after the time was over; it was not scored.',
+                      'समय खत्म होने के बाद भेजा गया; स्कोर नहीं हुआ।',
+                    ),
                     style: TextStyle(color: context.palette.warning),
                   ),
               ],

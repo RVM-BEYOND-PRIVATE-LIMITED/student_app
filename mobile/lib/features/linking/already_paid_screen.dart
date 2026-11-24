@@ -49,17 +49,15 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
   }
 
   /// The linked admission, or null when this account is not linked yet.
-  /// Any other refusal is rethrown, so the screen shows its real failure.
-  Future<Admission?> _admissionIfLinked() async {
-    try {
-      return await getIt<StudentApi>().admission();
-    } on Failure catch (failure) {
-      if (failure.statusCode == 404) return null;
-      rethrow;
-    }
-  }
+  /// The 404 is the expected answer here and is not thrown (see
+  /// [StudentApi.admissionIfLinked]); any other refusal is thrown and shown.
+  Future<Admission?> _admissionIfLinked() =>
+      getIt<StudentApi>().admissionIfLinked();
 
-  Future<void> _showAdmission(Admission admission, StudentAccount? account) async {
+  Future<void> _showAdmission(
+    Admission admission,
+    StudentAccount? account,
+  ) async {
     if (!mounted) return;
     if (account != null) {
       context.read<AuthBloc>().add(AuthAccountUpdated(account));
@@ -89,11 +87,13 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
         return;
       }
 
-      final result = await api.linkAutomatically();
-      if (result.state == LinkResultState.linked) {
-        final admission = await api.admission();
-        await _showAdmission(admission, result.account);
-        return;
+      final result = await api.tryLinkAutomatically();
+      if (result != null && result.state == LinkResultState.linked) {
+        final admission = await api.admissionIfLinked();
+        if (admission != null) {
+          await _showAdmission(admission, result.account);
+          return;
+        }
       }
       final branches = await api.branches();
       if (!mounted) return;
@@ -107,8 +107,16 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
       // admission is the right screen in that case, never an error.
       if (failure.statusCode == 409 && failure.code == 'ALREADY_LINKED') {
         try {
-          final admission = await api.admission();
-          await _showAdmission(admission, null);
+          final admission = await api.admissionIfLinked();
+          if (admission != null) {
+            await _showAdmission(admission, null);
+            return;
+          }
+          if (!mounted) return;
+          setState(() {
+            _failure = failure;
+            _loading = false;
+          });
           return;
         } on Failure catch (again) {
           if (!mounted) return;
@@ -122,6 +130,12 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
       if (!mounted) return;
       setState(() {
         _failure = failure;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _failure = const UnknownFailure();
         _loading = false;
       });
     }
@@ -153,12 +167,21 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
         _requesting = false;
         _failure = failure;
       });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _requesting = false;
+        _failure = const UnknownFailure();
+      });
     }
   }
 
   Future<void> _call(String? number) async {
     if (number == null || number.trim().isEmpty) return;
-    final uri = Uri(scheme: 'tel', path: number.replaceAll(RegExp(r'[^0-9+]'), ''));
+    final uri = Uri(
+      scheme: 'tel',
+      path: number.replaceAll(RegExp(r'[^0-9+]'), ''),
+    );
     await launchUrl(uri);
   }
 
@@ -260,9 +283,7 @@ class _AdmissionView extends StatelessWidget {
                 const SizedBox(width: RvmSpacing.sm),
                 Text(
                   row.status,
-                  style: text.labelMedium?.copyWith(
-                    color: context.palette.fg2,
-                  ),
+                  style: text.labelMedium?.copyWith(color: context.palette.fg2),
                 ),
               ],
             ),
@@ -398,10 +419,7 @@ class _AskCentre extends StatelessWidget {
               : Text(l10n.alreadyPaidRequest),
         ),
         const SizedBox(height: RvmSpacing.sm),
-        TextButton(
-          onPressed: onCheckAgain,
-          child: Text(l10n.jobsCheckAgain),
-        ),
+        TextButton(onPressed: onCheckAgain, child: Text(l10n.jobsCheckAgain)),
       ],
     );
   }

@@ -25,10 +25,7 @@ class DataText extends StatelessWidget {
     return SelectableText(
       value,
       textAlign: textAlign,
-      style: StudentType.data(
-        size: size,
-        color: color ?? context.palette.fg1,
-      ),
+      style: StudentType.data(size: size, color: color ?? context.palette.fg1),
     );
   }
 }

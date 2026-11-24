@@ -2,12 +2,26 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../firebase_bootstrap.dart';
 import 'notification_routes.dart';
 
 /// The default channel ID declared in AndroidManifest.xml
 const String studentNotificationChannelId = 'student_rvm_alerts';
+
+/// The channel the manifest names as the FCM default. It must exist before a
+/// background notification arrives, or Android falls back to its own channel
+/// and loses the app's sound and importance.
+const studentNotificationChannel = AndroidNotificationChannel(
+  studentNotificationChannelId,
+  'RVM Student alerts',
+  description: 'Fees, classes, placement and campus updates',
+  importance: Importance.max,
+  playSound: true,
+  enableVibration: true,
+);
 
 /// Background message handler for Firebase Cloud Messaging.
 /// Must be an entry-point function at top-level.
@@ -16,7 +30,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     await ensureFirebase();
     if (kDebugMode) {
-      debugPrint('RVM Student background message received: ${message.messageId}');
+      debugPrint(
+        'RVM Student background message received: ${message.messageId}',
+      );
     }
   } catch (error) {
     debugPrint('RVM Student background message handler error: $error');
@@ -30,6 +46,7 @@ class PushService {
 
   Future<void>? _initFuture;
   String? _token;
+  final _local = FlutterLocalNotificationsPlugin();
 
   /// Called when FCM gives this handset a new token, so the signed-in
   /// student's registration moves to it. Set after sign-in; null signs out.
@@ -54,7 +71,9 @@ class PushService {
     try {
       await ensureFirebase();
     } catch (error) {
-      debugPrint('RVM Student push unavailable: Firebase not initialised ($error)');
+      debugPrint(
+        'RVM Student push unavailable: Firebase not initialised ($error)',
+      );
       return;
     }
 
@@ -62,7 +81,15 @@ class PushService {
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
 
-      // Request notification permissions (POST_NOTIFICATIONS on Android 13+)
+      await _local.initialize(
+        const InitializationSettings(
+          android: AndroidInitializationSettings('ic_notification'),
+        ),
+      );
+      await _createAndroidChannel();
+      // Android 13+ needs the runtime POST_NOTIFICATIONS permission; Firebase's
+      // requestPermission is iOS-only in practice.
+      await _requestAndroidPermission();
       await _requestPermission(messaging);
 
       // Foreground presentation options
@@ -111,6 +138,29 @@ class PushService {
       await handler(token);
     } catch (_) {
       // The next sign-in or token refresh tries again.
+    }
+  }
+
+  Future<void> _createAndroidChannel() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final android = _local
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      await android?.createNotificationChannel(studentNotificationChannel);
+    } catch (error) {
+      debugPrint('RVM Student notification channel failed: $error');
+    }
+  }
+
+  Future<void> _requestAndroidPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final status = await Permission.notification.status;
+      if (status.isDenied) await Permission.notification.request();
+    } catch (error) {
+      debugPrint('RVM Student notification permission failed: $error');
     }
   }
 

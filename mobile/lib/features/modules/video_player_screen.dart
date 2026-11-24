@@ -1,13 +1,15 @@
 import 'dart:async';
 
-import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 import 'package:vdocipher_flutter/vdocipher_flutter.dart';
 
 import '../../core/api/student_api.dart';
 import '../../core/security/secure_screen.dart';
+import '../../features/security/device_refused_screen.dart';
+import '../../router/app_router.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
@@ -58,11 +60,9 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     unawaited(_video?.dispose());
     final sessionId = '${_session?['session_id'] ?? ''}';
     if (sessionId.isNotEmpty) {
-      unawaited(
-        getIt<StudentApi>()
-            .postJson('/v1/playback/sessions/$sessionId/end', {})
-            .catchError((_) => <String, dynamic>{}),
-      );
+      getIt<StudentApi>()
+          .tryPostJson('/v1/playback/sessions/$sessionId/end', {})
+          .ignore();
     }
     try {
       _vdo?.pause();
@@ -82,27 +82,36 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       });
       return;
     }
-    try {
-      final session = await getIt<StudentApi>().postJson(
-        '/v1/playback/sessions',
-        {'video_id': _videoId},
-      );
-      if (!mounted) return;
-      setState(() {
-        _session = session;
-        _starting = false;
-        _lastBeat = DateTime.now();
-      });
-      if ('${session['provider'] ?? 'vdocipher'}' == 'self') {
-        await _startSelf(session);
+    final (sessionData, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/playback/sessions',
+      {'video_id': _videoId},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      if (failure.code == 'DEVICE_NOT_TRUSTED') {
+        Navigator.of(context)
+            .pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => DeviceRefusedScreen(reason: failure.message),
+              ),
+            )
+            .ignore();
+        return;
       }
-    } catch (error) {
-      if (!mounted) return;
-      final failure = error is Failure ? error : const UnknownFailure();
       setState(() {
         _starting = false;
         _message = failureLine(failure, context.l10n);
       });
+      return;
+    }
+    final session = sessionData ?? const <String, dynamic>{};
+    setState(() {
+      _session = session;
+      _starting = false;
+      _lastBeat = DateTime.now();
+    });
+    if ('${session['provider'] ?? 'vdocipher'}' == 'self') {
+      await _startSelf(session);
     }
   }
 
@@ -234,38 +243,12 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
         ? 0
         : now.difference(_lastBeat!).inSeconds;
     _lastBeat = now;
-    try {
-      final reply = await getIt<StudentApi>().postJson(
-        '/v1/playback/sessions/$sessionId/heartbeat',
-        {'position_s': _furthest, 'elapsed_s': elapsed < 0 ? 0 : elapsed},
-      );
-      if (reply['stop'] == true) {
-        _stopped = true;
-        _beat?.cancel();
-        _watermark?.cancel();
-        await _pauseAll();
-        if (!mounted) return;
-        setState(() {
-          _message = switch ('${reply['reason'] ?? ''}') {
-            'revoked' => tr(
-              context,
-              'This video was stopped by your centre.',
-              'यह वीडियो आपके सेंटर ने रोक दिया।',
-            ),
-            'replaced' => tr(
-              context,
-              'This video was opened on another phone.',
-              'यह वीडियो दूसरे फ़ोन पर खुल गया।',
-            ),
-            _ => tr(
-              context,
-              'This video was closed. Open it again to continue.',
-              'यह वीडियो बंद हो गया। जारी रखने के लिए फिर खोलें।',
-            ),
-          };
-        });
-      }
-    } on Failure catch (failure) {
+    final (replyData, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/playback/sessions/$sessionId/heartbeat',
+      {'position_s': _furthest, 'elapsed_s': elapsed < 0 ? 0 : elapsed},
+    );
+    if (!mounted) return;
+    if (failure != null) {
       // 410 SESSION_ENDED means the server has ended this playback: the
       // stream URL is now a 410 too, so stop and say so.
       if (failure.statusCode == 410 || failure.code == 'SESSION_ENDED') {
@@ -282,8 +265,35 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
           );
         });
       }
-    } catch (_) {
-      // A dropped beat must not close the player; the next one tries again.
+      // Any other failed beat is ignored; the next one tries again.
+      return;
+    }
+    final reply = replyData ?? const <String, dynamic>{};
+    if (reply['stop'] == true) {
+      _stopped = true;
+      _beat?.cancel();
+      _watermark?.cancel();
+      await _pauseAll();
+      if (!mounted) return;
+      setState(() {
+        _message = switch ('${reply['reason'] ?? ''}') {
+          'revoked' => tr(
+            context,
+            'This video was stopped by your centre.',
+            'यह वीडियो आपके सेंटर ने रोक दिया।',
+          ),
+          'replaced' => tr(
+            context,
+            'This video was opened on another phone.',
+            'यह वीडियो दूसरे फ़ोन पर खुल गया।',
+          ),
+          _ => tr(
+            context,
+            'This video was closed. Open it again to continue.',
+            'यह वीडियो बंद हो गया। जारी रखने के लिए फिर खोलें।',
+          ),
+        };
+      });
     }
   }
 
@@ -448,6 +458,8 @@ Future<bool> confirmCountedPlay(
   final views = (video['views_left'] as num?)?.toInt() ?? 0;
   final locked = video['locked_reason'];
   if (views <= 0 || locked != null) {
+    final feePending = locked == 'FEE_PENDING';
+    final noViews = locked == 'NO_VIEWS_LEFT' || (locked == null && views <= 0);
     final reason = switch (locked) {
       'FEE_PENDING' => tr(
         context,
@@ -469,6 +481,11 @@ Future<bool> confirmCountedPlay(
         'No views are left for this video.',
         'इस वीडियो के व्यू खत्म हो गए।',
       ),
+      'NOT_LINKED' => tr(
+        context,
+        'Link your account to your admission first.',
+        'पहले अपना खाता अपने प्रवेश से जोड़ें।',
+      ),
       _ => tr(context, 'This video is locked.', 'यह वीडियो लॉक है।'),
     };
     final ask = await showDialog<bool>(
@@ -481,35 +498,42 @@ Future<bool> confirmCountedPlay(
             onPressed: () => Navigator.pop(context, false),
             child: Text(tr(context, 'Close', 'बंद')),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              tr(context, 'Ask for one more view', 'एक और व्यू माँगें'),
+          if (feePending)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr(context, 'Pay fees', 'फीस जमा करें')),
+            )
+          else if (noViews)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(
+                tr(context, 'Ask for one more view', 'एक और व्यू माँगें'),
+              ),
             ),
-          ),
         ],
       ),
     );
-    if (ask == true) {
-      try {
-        await getIt<StudentApi>().postJson(
-          '/v1/videos/${video['id']}/extra-view-requests',
-          {'reason': 'I need one more view.'},
-        );
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                tr(context, 'Asked your centre.', 'सेंटर से कह दिया।'),
-              ),
-            ),
-          );
-        }
-      } catch (error) {
-        if (!context.mounted) return false;
-        final failure = error is Failure ? error : const UnknownFailure();
+    if (ask == true && feePending && context.mounted) {
+      context.push(Routes.fees).ignore();
+      return false;
+    }
+    if (ask == true && noViews) {
+      final (_, failure) = await getIt<StudentApi>().tryPostJson(
+        '/v1/videos/${video['id']}/extra-view-requests',
+        {'reason': 'I need one more view.'},
+      );
+      if (!context.mounted) return false;
+      if (failure != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(failureLine(failure, context.l10n))),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(context, 'Asked your centre.', 'सेंटर से कह दिया।'),
+            ),
+          ),
         );
       }
     }

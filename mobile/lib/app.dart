@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import 'app_feedback.dart';
 import 'core/app_info.dart';
 import 'core/crash/crash_log.dart';
 import 'core/env/student_env.dart';
@@ -42,8 +43,6 @@ class _StudentAppState extends State<StudentApp> {
   );
 
   late final AppLifecycleListener _lifecycle;
-  final GlobalKey<ScaffoldMessengerState> _messengerKey =
-      GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -93,9 +92,9 @@ class _StudentAppState extends State<StudentApp> {
     final title = (message.notification?.title ?? '').trim();
     final body = (message.notification?.body ?? '').trim();
     if (title.isEmpty && body.isEmpty) return;
-    final messenger = _messengerKey.currentState;
+    final messenger = rootScaffoldMessengerKey.currentState;
     if (messenger == null) return;
-    final context = _messengerKey.currentContext;
+    final context = rootScaffoldMessengerKey.currentContext;
     final route = NotificationRoutes.forMessage(message);
     messenger
       ..hideCurrentSnackBar()
@@ -198,7 +197,7 @@ class _StudentAppState extends State<StudentApp> {
                 supportedLocales: AppLocalizations.supportedLocales,
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 routerConfig: _router,
-                scaffoldMessengerKey: _messengerKey,
+                scaffoldMessengerKey: rootScaffoldMessengerKey,
                 builder: (context, child) =>
                     OfflineBannerHost(child: child ?? const SizedBox.shrink()),
               ),

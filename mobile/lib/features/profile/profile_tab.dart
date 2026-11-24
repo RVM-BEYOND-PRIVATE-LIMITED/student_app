@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/api/models.dart';
+import '../../core/async/observed_future.dart';
 import '../../core/api/student_api.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
 import '../jobs/campus_web_view.dart';
 import '../language/bloc/language_bloc.dart';
@@ -26,38 +29,44 @@ class ProfileTab extends StatefulWidget {
 }
 
 class _ProfileTabState extends State<ProfileTab> {
-  late Future<List<ConsentRecord>> _consents;
-  late Future<Map<String, dynamic>> _profile = getIt<StudentApi>().getJson(
-    '/v1/me/profile',
-  );
+  late Future<(List<ConsentRecord>?, Failure?)> _consents;
+  late Future<(Map<String, dynamic>?, Failure?)> _profile = getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/profile')
+      .observed();
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _consents = getIt<StudentApi>().consents();
+    _consents = getIt<StudentApi>().consentsResult().observed();
   }
 
   void _reload() {
     setState(() {
-      _consents = getIt<StudentApi>().consents();
-      _profile = getIt<StudentApi>().getJson('/v1/me/profile');
+      _consents = getIt<StudentApi>().consentsResult().observed();
+      _profile = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/profile')
+          .observed();
     });
   }
 
   Future<void> _setContactPreference(String key, bool value) async {
-    try {
-      await getIt<StudentApi>().patchJson('/v1/me/profile', {
+    final (_, failure) = await getIt<StudentApi>().tryPatchJson(
+      '/v1/me/profile',
+      {
         'contact_preferences': {key: value},
-      });
-      if (!mounted) return;
-      setState(() {
-        _profile = getIt<StudentApi>().getJson('/v1/me/profile');
-      });
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
+      },
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
     }
+    setState(() {
+      _profile = getIt<StudentApi>()
+          .tryGetJsonResult('/v1/me/profile')
+          .observed();
+    });
   }
 
   @override
@@ -68,79 +77,26 @@ class _ProfileTabState extends State<ProfileTab> {
     final theme = getIt<ThemeController>();
     if (account == null) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;
+    final palette = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        RvmSpacing.md,
+        RvmSpacing.md,
+        RvmSpacing.md,
+        RvmSpacing.xl,
+      ),
       children: [
-        _Row(label: l10n.profilePhone, value: account.phoneMasked),
-        _Row(label: l10n.profileStage, value: _stageName(account, l10n)),
-        _Row(
-          label: l10n.profileLinked,
-          value: switch (account.linkState) {
-            LinkState.linked => l10n.profileLinkedYes,
-            LinkState.requested => l10n.profileLinkedRequested,
-            LinkState.unlinked => l10n.profileLinkedNo,
-          },
-        ),
-        const SizedBox(height: RvmSpacing.lg),
-        Text(l10n.profileLanguage, style: text.titleSmall),
-        const SizedBox(height: RvmSpacing.sm),
-        SegmentedButton<AppLanguage>(
-          segments: const [
-            ButtonSegment(value: AppLanguage.en, label: Text('English')),
-            ButtonSegment(value: AppLanguage.hi, label: Text('हिन्दी')),
-          ],
-          selected: {language},
-          onSelectionChanged: (selection) => _setLanguage(selection.first),
-        ),
-        const SizedBox(height: RvmSpacing.lg),
-        Text(l10n.profileContactTitle, style: text.titleSmall),
-        Text(
-          l10n.profileContactNote,
-          style: text.bodySmall?.copyWith(color: context.palette.fg3),
-        ),
-        FutureBuilder<Map<String, dynamic>>(
-          future: _profile,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const SkeletonCard();
-            }
-            if (snapshot.hasError) {
-              final error = snapshot.error;
-              return StudentErrorState(
-                failure: error is Failure ? error : const UnknownFailure(),
-                onRetry: _reload,
-              );
-            }
-            final prefs = asMap(asMap(snapshot.data)['contact_preferences']);
-            bool on(String key) => prefs[key] != false;
-            return Column(
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(l10n.profileContactWhatsapp),
-                  value: on('whatsapp'),
-                  onChanged: (value) =>
-                      _setContactPreference('whatsapp', value),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(l10n.profileContactSms),
-                  value: on('sms'),
-                  onChanged: (value) => _setContactPreference('sms', value),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(l10n.profileContactPush),
-                  value: on('push'),
-                  onChanged: (value) => _setContactPreference('push', value),
-                ),
-              ],
-            );
-          },
+        _ProfileHero(
+          account: account,
+          stageName: _stageName(account, l10n),
+          onSignOut: _busy ? null : _signOut,
         ),
         if (theme.open) ...[
           const SizedBox(height: RvmSpacing.lg),
-          Text(l10n.profileAppearance, style: text.titleSmall),
+          StudentSectionHeading(
+            eyebrow: tr(context, 'Look and feel', 'दिखावट'),
+            title: l10n.profileAppearance,
+          ),
           const SizedBox(height: RvmSpacing.sm),
           ListenableBuilder(
             listenable: theme,
@@ -154,62 +110,128 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        Text(l10n.profileConsents, style: text.titleSmall),
+        StudentSectionHeading(
+          eyebrow: tr(context, 'Reach you', 'संपर्क'),
+          title: l10n.profileContactTitle,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          l10n.profileContactNote,
+          style: text.bodySmall?.copyWith(color: palette.fg3),
+        ),
         const SizedBox(height: RvmSpacing.sm),
-        FutureBuilder<List<ConsentRecord>>(
-          future: _consents,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Column(
+        StudentCard(
+          padding: const EdgeInsets.symmetric(
+            horizontal: RvmSpacing.sm,
+            vertical: RvmSpacing.xs,
+          ),
+          child: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+            future: _profile,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const SkeletonCard();
+              }
+              final (data, failure) = snapshot.data ?? (null, null);
+              if (failure != null) {
+                return StudentErrorState(failure: failure, onRetry: _reload);
+              }
+              final prefs = asMap(asMap(data)['contact_preferences']);
+              bool on(String key) => prefs[key] != false;
+              return Column(
                 children: [
-                  SkeletonCard(),
-                  SizedBox(height: RvmSpacing.sm),
-                  SkeletonCard(),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.profileContactWhatsapp),
+                    value: on('whatsapp'),
+                    onChanged: (value) =>
+                        _setContactPreference('whatsapp', value),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.profileContactSms),
+                    value: on('sms'),
+                    onChanged: (value) => _setContactPreference('sms', value),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.profileContactPush),
+                    value: on('push'),
+                    onChanged: (value) => _setContactPreference('push', value),
+                  ),
                 ],
               );
-            }
-            if (snapshot.hasError) {
-              final error = snapshot.error;
-              return StudentErrorState(
-                failure: error is Failure ? error : const UnknownFailure(),
-                onRetry: _reload,
-              );
-            }
-            final records = snapshot.data ?? const <ConsentRecord>[];
-            if (records.isEmpty) {
-              return Text(
-                l10n.profileNoConsents,
-                style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-              );
-            }
-            return Column(
-              children: [
-                for (final record in records)
-                  _ConsentRow(
-                    record: record,
-                    busy: _busy,
-                    onToggle: () => _withdraw(record),
-                  ),
-              ],
-            );
-          },
+            },
+          ),
         ),
-        const SizedBox(height: RvmSpacing.xl),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : _signOut,
-          icon: const Icon(Icons.logout_rounded),
-          label: Text(l10n.profileSignOut),
+        const SizedBox(height: RvmSpacing.lg),
+        StudentSectionHeading(
+          eyebrow: tr(context, 'Preferences', 'पसंद'),
+          title: l10n.profileLanguage,
         ),
         const SizedBox(height: RvmSpacing.sm),
-        Text(
-          l10n.profileSignOutNote,
-          style: text.bodySmall?.copyWith(color: context.palette.fg3),
+        StudentCard(
+          child: SegmentedButton<AppLanguage>(
+            segments: const [
+              ButtonSegment(value: AppLanguage.en, label: Text('English')),
+              ButtonSegment(value: AppLanguage.hi, label: Text('हिन्दी')),
+            ],
+            selected: {language},
+            onSelectionChanged: (selection) => _setLanguage(selection.first),
+          ),
+        ),
+        const SizedBox(height: RvmSpacing.lg),
+        StudentSectionHeading(
+          eyebrow: tr(context, 'Permissions', 'अनुमतियाँ'),
+          title: l10n.profileConsents,
+        ),
+        const SizedBox(height: RvmSpacing.sm),
+        StudentCard(
+          child: FutureBuilder<(List<ConsentRecord>?, Failure?)>(
+            future: _consents,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Column(
+                  children: [
+                    SkeletonCard(),
+                    SizedBox(height: RvmSpacing.sm),
+                    SkeletonCard(),
+                  ],
+                );
+              }
+              final (data, failure) = snapshot.data ?? (null, null);
+              if (failure != null) {
+                return StudentErrorState(failure: failure, onRetry: _reload);
+              }
+              final records = data ?? const <ConsentRecord>[];
+              if (records.isEmpty) {
+                return Text(
+                  l10n.profileNoConsents,
+                  style: text.bodyMedium?.copyWith(color: palette.fg2),
+                );
+              }
+              return Column(
+                children: [
+                  for (final record in records)
+                    _ConsentRow(
+                      record: record,
+                      busy: _busy,
+                      onToggle: () => _withdraw(record),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
         const SizedBox(height: RvmSpacing.lg),
         OutlinedButton.icon(
           onPressed: _busy ? null : _requestDeletion,
           icon: const Icon(Icons.delete_outline_rounded),
           label: Text(l10n.profileDeleteRequest),
+        ),
+        const SizedBox(height: RvmSpacing.sm),
+        Text(
+          l10n.profileSignOutNote,
+          style: text.bodySmall?.copyWith(color: palette.fg3),
         ),
       ],
     );
@@ -284,43 +306,50 @@ class _ProfileTabState extends State<ProfileTab> {
     final bloc = context.read<LanguageBloc>();
     final auth = context.read<AuthBloc>();
     bloc.add(LanguageSelected(language));
-    try {
-      final account = await getIt<StudentApi>().setLanguage(language.name);
-      auth.add(AuthAccountUpdated(account));
-    } catch (_) {
-      // The choice is kept on the phone; the server's copy retries on the
-      // next change.
+    final (account, failure) = await getIt<StudentApi>().setLanguageResult(
+      language.name,
+    );
+    if (account != null) auth.add(AuthAccountUpdated(account));
+    if (failure != null && mounted) {
+      // The choice is kept on the phone; the server's copy can be retried by
+      // changing it again.
+      showFailureSnackBar(context, failure);
     }
   }
 
   Future<void> _withdraw(ConsentRecord record) async {
     if (_busy) return;
     setState(() => _busy = true);
-    try {
-      final records = await getIt<StudentApi>().consents();
-      final share = records.firstWhere(
-        (r) => r.purpose == 'share_profile',
-        orElse: () => record,
-      );
-      final marketing = records.firstWhere(
-        (r) => r.purpose == 'marketing_story',
-        orElse: () => record,
-      );
-      await getIt<StudentApi>().setConsents(
-        shareProfile: share.purpose == 'share_profile' ? false : share.granted,
-        marketingStory: marketing.purpose == 'marketing_story'
-            ? false
-            : marketing.granted,
-        shareProfileVersion: share.textVersion ?? 1,
-        marketingStoryVersion: marketing.textVersion ?? 1,
-      );
-      _reload();
-    } catch (error) {
-      if (!mounted) return;
-      showFailureSnackBar(context, error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    final (records, readFailure) = await getIt<StudentApi>().consentsResult();
+    if (!mounted) return;
+    if (readFailure != null || records == null) {
+      showFailureSnackBar(context, readFailure ?? const UnknownFailure());
+      setState(() => _busy = false);
+      return;
     }
+    final share = records.firstWhere(
+      (r) => r.purpose == 'share_profile',
+      orElse: () => record,
+    );
+    final marketing = records.firstWhere(
+      (r) => r.purpose == 'marketing_story',
+      orElse: () => record,
+    );
+    final (_, writeFailure) = await getIt<StudentApi>().setConsentsResult(
+      shareProfile: share.purpose == 'share_profile' ? false : share.granted,
+      marketingStory: marketing.purpose == 'marketing_story'
+          ? false
+          : marketing.granted,
+      shareProfileVersion: share.textVersion ?? 1,
+      marketingStoryVersion: marketing.textVersion ?? 1,
+    );
+    if (!mounted) return;
+    if (writeFailure != null) {
+      showFailureSnackBar(context, writeFailure);
+    } else {
+      _reload();
+    }
+    setState(() => _busy = false);
   }
 
   Future<void> _requestDeletion() async {
@@ -349,21 +378,20 @@ class _ProfileTabState extends State<ProfileTab> {
       ),
     );
     if (ok != true) return;
-    try {
-      await getIt<StudentApi>().postJson('/v1/me/deletion-request', {
-        'reason': reason.text.trim(),
-      });
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.profileDeleteSent)));
-    } catch (error) {
-      if (!mounted) return;
-      final failure = error is Failure ? error : const UnknownFailure();
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/me/deletion-request',
+      {'reason': reason.text.trim()},
+    );
+    if (!mounted) return;
+    if (failure != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(failureLine(failure, l10n))));
+      return;
     }
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(l10n.profileDeleteSent)));
   }
 
   Future<void> _signOut() async {
@@ -402,6 +430,74 @@ class _ProfileTabState extends State<ProfileTab> {
         StudentStage.registered => l10n.homeStageRegistered,
         StudentStage.visitor => l10n.homeStageVisitor,
       };
+}
+
+class _ProfileHero extends StatelessWidget {
+  const _ProfileHero({
+    required this.account,
+    required this.stageName,
+    required this.onSignOut,
+  });
+
+  final StudentAccount account;
+  final String stageName;
+  final VoidCallback? onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final palette = context.palette;
+    return StudentHero(
+      eyebrow: tr(context, 'Profile', 'प्रोफ़ाइल'),
+      title: account.phoneMasked,
+      subtitle: stageName,
+      trailing: CircleAvatar(
+        radius: 24,
+        backgroundColor: palette.white.withValues(alpha: 0.12),
+        child: Icon(Icons.person_rounded, color: palette.white, size: 26),
+      ),
+      footer: Wrap(
+        spacing: RvmSpacing.sm,
+        runSpacing: RvmSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          StudentPill(
+            icon: account.feeFullyPaid
+                ? Icons.verified_rounded
+                : Icons.schedule_rounded,
+            label: account.feeFullyPaid
+                ? tr(context, 'Fee paid', 'फीस जमा')
+                : tr(context, 'Fee balance', 'फीस बाकी'),
+            color: account.feeFullyPaid ? palette.success : palette.danger,
+            background: palette.white,
+          ),
+          StudentPill(
+            icon: account.linkState == LinkState.linked
+                ? Icons.link_rounded
+                : Icons.link_off_rounded,
+            label: account.linkState == LinkState.linked
+                ? tr(context, 'Admission linked', 'एडमिशन जुड़ा')
+                : tr(context, 'Admission not linked', 'एडमिशन जुड़ा नहीं'),
+            color: palette.navy,
+            background: palette.white,
+          ),
+          TextButton.icon(
+            onPressed: onSignOut,
+            style: TextButton.styleFrom(
+              foregroundColor: palette.white,
+              backgroundColor: palette.white.withValues(alpha: 0.12),
+              padding: const EdgeInsets.symmetric(
+                horizontal: RvmSpacing.sm + 2,
+                vertical: RvmSpacing.xs,
+              ),
+            ),
+            icon: const Icon(Icons.logout_rounded, size: 16),
+            label: Text(l10n.profileSignOut),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _AppearanceRow extends StatelessWidget {
@@ -456,39 +552,6 @@ class _AppearanceRow extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-            ),
-          ),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: text.bodyMedium,
-            ),
-          ),
-        ],
       ),
     );
   }
