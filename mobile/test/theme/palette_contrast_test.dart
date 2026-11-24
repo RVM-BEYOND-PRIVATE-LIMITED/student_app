@@ -54,6 +54,36 @@ void main() {
     expect(_contrast(d.accent, d.bg), greaterThanOrEqualTo(4.5));
   });
 
+  test('the rvm-ds@1 roles meet AA with their own text colours', () {
+    for (final (theme, p) in [
+      ('Light', StudentPalette.light),
+      ('Dark', StudentPalette.dark),
+    ]) {
+      final pairs = <String, (Color, Color)>{
+        'onShell on shell': (p.onShell, p.shell),
+        'shellMuted on shell': (p.shellMuted, p.shell),
+        'onShell on shellSurface': (p.onShell, p.shellSurface),
+        'onShell on shellSurface2': (p.onShell, p.shellSurface2),
+        'shellMuted on shellSurface': (p.shellMuted, p.shellSurface),
+        'dangerOnShell on shell': (p.dangerOnShell, p.shell),
+        'dangerOnShell on shellSurface': (p.dangerOnShell, p.shellSurface),
+        'onSecondary on secondary': (p.onSecondary, p.secondary),
+        'onYellow on yellow': (p.onYellow, p.yellow),
+        'onWhatsapp on whatsapp': (p.onWhatsapp, p.whatsapp),
+        'onWhatsapp on whatsappFrom': (p.onWhatsapp, p.whatsappFrom),
+        'onWhatsapp on whatsappTo': (p.onWhatsapp, p.whatsappTo),
+        'onPhoto on photo': (p.onPhoto, p.photo),
+      };
+      for (final entry in pairs.entries) {
+        expect(
+          _contrast(entry.value.$1, entry.value.$2),
+          greaterThanOrEqualTo(4.5),
+          reason: '${entry.key} is below AA in $theme',
+        );
+      }
+    }
+  });
+
   test('Light is the RVM brand kit, white first', () {
     final l = StudentPalette.light;
     expect(l.navy, const Color(0xFF331714)); // Ironwood

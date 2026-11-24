@@ -77,6 +77,33 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
     required this.fg1,
     required this.fg2,
     required this.fg3,
+    required this.shell,
+    required this.onShell,
+    required this.shellMuted,
+    required this.shellSurface,
+    required this.shellSurface2,
+    required this.shellBorder,
+    required this.dangerOnShell,
+    required this.primaryHover,
+    required this.primaryFrom,
+    required this.primaryTo,
+    required this.glowPrimary,
+    required this.focus,
+    required this.secondary,
+    required this.onSecondary,
+    required this.yellow,
+    required this.yellowTint,
+    required this.onYellow,
+    required this.onDanger,
+    required this.dangerFrom,
+    required this.dangerTo,
+    required this.whatsapp,
+    required this.whatsappFrom,
+    required this.whatsappTo,
+    required this.onWhatsapp,
+    required this.photo,
+    required this.onPhoto,
+    required this.paper,
   });
 
   factory StudentPalette.fromValues(Map<String, int> values) {
@@ -112,6 +139,33 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
       fg1: at('fg1'),
       fg2: at('fg2'),
       fg3: at('fg3'),
+      shell: at('shell'),
+      onShell: at('onShell'),
+      shellMuted: at('shellMuted'),
+      shellSurface: at('shellSurface'),
+      shellSurface2: at('shellSurface2'),
+      shellBorder: at('shellBorder'),
+      dangerOnShell: at('dangerOnShell'),
+      primaryHover: at('primaryHover'),
+      primaryFrom: at('primaryFrom'),
+      primaryTo: at('primaryTo'),
+      glowPrimary: at('glowPrimary'),
+      focus: at('focus'),
+      secondary: at('secondary'),
+      onSecondary: at('onSecondary'),
+      yellow: at('yellow'),
+      yellowTint: at('yellowTint'),
+      onYellow: at('onYellow'),
+      onDanger: at('onDanger'),
+      dangerFrom: at('dangerFrom'),
+      dangerTo: at('dangerTo'),
+      whatsapp: at('whatsapp'),
+      whatsappFrom: at('whatsappFrom'),
+      whatsappTo: at('whatsappTo'),
+      onWhatsapp: at('onWhatsapp'),
+      photo: at('photo'),
+      onPhoto: at('onPhoto'),
+      paper: at('paper'),
     );
   }
 
@@ -151,6 +205,89 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
   final Color fg1;
   final Color fg2;
   final Color fg3;
+
+  // rvm-ds@1 roles (student_app #102).
+
+  /// The shell: status bar, app bar, summary block and tab bar.
+  final Color shell;
+
+  /// Text and icons on the shell.
+  final Color onShell;
+
+  /// Secondary text on the shell.
+  final Color shellMuted;
+
+  /// A card or outline button inside the shell.
+  final Color shellSurface;
+
+  /// A pill or icon box inside the shell.
+  final Color shellSurface2;
+
+  /// A hairline inside the shell.
+  final Color shellBorder;
+
+  /// Danger text on the shell.
+  final Color dangerOnShell;
+
+  /// The orange when pressed or hovered.
+  final Color primaryHover;
+
+  /// The start (left) of the orange fade on the main action.
+  final Color primaryFrom;
+
+  /// The end (right) of the orange fade.
+  final Color primaryTo;
+
+  /// The colour of the main action's glow shadow.
+  final Color glowPrimary;
+
+  /// The focus ring on dark grounds (2.74:1 on white, under 3:1).
+  final Color focus;
+
+  /// The flat dark button and the inverse card.
+  final Color secondary;
+
+  /// Text on [secondary].
+  final Color onSecondary;
+
+  /// Good news as a fill: paid, placed. Never text on white.
+  final Color yellow;
+
+  /// The good-news card and pill.
+  final Color yellowTint;
+
+  /// Text on [yellow] (not on the dark [yellowTint]: use fg1 there).
+  final Color onYellow;
+
+  /// Text on [danger].
+  final Color onDanger;
+
+  /// The start of the danger fade.
+  final Color dangerFrom;
+
+  /// The end of the danger fade.
+  final Color dangerTo;
+
+  /// WhatsApp only: nothing else in the app is green.
+  final Color whatsapp;
+
+  /// The start of the WhatsApp fade.
+  final Color whatsappFrom;
+
+  /// The end of the WhatsApp fade.
+  final Color whatsappTo;
+
+  /// Text on the WhatsApp fill.
+  final Color onWhatsapp;
+
+  /// The ground of a photo or video block before it loads.
+  final Color photo;
+
+  /// Text and icons over a photo.
+  final Color onPhoto;
+
+  /// The design system's warm paper colour (no student screen uses it yet).
+  final Color paper;
 
   /// The splash's radial gradient, centre to edge. Ironwood in both themes.
   List<Color> get splashGradient => [splashStart, splashMid, splashEnd];
@@ -202,6 +339,33 @@ class StudentPalette extends ThemeExtension<StudentPalette> {
       fg1: mix(fg1, other.fg1),
       fg2: mix(fg2, other.fg2),
       fg3: mix(fg3, other.fg3),
+      shell: mix(shell, other.shell),
+      onShell: mix(onShell, other.onShell),
+      shellMuted: mix(shellMuted, other.shellMuted),
+      shellSurface: mix(shellSurface, other.shellSurface),
+      shellSurface2: mix(shellSurface2, other.shellSurface2),
+      shellBorder: mix(shellBorder, other.shellBorder),
+      dangerOnShell: mix(dangerOnShell, other.dangerOnShell),
+      primaryHover: mix(primaryHover, other.primaryHover),
+      primaryFrom: mix(primaryFrom, other.primaryFrom),
+      primaryTo: mix(primaryTo, other.primaryTo),
+      glowPrimary: mix(glowPrimary, other.glowPrimary),
+      focus: mix(focus, other.focus),
+      secondary: mix(secondary, other.secondary),
+      onSecondary: mix(onSecondary, other.onSecondary),
+      yellow: mix(yellow, other.yellow),
+      yellowTint: mix(yellowTint, other.yellowTint),
+      onYellow: mix(onYellow, other.onYellow),
+      onDanger: mix(onDanger, other.onDanger),
+      dangerFrom: mix(dangerFrom, other.dangerFrom),
+      dangerTo: mix(dangerTo, other.dangerTo),
+      whatsapp: mix(whatsapp, other.whatsapp),
+      whatsappFrom: mix(whatsappFrom, other.whatsappFrom),
+      whatsappTo: mix(whatsappTo, other.whatsappTo),
+      onWhatsapp: mix(onWhatsapp, other.onWhatsapp),
+      photo: mix(photo, other.photo),
+      onPhoto: mix(onPhoto, other.onPhoto),
+      paper: mix(paper, other.paper),
     );
   }
 }
