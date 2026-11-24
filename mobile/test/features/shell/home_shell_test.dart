@@ -71,6 +71,21 @@ void main() {
           .first,
     );
     expect((tabBar.decoration as ShapeDecoration).color, dark.shell);
+    // The summary block is the shell too, with its words on it.
+    final summary = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byKey(HomeShell.summaryKey),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect((summary.decoration as BoxDecoration).color, dark.shell);
+    final title = find.descendant(
+      of: find.byKey(HomeShell.summaryKey),
+      matching: find.text('Home'),
+    );
+    expect(tester.widget<Text>(title).style?.color, dark.onShell);
     expect(
       Theme.of(tester.element(find.byType(HomeTab))).brightness,
       Brightness.dark,
@@ -98,14 +113,24 @@ void main() {
       await tester.tap(_tabLabel(label));
       await tester.pumpAndSettle();
       expect(find.byType(tab), findsOneWidget);
-      // The summary block names the open tab.
+      // The summary block names the open tab, and only that one.
       expect(
         find.descendant(
-          of: find.byType(Column).first,
+          of: find.byKey(HomeShell.summaryKey),
           matching: find.text(label),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
+      for (final other in ['Home', 'Jobs', 'More', 'Profile']) {
+        if (other == label) continue;
+        expect(
+          find.descendant(
+            of: find.byKey(HomeShell.summaryKey),
+            matching: find.text(other),
+          ),
+          findsNothing,
+        );
+      }
       for (final other in [HomeTab, JobsTab, MoreTab, ProfileTab]) {
         if (other != tab) expect(find.byType(other), findsNothing);
       }
@@ -187,6 +212,32 @@ void main() {
         lessThanOrEqualTo(barTop),
       );
       expect(tester.getRect(scroller).bottom, lessThanOrEqualTo(barTop));
+    }
+  });
+
+  // The tab change's switcher used to lay tabs out loosely and centred, so
+  // a tab shorter than the space (More on a tablet) floated in the middle.
+  testWidgets('on a tablet every tab fills the space under the summary, '
+      'top first', (tester) async {
+    await _signIn(tester);
+    useSurface(tester, const Size(1024, 1366));
+    await tester.pumpAndSettle();
+
+    final barTop = tester.getRect(find.byType(StudentTabBar)).top;
+    for (final (label, tab) in [
+      ('More', MoreTab),
+      ('Profile', ProfileTab),
+      ('Jobs', JobsTab),
+      ('Home', HomeTab),
+    ]) {
+      await tester.tap(_tabLabel(label));
+      await tester.pumpAndSettle();
+      final summary = tester.getRect(find.byKey(HomeShell.summaryKey));
+      final body = tester.getRect(find.byType(tab));
+      expect(body.top, summary.bottom, reason: label);
+      expect(body.bottom, barTop, reason: label);
+      expect(body.left, 0, reason: label);
+      expect(body.right, 1024, reason: label);
     }
   });
 

@@ -23,6 +23,10 @@ import 'student_tab_bar.dart';
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
+  /// The summary block under the app bar (for tests).
+  @visibleForTesting
+  static const summaryKey = ValueKey('home-shell-summary');
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
@@ -106,6 +110,7 @@ class _HomeShellState extends State<HomeShell> {
                 maxHeight: constraints.maxHeight * _summaryShare,
               ),
               child: _ShellSummary(
+                key: HomeShell.summaryKey,
                 eyebrow: tr(context, _eyebrows[_index], _hiEyebrows[_index]),
                 title: titles[_index],
                 subtitle: subtitles[_index],
@@ -182,6 +187,7 @@ class _ShellTitle extends StatelessWidget {
 /// changes (200 ms), instantly when the phone asks for less motion.
 class _ShellSummary extends StatelessWidget {
   const _ShellSummary({
+    super.key,
     required this.eyebrow,
     required this.title,
     required this.subtitle,
@@ -296,6 +302,14 @@ class _TabBody extends StatelessWidget {
 
   final int index;
 
+  // Both tabs fill the space as the tab alone did inside Expanded (the
+  // switcher's own Stack lays them out loosely and centred, so a tab
+  // shorter than the space would float in the middle on a tablet).
+  static Widget _fill(Widget? current, List<Widget> previous) => Stack(
+    fit: StackFit.expand,
+    children: [...previous, if (current != null) current],
+  );
+
   // One function, not a new closure per build, so the switcher does not
   // rebuild every transition each time the shell rebuilds.
   static Widget _fadeThrough(Widget child, Animation<double> animation) =>
@@ -314,6 +328,7 @@ class _TabBody extends StatelessWidget {
     return AnimatedSwitcher(
       duration: still ? Duration.zero : StudentMotion.base,
       transitionBuilder: _fadeThrough,
+      layoutBuilder: _fill,
       child: KeyedSubtree(
         key: ValueKey(index),
         child: switch (index) {
