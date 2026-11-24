@@ -90,10 +90,20 @@ const _account = StudentAccount(
   consentRequests: 0,
 );
 
+/// The dialog's card. An AlertDialog's own box covers the screen; the card
+/// sits inside its inset.
+Finder _dialogSurface() => find
+    .descendant(of: find.byType(AlertDialog), matching: find.byType(Material))
+    .first;
+
 Future<
   ({AuthBloc auth, LanguageBloc language, ThemeController theme, _FakeApi api})
 >
-_pumpProfile(WidgetTester tester, {required bool open}) async {
+_pumpProfile(
+  WidgetTester tester, {
+  required bool open,
+  Locale locale = english,
+}) async {
   await getIt.reset();
   addTearDown(getIt.reset);
   final store = FakeSecureStore();
@@ -128,7 +138,7 @@ _pumpProfile(WidgetTester tester, {required bool open}) async {
         BlocProvider.value(value: auth),
         BlocProvider.value(value: language),
       ],
-      child: localized(const Scaffold(body: ProfileTab())),
+      child: localized(const Scaffold(body: ProfileTab()), locale: locale),
     ),
   );
   await tester.pumpAndSettle();
@@ -195,4 +205,105 @@ void main() {
     expect(find.text('Sign out of this phone?'), findsNothing);
     expect(deps.auth.state.status, AuthStatus.signedIn);
   });
+
+  testWidgets('at normal text the sign-out answers show without a scroll', (
+    tester,
+  ) async {
+    useSurface(tester, const Size(360, 640));
+    await _pumpProfile(tester, open: false);
+    await tester.ensureVisible(find.text('Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out'));
+    await tester.pumpAndSettle();
+
+    final dialog = tester.getRect(_dialogSurface());
+    final words = tester.getRect(
+      find.text(
+        'You will need your phone number and a code to sign in again. '
+        'Your account stays at your centre.',
+      ),
+    );
+    final stay = tester.getRect(
+      find.widgetWithText(TextButton, 'Stay signed in'),
+    );
+    final leave = tester.getRect(find.widgetWithText(FilledButton, 'Sign out'));
+    for (final answer in [stay, leave]) {
+      expect(dialog.intersect(answer), answer);
+      // 24 from the edge, as a dialog's own actions sit.
+      expect(answer.right, closeTo(dialog.right - 24, 0.5));
+    }
+    expect(stay.top, greaterThanOrEqualTo(words.bottom + 24));
+    expect(leave.top, greaterThanOrEqualTo(stay.bottom));
+    expect(dialog.bottom - leave.bottom, closeTo(24, 0.5));
+    expect(leave.height, 52);
+    final scroll = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(scroll.position.maxScrollExtent, 0, reason: 'nothing to scroll');
+  });
+
+  // student_app #102: the confirm fits a 320 x 568 phone at three times
+  // text, in English and in Hindi: the whole dialog scrolls and each answer
+  // can be reached and tapped.
+  for (final locale in [english, hindi]) {
+    testWidgets('${locale.languageCode}, 320 x 568, text x3: the sign-out '
+        'confirm scrolls and both answers can be reached', (tester) async {
+      const phone = Size(320, 568);
+      useSurface(tester, phone);
+      // The phone's text size, so the dialog (on the app's navigator) has it
+      // too.
+      tester.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final deps = await _pumpProfile(tester, open: false, locale: locale);
+      final l10n = lookupAppLocalizations(locale);
+      await tester.ensureVisible(find.text(l10n.profileSignOut));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.profileSignOut));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      final screen = Offset.zero & phone;
+      final surface = tester.getRect(_dialogSurface());
+      expect(screen.intersect(surface), surface, reason: 'the dialog fits');
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        findsOneWidget,
+      );
+      for (final answer in [
+        l10n.profileSignOutConfirmAction,
+        l10n.profileSignOutConfirmCancel,
+      ]) {
+        final label = find.descendant(of: dialog, matching: find.text(answer));
+        final button = find.ancestor(
+          of: label,
+          matching: find.bySubtype<ButtonStyleButton>(),
+        );
+        expect(button, findsOneWidget, reason: answer);
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        final box = tester.getRect(button);
+        expect(screen.intersect(box), box, reason: '$answer on screen');
+        expect(box.height, greaterThanOrEqualTo(48), reason: answer);
+        expect(box.width, greaterThanOrEqualTo(48), reason: answer);
+      }
+
+      await tester.tap(
+        find.descendant(
+          of: dialog,
+          matching: find.text(l10n.profileSignOutConfirmCancel),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(deps.auth.state.status, AuthStatus.signedIn);
+    });
+  }
 }

@@ -402,19 +402,38 @@ class _ProfileTabState extends State<ProfileTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        // Large text on a small phone: the whole dialog scrolls, its two
+        // answers with it. (A dialog's own actions stay put, and at three
+        // times text on a 320 x 568 phone the two of them alone are taller
+        // than the screen.) The answers sit where the dialog puts its
+        // actions: 24 under the words, at the end, 8 apart.
+        scrollable: true,
         title: Text(l10n.profileSignOutConfirmTitle),
-        content: Text(l10n.profileSignOutConfirmBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.profileSignOutConfirmCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: StudentButtonStyles.dangerOutline(context),
-            child: Text(l10n.profileSignOutConfirmAction),
-          ),
-        ],
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l10n.profileSignOutConfirmBody),
+            const SizedBox(height: RvmSpacing.lg),
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: RvmSpacing.sm,
+              overflowSpacing: RvmSpacing.sm,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(l10n.profileSignOutConfirmCancel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  style: StudentButtonStyles.dangerOutline(context),
+                  child: Text(l10n.profileSignOutConfirmAction),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true || !mounted) return;
