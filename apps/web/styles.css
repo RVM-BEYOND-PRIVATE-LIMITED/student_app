@@ -12,7 +12,7 @@ body {
   background: var(--student-navy); color: var(--student-white);
   position: sticky; top: 0;
 }
-/* The rvm wordmark in Forge Orange on the Ironwood bar, then the product name (the House of RVM lockup). */
+/* The rvm wordmark in the rvm-ds@1 logo orange (--student-accent, #FE7300) on the shell bar, then the product name. */
 .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand svg { height: 18px; width: auto; display: block; }
 .brand path { fill: var(--student-accent); }
