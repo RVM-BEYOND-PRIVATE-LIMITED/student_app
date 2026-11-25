@@ -23,6 +23,7 @@ import '../../support/app_harness.dart';
 import '../../support/bundled_fonts.dart';
 import '../../support/fakes.dart';
 import '../../support/page_looks.dart';
+import '../../support/screen.dart';
 
 /// student_app #102, the developer screens. Shared states and the capture
 /// guard get the rvm-ds@1 template look: the states' tabs in the working
@@ -95,6 +96,43 @@ void main() {
       await tester.tap(find.text('Error'));
       await tester.pumpAndSettle();
       expect(find.text(StatesGalleryScreen.sampleRequestId), findsOneWidget);
+    });
+
+    testWidgets('the tabs share the track evenly when their labels fit, '
+        'and scroll at their own widths when not', (tester) async {
+      for (final (look, even) in [
+        (PageLook.phone, true),
+        (PageLook.tablet, true),
+        (PageLook.englishLarge, false),
+        (PageLook.hindiLarge, false),
+        (PageLook.longLarge, false),
+      ]) {
+        await open(tester, look);
+        final bar = tester.widget<TabBar>(find.byType(TabBar));
+        expect(bar.isScrollable, !even, reason: look.label);
+        if (!even) continue;
+        expect(bar.tabAlignment, TabAlignment.fill, reason: look.label);
+        final track = tester.getRect(find.byType(TabBar));
+        // Each tab's press area: its share of the track.
+        final tabs = [
+          for (final tab
+              in find
+                  .descendant(
+                    of: find.byType(TabBar),
+                    matching: find.byType(InkWell),
+                  )
+                  .evaluate())
+            tester.getRect(find.byWidget(tab.widget)),
+        ];
+        expect(tabs, hasLength(4));
+        expect(tabs.first.left, closeTo(track.left, 0.5), reason: look.label);
+        expect(tabs.last.right, closeTo(track.right, 0.5), reason: look.label);
+        for (final tab in tabs) {
+          expect(tab.width, closeTo(track.width / 4, 0.5), reason: look.label);
+        }
+        // Each label whole on its line.
+        expect(textsCutOnScreen(tester), isEmpty, reason: look.label);
+      }
     });
 
     for (final look in PageLook.values) {
