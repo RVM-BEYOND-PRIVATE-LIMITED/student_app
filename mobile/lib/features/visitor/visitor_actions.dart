@@ -6,7 +6,10 @@ import '../../core/api/student_api.dart';
 import '../../injection.dart';
 import '../../l10n/tr.dart';
 import '../../widgets/date_field.dart';
+import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_form.dart';
+import '../modules/module_dialog.dart';
 
 /// The visitor module's two actions (student_app #6), shared by the Visits
 /// screen and Home's visitor sections (#103): open a free lecture, book a
@@ -40,51 +43,71 @@ Future<bool> bookVisit(BuildContext context, List<Branch> branches) async {
   DateTime? preferred;
   final ok = await showDialog<bool>(
     context: context,
+    // The module screens' dialog (rvm-ds@1 template look, #102): the
+    // fields with their labels above, the whole dialog scrolling at large
+    // text with the keyboard up, Book (the dark pill) waiting for a time.
     builder: (context) => StatefulBuilder(
-      builder: (context, setDialog) => AlertDialog(
-        title: Text(tr(context, 'Book a visit', 'विज़िट बुक करें')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
+      builder: (context, setDialog) => ModuleDialog(
+        title: tr(context, 'Book a visit', 'विज़िट बुक करें'),
+        cancel: tr(context, 'Cancel', 'रद्द'),
+        confirm: tr(context, 'Book', 'बुक'),
+        canConfirm: preferred != null && locationId != null,
+        children: [
+          StudentField(
+            label: tr(context, 'Kind', 'प्रकार'),
+            child: DropdownButtonFormField<String>(
               initialValue: kind,
-              decoration: InputDecoration(
-                labelText: tr(context, 'Kind', 'प्रकार'),
-              ),
+              isExpanded: true,
+              // A long name at large text wraps and its menu row grows
+              // with it, rather than overflow a fixed height.
+              itemHeight: null,
               items: [
                 DropdownMenuItem(
                   value: 'demo_class',
-                  child: Text(tr(context, 'Demo class', 'डेमो क्लास')),
+                  child: WholeWordsText(
+                    tr(context, 'Demo class', 'डेमो क्लास'),
+                  ),
                 ),
                 DropdownMenuItem(
                   value: 'centre_visit',
-                  child: Text(tr(context, 'Centre visit', 'सेंटर विज़िट')),
+                  child: WholeWordsText(
+                    tr(context, 'Centre visit', 'सेंटर विज़िट'),
+                  ),
                 ),
                 DropdownMenuItem(
                   value: 'counsellor_call',
-                  child: Text(tr(context, 'Counsellor call', 'काउंसलर कॉल')),
+                  child: WholeWordsText(
+                    tr(context, 'Counsellor call', 'काउंसलर कॉल'),
+                  ),
                 ),
               ],
               onChanged: (value) =>
                   setDialog(() => kind = value ?? 'demo_class'),
             ),
-            DropdownButtonFormField<int>(
+          ),
+          StudentField(
+            label: tr(context, 'Centre', 'सेंटर'),
+            child: DropdownButtonFormField<int>(
               initialValue: locationId,
-              decoration: InputDecoration(
-                labelText: tr(context, 'Centre', 'सेंटर'),
-              ),
+              isExpanded: true,
+              itemHeight: null,
               items: [
                 for (final branch in branches)
-                  DropdownMenuItem(value: branch.id, child: Text(branch.name)),
+                  DropdownMenuItem(
+                    value: branch.id,
+                    child: WholeWordsText(branch.name),
+                  ),
               ],
               onChanged: (value) => setDialog(() => locationId = value),
             ),
-            TextField(
+          ),
+          StudentField(
+            label: tr(context, 'When', 'कब'),
+            child: TextField(
               controller: at,
               readOnly: true,
-              decoration: InputDecoration(
-                labelText: tr(context, 'When', 'कब'),
-                suffixIcon: const Icon(Icons.calendar_month_rounded),
+              decoration: const InputDecoration(
+                suffixIcon: Icon(Icons.calendar_month_rounded),
               ),
               onTap: () async {
                 final day = await PickedDate.pickDate(
@@ -114,18 +137,6 @@ Future<bool> bookVisit(BuildContext context, List<Branch> branches) async {
                 });
               },
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr(context, 'Cancel', 'रद्द')),
-          ),
-          FilledButton(
-            onPressed: preferred == null || locationId == null
-                ? null
-                : () => Navigator.pop(context, true),
-            child: Text(tr(context, 'Book', 'बुक')),
           ),
         ],
       ),

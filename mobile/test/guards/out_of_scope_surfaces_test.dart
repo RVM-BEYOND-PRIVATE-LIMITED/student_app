@@ -591,16 +591,19 @@ Map<String, String> messages(String file) {
 /// visitor's parts, the shell's other tabs (Jobs with Campus, More and
 /// Profile), the sign-in flow's template pass (the splash, Language,
 /// Sign in, the code, the session error, Consent, the device refusal and
-/// Update required) and the modules' first template pass (Fees,
-/// Attendance, Timetable, Announcements and Notifications). A path is a
-/// folder, read whole, or one file.
+/// Update required), the modules' first template pass (Fees,
+/// Attendance, Timetable, Announcements and Notifications) and their
+/// second (the visitor's quiz and booking, in lib/features/visitor; the
+/// quizzes of Learning; the player; Shared states). A path is a folder,
+/// read whole, or one file.
 ///
 /// The rest of lib/ is not read yet: there, the reader finds four
 /// existing strings the bans would catch that are not what they ban (the
 /// join form's Hindi "पहचान पत्र" twice, for the ID proof it asks for,
 /// and the community moderation's "Nothing to review." in both
-/// languages, which keeps Complaints and Community, in the same file, out
-/// of this list), and one call whose words are not written out (in the
+/// languages, which keeps Complaints and Community, and Visits, Placement
+/// and Learning with them, in the same file, out of this list), and one
+/// call whose words are not written out (in the
 /// payment refusals). Those are the bans' owner's call, not this
 /// redesign's.
 const redesignedScreens = [
@@ -617,6 +620,9 @@ const redesignedScreens = [
   'lib/features/security',
   'lib/features/update_required',
   'lib/features/modules/core_modules_screens.dart',
+  'lib/features/modules/learning_quizzes.dart',
+  'lib/features/modules/video_player_screen.dart',
+  'lib/features/dev_menu/states_gallery_screen.dart',
 ];
 
 /// Every pair written beside a screen with `tr(context, english, hindi)` in

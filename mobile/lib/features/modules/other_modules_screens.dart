@@ -35,32 +35,6 @@ import 'video_player_screen.dart';
 import '../visitor/visitor_actions.dart';
 import '../visitor/visitor_quiz_screen.dart';
 
-/// A screen's one main action pinned under its content, in the page
-/// colour, with the list's 24 px sides. It sits in the Scaffold's bottom
-/// slot, so the list ends above it and no row hides under it; an open
-/// keyboard covers it instead of lifting it over the content.
-///
-/// Placement's Proof keeps it until Placement gets its template pass;
-/// Complaints and a community group hold theirs in StudentBottomAction,
-/// with the template's 20 px sides.
-class _MainActionBar extends StatelessWidget {
-  const _MainActionBar({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    minimum: const EdgeInsets.fromLTRB(
-      RvmSpacing.lg,
-      RvmSpacing.sm,
-      RvmSpacing.lg,
-      RvmSpacing.md,
-    ),
-    child: child,
-  );
-}
-
 /// A message box with its send button (a reply on a complaint, a comment
 /// on a post): the field with its hint, and the tonal send button at its
 /// end, or under it at large text. The hint wraps between words rather
@@ -1473,6 +1447,14 @@ class _ReportCard extends StatelessWidget {
 
 /* ── Visitor: lectures, quizzes, visits (#6) ────────────────────────────── */
 
+/// Visits and free lectures in the rvm-ds@1 template look: the free
+/// lectures and the quizzes as rows that open them, the courses as rows
+/// (the price, what the course is, its next batches, and Join), the
+/// student's visits as rows with their state as the pill, then Book as the
+/// outline pill after them (the design's place for it; it was a floating
+/// button). A part with nothing in it is left out; with nothing at all the
+/// empty state keeps Book. Grey blocks while it loads, the error with Try
+/// again, each faded in.
 class VisitorScreen extends StatefulWidget {
   const VisitorScreen({super.key});
   @override
@@ -1528,6 +1510,10 @@ class _VisitorScreenState extends State<VisitorScreen> {
     );
   }
 
+  void _reload() => setState(() {
+    _future = _load().observed();
+  });
+
   Future<void> _joinCourse(String courseId) async {
     await getIt<StudentApi>().tryPostJson('/v1/visitor/events', {
       'kind': 'want_to_join',
@@ -1544,10 +1530,15 @@ class _VisitorScreenState extends State<VisitorScreen> {
       for (final branch in branches) Branch.fromJson(branch),
     ]);
     if (!mounted || !booked) return;
-    setState(() {
-      _future = _load().observed();
-    });
+    _reload();
   }
+
+  static List<Map<String, dynamic>> _rows(
+    Map<String, dynamic>? json,
+    String key,
+  ) => ((json ?? const <String, dynamic>{})[key] as List<dynamic>? ?? const [])
+      .whereType<Map<String, dynamic>>()
+      .toList();
 
   @override
   Widget build(BuildContext context) {
@@ -1570,9 +1561,6 @@ class _VisitorScreenState extends State<VisitorScreen> {
           >(
             future: _future,
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const SkeletonList(count: 4);
-              }
               final (
                 lectures,
                 quizzes,
@@ -1581,159 +1569,164 @@ class _VisitorScreenState extends State<VisitorScreen> {
                 branchesJson,
                 failure,
               ) = snapshot.data ?? (null, null, null, null, null, null);
-              if (failure != null) {
-                return StudentErrorState(
-                  failure: failure,
-                  onRetry: () => setState(() {
-                    _future = _load().observed();
-                  }),
-                );
-              }
-              final branches =
-                  (branchesJson?['branches'] as List<dynamic>? ?? const [])
-                      .whereType<Map<String, dynamic>>()
-                      .toList();
-              final courseRows =
-                  ((courses ?? const <String, dynamic>{})['courses']
-                              as List<dynamic>? ??
-                          const [])
-                      .whereType<Map<String, dynamic>>()
-                      .toList();
-              return Scaffold(
-                floatingActionButton: FloatingActionButton.extended(
-                  onPressed: branches.isEmpty ? null : () => _book(branches),
-                  icon: const Icon(Icons.event_available_rounded),
-                  label: Text(tr(context, 'Book', 'बुक')),
+              final (String state, Widget shown) = switch (snapshot) {
+                _ when snapshot.connectionState == ConnectionState.waiting => (
+                  'loading',
+                  const SkeletonList(count: 4),
                 ),
-                body: ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.lg),
-                  children: [
-                    _heading(
-                      context,
-                      tr(context, 'Free lectures', 'मुफ़्त लेक्चर'),
-                    ),
-                    for (final lecture
-                        in ((lectures ?? const <String, dynamic>{})['lectures']
-                                    as List<dynamic>? ??
-                                const [])
-                            .whereType<Map<String, dynamic>>())
-                      ModuleCard(
-                        onTap: () =>
-                            openFreeLecture(FreeLecture.fromJson(lecture)),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.play_circle_outline_rounded),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text('${lecture['title'] ?? ''}')),
-                          ],
-                        ),
-                      ),
-                    _heading(context, tr(context, 'Quizzes', 'क्विज़')),
-                    for (final quiz
-                        in ((quizzes ?? const <String, dynamic>{})['quizzes']
-                                    as List<dynamic>? ??
-                                const [])
-                            .whereType<Map<String, dynamic>>())
-                      ModuleCard(
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => VisitorQuizScreen(
-                              id: '${quiz['id']}',
-                              title: '${quiz['title'] ?? ''}',
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.quiz_outlined),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text('${quiz['title'] ?? ''}')),
-                          ],
-                        ),
-                      ),
-                    _heading(context, tr(context, 'Courses', 'कोर्स')),
-                    for (final course in courseRows)
-                      ModuleCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${course['name'] ?? ''}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleSmall,
-                                  ),
-                                ),
-                                Text(
-                                  money(
-                                    (course['price_paise'] as num?)?.toInt() ??
-                                        0,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (course['summary'] != null)
-                              Text(
-                                '${course['summary']}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            if (course['duration'] != null)
-                              Text(
-                                '${course['duration']}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            for (final batch
-                                in (course['next_batches'] as List<dynamic>? ??
-                                        const [])
-                                    .whereType<Map<String, dynamic>>())
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  '${batch['branch'] ?? ''} · ${dateText(batch['start_date']?.toString())}'
-                                  ' · ${_days(batch['days'])}'
-                                  '${batch['start_time'] == null ? '' : ' ${batch['start_time']}–${batch['end_time']}'}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ),
-                            const SizedBox(height: 8),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: TextButton(
-                                onPressed: '${course['id'] ?? ''}'.isEmpty
-                                    ? null
-                                    : () => _joinCourse('${course['id']}'),
-                                child: Text(tr(context, 'Join', 'जुड़ें')),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    _heading(context, tr(context, 'My visits', 'मेरी विज़िट')),
-                    for (final visit
-                        in ((visits ?? const <String, dynamic>{})['visits']
-                                    as List<dynamic>? ??
-                                const [])
-                            .whereType<Map<String, dynamic>>())
-                      ModuleCard(
-                        child: Text(
-                          '${serverText(context, '${visit['kind'] ?? ''}')} · ${dateText(visit['preferred_at']?.toString())} · ${serverText(context, '${visit['status'] ?? ''}')}',
-                        ),
-                      ),
-                  ],
+                _ when failure != null => (
+                  'failure',
+                  StudentErrorState(failure: failure, onRetry: _reload),
                 ),
-              );
+                _ => (
+                  'visitor',
+                  _content(
+                    lectures: _rows(lectures, 'lectures'),
+                    quizzes: _rows(quizzes, 'quizzes'),
+                    courses: _rows(courses, 'courses'),
+                    visits: _rows(visits, 'visits'),
+                    branches: _rows(branchesJson, 'branches'),
+                  ),
+                ),
+              };
+              return StudentReveal(stateKey: state, child: shown);
             },
           ),
     );
   }
 
-  Widget _heading(BuildContext context, String text) => Padding(
-    padding: const EdgeInsets.only(top: 8, bottom: 8),
-    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+  Widget _content({
+    required List<Map<String, dynamic>> lectures,
+    required List<Map<String, dynamic>> quizzes,
+    required List<Map<String, dynamic>> courses,
+    required List<Map<String, dynamic>> visits,
+    required List<Map<String, dynamic>> branches,
+  }) {
+    // Book (C01), the outline pill with its calendar; it waits for a
+    // centre to book at.
+    final book = OutlinedButton.icon(
+      onPressed: branches.isEmpty ? null : () => _book(branches),
+      icon: const Icon(Icons.event_available_rounded),
+      label: WholeWordsText(
+        tr(context, 'Book', 'बुक'),
+        textAlign: TextAlign.center,
+      ),
+    );
+    if (lectures.isEmpty &&
+        quizzes.isEmpty &&
+        courses.isEmpty &&
+        visits.isEmpty) {
+      return StudentEmptyState(
+        icon: Icons.event_available_rounded,
+        title: context.l10n.emptyTitle,
+        message: context.l10n.emptyBody,
+        action: book,
+      );
+    }
+    String title(Map<String, dynamic> row) => '${row['title'] ?? ''}';
+    return StudentPageBody(
+      children: [
+        if (lectures.isNotEmpty)
+          _part(tr(context, 'Free lectures', 'मुफ़्त लेक्चर'), [
+            for (final (i, lecture) in lectures.indexed)
+              StudentListRow(
+                title: title(lecture),
+                onTap: () => openFreeLecture(FreeLecture.fromJson(lecture)),
+                showDivider: i < lectures.length - 1,
+                fitTitlesWith: lectures.map(title),
+              ),
+          ]),
+        if (quizzes.isNotEmpty)
+          _part(tr(context, 'Quizzes', 'क्विज़'), [
+            for (final (i, quiz) in quizzes.indexed)
+              StudentListRow(
+                title: title(quiz),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => VisitorQuizScreen(
+                      id: '${quiz['id']}',
+                      title: title(quiz),
+                    ),
+                  ),
+                ),
+                showDivider: i < quizzes.length - 1,
+                fitTitlesWith: quizzes.map(title),
+              ),
+          ]),
+        if (courses.isNotEmpty) _coursesPart(courses),
+        if (visits.isNotEmpty) _visitsPart(visits),
+        book,
+      ],
+    );
+  }
+
+  /// A part: its title (h3) over its rows in one card.
+  Widget _part(String heading, List<Widget> rows) => StudentStack(
+    children: [
+      StudentSectionTitle(heading),
+      StudentListCard(children: rows),
+    ],
   );
+
+  /// The courses: each one's name, then its price, what it is, how long it
+  /// runs and its next batches, with Join at the end (the text button, as
+  /// before; the visitor's one fade is a quiz's Submit).
+  Widget _coursesPart(List<Map<String, dynamic>> courses) {
+    String name(Map<String, dynamic> course) => '${course['name'] ?? ''}';
+    List<String> lines(Map<String, dynamic> course) => [
+      money((course['price_paise'] as num?)?.toInt() ?? 0),
+      if (course['summary'] != null) '${course['summary']}',
+      if (course['duration'] != null) '${course['duration']}',
+      for (final batch
+          in (course['next_batches'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+        '${batch['branch'] ?? ''} · ${dateText(batch['start_date']?.toString())}'
+            ' · ${_days(batch['days'])}'
+            '${batch['start_time'] == null ? '' : ' ${batch['start_time']}–${batch['end_time']}'}',
+    ];
+    final names = courses.map(name).toList();
+    final allLines = [for (final course in courses) ...lines(course)];
+    return _part(tr(context, 'Courses', 'कोर्स'), [
+      for (final (i, course) in courses.indexed)
+        StudentListRow(
+          title: name(course),
+          lines: lines(course),
+          end: TextButton(
+            onPressed: '${course['id'] ?? ''}'.isEmpty
+                ? null
+                : () => _joinCourse('${course['id']}'),
+            child: WholeWordsText(
+              tr(context, 'Join', 'जुड़ें'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          showDivider: i < courses.length - 1,
+          fitTitlesWith: names,
+          fitLinesWith: allLines,
+        ),
+    ]);
+  }
+
+  /// The student's visits: what kind and when, its state as the pill.
+  Widget _visitsPart(List<Map<String, dynamic>> visits) {
+    String kind(Map<String, dynamic> visit) =>
+        serverText(context, '${visit['kind'] ?? ''}');
+    String when(Map<String, dynamic> visit) =>
+        dateText(visit['preferred_at']?.toString());
+    return _part(tr(context, 'My visits', 'मेरी विज़िट'), [
+      for (final (i, visit) in visits.indexed)
+        StudentListRow(
+          title: kind(visit),
+          lines: [when(visit)],
+          pill: '${visit['status'] ?? ''}'.isEmpty
+              ? null
+              : StudentStatusPill('${visit['status']}'),
+          showDivider: i < visits.length - 1,
+          fitTitlesWith: visits.map(kind),
+          fitLinesWith: visits.map(when),
+        ),
+    ]);
+  }
 
   String _days(Object? raw) {
     final names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -1749,6 +1742,17 @@ class _VisitorScreenState extends State<VisitorScreen> {
 
 /* ── Placement proof and referral (#6) ──────────────────────────────────── */
 
+/// Placement and referral in the rvm-ds@1 template look: the referral code
+/// (its caption, the code as the h2, the counts, then Copy link and Share
+/// as text buttons), the payout account as a row with Add or Change at its
+/// end, the student's proofs as rows with their state as the pill (under
+/// the note on the marketing consent), and Proof, the screen's one fade,
+/// held under the page with the page's 20 px sides (plan question Q-S18).
+///
+/// Grey blocks while the module's gate is read; then the page, whose
+/// payout account and proofs each show a grey block while they load and
+/// their own error with Try again. A module the server keeps off says so
+/// (Check again); any other refusal of the gate is the error state.
 class PlacementScreen extends StatefulWidget {
   const PlacementScreen({super.key, this.openProof = false});
 
@@ -1761,14 +1765,17 @@ class PlacementScreen extends StatefulWidget {
 }
 
 class _PlacementScreenState extends State<PlacementScreen> {
-  late Future<(Map<String, dynamic>?, Failure?)> _proofs = getIt<StudentApi>()
-      .tryGetJsonResult('/v1/me/placement-proofs')
-      .observed();
-  late Future<(Map<String, dynamic>?, Failure?)> _referral = _loadReferral()
-      .observed();
-  late Future<(Map<String, dynamic>?, Failure?)> _payout = getIt<StudentApi>()
-      .tryGetJsonResult('/v1/me/payout-account')
-      .observed();
+  late Future<(Map<String, dynamic>?, Failure?)> _proofs = _loadProofs();
+  late Future<(Map<String, dynamic>?, Failure?)> _payout = _loadPayout();
+
+  /// The referral route's answer once read: the code and the counts.
+  Map<String, dynamic>? _referral;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReferral().ignore();
+  }
 
   /// The module's own answer, read from the referral route, decides whether
   /// Add and Proof may be offered. With `student_rewards` off the server
@@ -1781,7 +1788,14 @@ class _PlacementScreenState extends State<PlacementScreen> {
   bool get _moduleOff =>
       _gateFailure?.code == 'MODULE_OFF' || _gateFailure?.code == 'NOT_READY';
 
-  Future<(Map<String, dynamic>?, Failure?)> _loadReferral() async {
+  Future<(Map<String, dynamic>?, Failure?)> _loadProofs() => getIt<StudentApi>()
+      .tryGetJsonResult('/v1/me/placement-proofs')
+      .observed();
+
+  Future<(Map<String, dynamic>?, Failure?)> _loadPayout() =>
+      getIt<StudentApi>().tryGetJsonResult('/v1/me/payout-account').observed();
+
+  Future<void> _loadReferral() async {
     final (value, failure) = await getIt<StudentApi>()
         .tryGetJsonResult('/v1/me/referral')
         .observed();
@@ -1789,6 +1803,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
       setState(() {
         _gateDone = true;
         _gateFailure = failure;
+        _referral = value;
       });
       if (widget.openProof && !_proofOpened && failure == null) {
         _proofOpened = true;
@@ -1797,19 +1812,15 @@ class _PlacementScreenState extends State<PlacementScreen> {
         });
       }
     }
-    return (value, failure);
   }
 
   void _reload() => setState(() {
     _gateDone = false;
     _gateFailure = null;
-    _proofs = getIt<StudentApi>()
-        .tryGetJsonResult('/v1/me/placement-proofs')
-        .observed();
-    _referral = _loadReferral().observed();
-    _payout = getIt<StudentApi>()
-        .tryGetJsonResult('/v1/me/payout-account')
-        .observed();
+    _referral = null;
+    _proofs = _loadProofs();
+    _payout = _loadPayout();
+    _loadReferral().ignore();
   });
 
   Future<void> _shareReferral(String code, String? link) async {
@@ -1830,75 +1841,81 @@ class _PlacementScreenState extends State<PlacementScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(tr(context, 'Where rewards go', 'इनाम कहाँ जाएँ')),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'upi', label: Text('UPI')),
-                    ButtonSegment(value: 'bank', label: Text('Bank')),
+        builder: (context, setDialogState) => ModuleDialog(
+          title: tr(context, 'Where rewards go', 'इनाम कहाँ जाएँ'),
+          cancel: tr(context, 'Cancel', 'रद्द'),
+          confirm: tr(context, 'Save', 'सहेजें'),
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // Whole words at large text ("U|PI" otherwise): both labels
+                // take the size at which the wider fits its half beside
+                // the tick (the segmented button asks its labels for their
+                // size first, so the size is worked out here).
+                final labels = ['UPI', tr(context, 'Bank', 'बैंक')];
+                final style = Theme.of(context).segmentedButtonTheme.style;
+                final selected = {WidgetState.selected};
+                final chrome =
+                    (style?.padding?.resolve(selected)?.horizontal ?? 24) +
+                    (style?.iconSize?.resolve(selected) ?? 18) +
+                    RvmSpacing.sm +
+                    2 * (style?.side?.resolve(selected)?.width ?? 1);
+                final scaler = wholeWordsScaler(
+                  context,
+                  texts: labels,
+                  style: style?.textStyle?.resolve(selected),
+                  width: constraints.maxWidth / labels.length - chrome,
+                );
+                return SegmentedButton<String>(
+                  expandedInsets: EdgeInsets.zero,
+                  segments: [
+                    ButtonSegment(
+                      value: 'upi',
+                      label: Text(labels.first, textScaler: scaler),
+                    ),
+                    ButtonSegment(
+                      value: 'bank',
+                      label: Text(labels.last, textScaler: scaler),
+                    ),
                   ],
                   selected: {kind},
                   onSelectionChanged: (selection) =>
                       setDialogState(() => kind = selection.first),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: holder,
-                  decoration: InputDecoration(
-                    labelText: tr(
-                      context,
-                      'Account holder name',
-                      'खाताधारक का नाम',
-                    ),
-                  ),
-                ),
-                if (kind == 'upi')
-                  TextField(
-                    controller: upi,
-                    decoration: InputDecoration(
-                      labelText: tr(context, 'UPI ID', 'UPI आईडी'),
-                    ),
-                  )
-                else ...[
-                  TextField(
-                    controller: account,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: tr(context, 'Account number', 'खाता संख्या'),
-                    ),
-                  ),
-                  TextField(
-                    controller: ifsc,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: InputDecoration(
-                      labelText: tr(context, 'IFSC', 'IFSC'),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                Text(
-                  tr(
-                    context,
-                    'Only the holder name and last 4 characters are kept.',
-                    'केवल खाताधारक का नाम और अंतिम 4 अक्षर रखे जाते हैं।',
-                  ),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
+                );
+              },
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr(context, 'Cancel', 'रद्द')),
+            StudentField(
+              label: tr(context, 'Account holder name', 'खाताधारक का नाम'),
+              child: TextField(controller: holder),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(tr(context, 'Save', 'सहेजें')),
+            if (kind == 'upi')
+              StudentField(
+                label: tr(context, 'UPI ID', 'UPI आईडी'),
+                child: TextField(controller: upi),
+              )
+            else ...[
+              StudentField(
+                label: tr(context, 'Account number', 'खाता संख्या'),
+                child: TextField(
+                  controller: account,
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              StudentField(
+                label: tr(context, 'IFSC', 'IFSC'),
+                child: TextField(
+                  controller: ifsc,
+                  textCapitalization: TextCapitalization.characters,
+                ),
+              ),
+            ],
+            WholeWordsText(
+              tr(
+                context,
+                'Only the holder name and last 4 characters are kept.',
+                'केवल खाताधारक का नाम और अंतिम 4 अक्षर रखे जाते हैं।',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),
@@ -1936,42 +1953,33 @@ class _PlacementScreenState extends State<PlacementScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          title: Text(
-            tr(context, 'Send placement proof', 'प्लेसमेंट प्रमाण भेजें'),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: company,
-                decoration: InputDecoration(
-                  labelText: tr(context, 'Company', 'कंपनी'),
-                ),
-              ),
-              TextField(
-                controller: role,
-                decoration: InputDecoration(
-                  labelText: tr(context, 'Role', 'पद'),
-                ),
-              ),
-              TextField(
+        builder: (context, setDialog) => ModuleDialog(
+          title: tr(context, 'Send placement proof', 'प्लेसमेंट प्रमाण भेजें'),
+          cancel: tr(context, 'Cancel', 'रद्द'),
+          confirm: tr(context, 'Send', 'भेजें'),
+          children: [
+            StudentField(
+              label: tr(context, 'Company', 'कंपनी'),
+              child: TextField(controller: company),
+            ),
+            StudentField(
+              label: tr(context, 'Role', 'पद'),
+              child: TextField(controller: role),
+            ),
+            StudentField(
+              label: tr(context, 'Monthly salary (₹)', 'मासिक वेतन (₹)'),
+              child: TextField(
                 controller: salary,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    'Monthly salary (₹)',
-                    'मासिक वेतन (₹)',
-                  ),
-                ),
               ),
-              TextField(
+            ),
+            StudentField(
+              label: tr(context, 'Joining date', 'जॉइनिंग तारीख'),
+              child: TextField(
                 controller: date,
                 readOnly: true,
-                decoration: InputDecoration(
-                  labelText: tr(context, 'Joining date', 'जॉइनिंग तारीख'),
-                  suffixIcon: const Icon(Icons.calendar_month_rounded),
+                decoration: const InputDecoration(
+                  suffixIcon: Icon(Icons.calendar_month_rounded),
                 ),
                 onTap: () async {
                   final picked = await PickedDate.pickDate(
@@ -1985,30 +1993,27 @@ class _PlacementScreenState extends State<PlacementScreen> {
                   });
                 },
               ),
-              TextButton(
-                onPressed: () async {
-                  file = await FilePicker.platform.pickFiles(
-                    type: FileType.custom,
-                    allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
-                  );
-                  if (file != null) setDialog(() {});
-                },
-                child: Text(
-                  file == null
-                      ? tr(context, 'Choose letter', 'पत्र चुनें')
-                      : tr(context, 'Letter chosen', 'पत्र चुना गया'),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr(context, 'Cancel', 'रद्द')),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(tr(context, 'Send', 'भेजें')),
+            // The letter, as the outline pill (an upload, as Join's).
+            OutlinedButton.icon(
+              onPressed: () async {
+                file = await FilePicker.platform.pickFiles(
+                  type: FileType.custom,
+                  allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+                );
+                if (file != null) setDialog(() {});
+              },
+              icon: Icon(
+                file == null
+                    ? Icons.upload_file_rounded
+                    : Icons.check_circle_outline_rounded,
+              ),
+              label: WholeWordsText(
+                file == null
+                    ? tr(context, 'Choose letter', 'पत्र चुनें')
+                    : tr(context, 'Letter chosen', 'पत्र चुना गया'),
+                textAlign: TextAlign.center,
+              ),
             ),
           ],
         ),
@@ -2066,6 +2071,31 @@ class _PlacementScreenState extends State<PlacementScreen> {
   @override
   Widget build(BuildContext context) {
     final gateFailure = _gateFailure;
+    final (String state, Widget shown) = switch (gateFailure) {
+      _ when !_gateDone => ('loading', const SkeletonList(count: 3)),
+      Failure() when _moduleOff => (
+        'off',
+        StudentEmptyState(
+          icon: Icons.lock_clock_rounded,
+          title: tr(
+            context,
+            'Placement and referral is not open yet',
+            'प्लेसमेंट और रेफ़रल अभी खुला नहीं है',
+          ),
+          message: tr(
+            context,
+            'Your centre opens this for pilot students. Check again later.',
+            'आपका सेंटर इसे पायलट छात्रों के लिए खोलता है। बाद में फिर देखें।',
+          ),
+          action: _checkAgain(),
+        ),
+      ),
+      final Failure failure => (
+        'failure',
+        StudentErrorState(failure: failure, onRetry: _reload),
+      ),
+      null => ('placement', _content()),
+    };
     return SecureScreen(
       child: Scaffold(
         appBar: AppBar(
@@ -2073,10 +2103,10 @@ class _PlacementScreenState extends State<PlacementScreen> {
             tr(context, 'Placement and referral', 'प्लेसमेंट और रेफ़रल'),
           ),
         ),
-        // The screen's one main action, full width under the list, once
+        // The screen's one main action, full width under the page, once
         // the module is open (as the floating button was).
         bottomNavigationBar: _gateDone && gateFailure == null
-            ? _MainActionBar(
+            ? StudentBottomAction(
                 child: StudentFadeButton(
                   onPressed: _sendProof,
                   icon: Icons.upload_file_rounded,
@@ -2084,221 +2114,215 @@ class _PlacementScreenState extends State<PlacementScreen> {
                 ),
               )
             : null,
-        body: gateFailure != null
-            ? (_moduleOff
-                  ? StudentEmptyState(
-                      icon: Icons.lock_clock_rounded,
-                      title: tr(
-                        context,
-                        'Placement and referral is not open yet',
-                        'प्लेसमेंट और रेफ़रल अभी खुला नहीं है',
-                      ),
-                      message: tr(
-                        context,
-                        'Your centre opens this for pilot students. Check again later.',
-                        'आपका सेंटर इसे पायलट छात्रों के लिए खोलता है। बाद में फिर देखें।',
-                      ),
-                      action: TextButton(
-                        onPressed: _reload,
-                        child: Text(tr(context, 'Check again', 'फिर देखें')),
-                      ),
-                    )
-                  : StudentErrorState(failure: gateFailure, onRetry: _reload))
-            : ListView(
-                padding: const EdgeInsets.all(RvmSpacing.lg),
-                children: [
-                  FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-                    future: _referral,
-                    builder: (context, snapshot) {
-                      final data = snapshot.data?.$1;
-                      final code = data?['code'];
-                      final link = data?['link'];
-                      if (code == null) return const SizedBox.shrink();
-                      final counts = data?['referrals'];
-                      return ModuleCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tr(
-                                context,
-                                'Your referral code',
-                                'आपका रेफ़रल कोड',
-                              ),
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$code',
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            if (counts is Map)
-                              Text(
-                                '${tr(context, 'Joined', 'जुड़े')}: ${counts['joined'] ?? 0} · '
-                                '${tr(context, 'Rewarded', 'इनाम')}: ${counts['rewarded'] ?? 0}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            if (link != null)
-                              Wrap(
-                                spacing: 4,
-                                children: [
-                                  TextButton.icon(
-                                    onPressed: () => Clipboard.setData(
-                                      ClipboardData(text: '$link'),
-                                    ),
-                                    icon: const Icon(Icons.copy_rounded),
-                                    label: Text(
-                                      tr(
-                                        context,
-                                        'Copy link',
-                                        'लिंक कॉपी करें',
-                                      ),
-                                    ),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: () =>
-                                        _shareReferral('$code', '$link'),
-                                    icon: const Icon(Icons.share_rounded),
-                                    label: Text(
-                                      tr(context, 'Share', 'साझा करें'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: RvmSpacing.md),
-                  Text(
-                    tr(context, 'Payout account', 'भुगतान खाता'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-                    future: _payout,
-                    builder: (context, snapshot) {
-                      final account = snapshot.data?.$1?['account'];
-                      final row = account is Map ? account : null;
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: ModuleCard(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      row == null
-                                          ? tr(
-                                              context,
-                                              'No account yet.',
-                                              'अभी कोई खाता नहीं।',
-                                            )
-                                          : '${row['kind'] == 'upi' ? 'UPI' : tr(context, 'Bank', 'बैंक')} · '
-                                                '${row['holder_name'] ?? ''} · ••••${row['last4'] ?? ''}',
-                                    ),
-                                    if (row != null)
-                                      Text(
-                                        serverText(
-                                          context,
-                                          '${row['status'] ?? ''}',
-                                        ),
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: _setPayout,
-                                child: Text(
-                                  row == null
-                                      ? tr(context, 'Add', 'जोड़ें')
-                                      : tr(context, 'Change', 'बदलें'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: RvmSpacing.md),
-                  Text(
-                    tr(context, 'My proofs', 'मेरे प्रमाण'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      tr(
-                        context,
-                        'The marketing-use consent is in Profile.',
-                        'मार्केटिंग उपयोग की सहमति प्रोफ़ाइल में है।',
-                      ),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-                    future: _proofs,
-                    builder: (context, snapshot) {
-                      final rows =
-                          (snapshot.data?.$1?['proofs'] as List<dynamic>? ??
-                                  const [])
-                              .whereType<Map<String, dynamic>>()
-                              .toList();
-                      return Column(
-                        children: [
-                          for (final row in rows)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: ModuleCard(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${row['company_name'] ?? ''} · ${row['role'] ?? ''}',
-                                    ),
-                                    Text(
-                                      serverText(
-                                        context,
-                                        '${row['status'] ?? ''}',
-                                      ),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                    if (row['reason'] != null)
-                                      Text(
-                                        '${row['reason']}',
-                                        style: TextStyle(
-                                          color: context.palette.danger,
-                                        ),
-                                      ),
-                                    if (row['reward'] is Map)
-                                      Text(
-                                        '${tr(context, 'Reward', 'इनाम')}: '
-                                        '${money((asMap(row['reward'])['amount_paise'] as num?)?.toInt() ?? 0)} · ${serverText(context, '${asMap(row['reward'])['status'] ?? ''}')}',
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
+        body: StudentReveal(stateKey: state, child: shown),
       ),
     );
   }
+
+  /// Check again on a module that is not open yet: the outline pill at the
+  /// medium size, as Jobs asks again when it is closed.
+  Widget _checkAgain() => OutlinedButton(
+    style: StudentButtonStyles.outline(
+      context,
+      size: StudentButtonSize.md,
+      expand: false,
+    ),
+    onPressed: _reload,
+    child: WholeWordsText(
+      tr(context, 'Check again', 'फिर देखें'),
+      textAlign: TextAlign.center,
+    ),
+  );
+
+  Widget _content() {
+    final referral = _referralPart(_referral);
+    return StudentPageBody(
+      children: [
+        ?referral,
+        StudentStack(
+          children: [
+            StudentSectionTitle(tr(context, 'Payout account', 'भुगतान खाता')),
+            FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+              future: _payout,
+              builder: (context, snapshot) => _payoutPart(snapshot),
+            ),
+          ],
+        ),
+        FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+          future: _proofs,
+          builder: (context, snapshot) => StudentStack(
+            children: [
+              StudentSectionTitle(tr(context, 'My proofs', 'मेरे प्रमाण')),
+              WholeWordsText(
+                tr(
+                  context,
+                  'The marketing-use consent is in Profile.',
+                  'मार्केटिंग उपयोग की सहमति प्रोफ़ाइल में है।',
+                ),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              ?_proofsPart(snapshot),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The referral code once the server has given one: "Your referral
+  /// code" as the caption, the code as the h2 (selectable, to copy it),
+  /// the counts, then Copy link and Share as text buttons that wrap at
+  /// large text. Nothing (null) until then.
+  Widget? _referralPart(Map<String, dynamic>? data) {
+    final code = data?['code'];
+    if (code == null) return null;
+    final link = data?['link'];
+    final counts = data?['referrals'];
+    final text = Theme.of(context).textTheme;
+    return StudentStack(
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            WholeWordsText(
+              tr(context, 'Your referral code', 'आपका रेफ़रल कोड'),
+              style: text.labelSmall,
+            ),
+            const SizedBox(height: RvmSpacing.xs),
+            Semantics(
+              header: true,
+              child: HeadlineText('$code', style: text.headlineSmall),
+            ),
+          ],
+        ),
+        if (counts is Map)
+          StudentParagraph(
+            '${tr(context, 'Joined', 'जुड़े')}: ${counts['joined'] ?? 0} · '
+            '${tr(context, 'Rewarded', 'इनाम')}: ${counts['rewarded'] ?? 0}',
+          ),
+        if (link != null)
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: [
+              TextButton.icon(
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: '$link')),
+                icon: const Icon(Icons.copy_rounded),
+                label: WholeWordsText(
+                  tr(context, 'Copy link', 'लिंक कॉपी करें'),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _shareReferral('$code', '$link'),
+                icon: const Icon(Icons.share_rounded),
+                label: WholeWordsText(tr(context, 'Share', 'साझा करें')),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// The payout account: a grey block while it loads, its own error with
+  /// Try again, or one row (the account, or that there is none yet, and
+  /// its state) with Add or Change at its end.
+  Widget _payoutPart(AsyncSnapshot<(Map<String, dynamic>?, Failure?)> s) {
+    if (s.connectionState == ConnectionState.waiting) return const _PartBlock();
+    final (data, failure) = s.data ?? (null, null);
+    if (failure != null) {
+      return StudentSectionError(
+        failure: failure,
+        onRetry: () => setState(() {
+          _payout = _loadPayout();
+        }),
+      );
+    }
+    final account = data?['account'];
+    final row = account is Map ? account : null;
+    return StudentListCard(
+      children: [
+        StudentListRow(
+          title: row == null
+              ? tr(context, 'No account yet.', 'अभी कोई खाता नहीं।')
+              : '${row['kind'] == 'upi' ? 'UPI' : tr(context, 'Bank', 'बैंक')} · '
+                    '${row['holder_name'] ?? ''} · ••••${row['last4'] ?? ''}',
+          pill: row == null || '${row['status'] ?? ''}'.isEmpty
+              ? null
+              : StudentStatusPill('${row['status']}'),
+          end: TextButton(
+            onPressed: _setPayout,
+            child: WholeWordsText(
+              row == null
+                  ? tr(context, 'Add', 'जोड़ें')
+                  : tr(context, 'Change', 'बदलें'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The proofs sent: a grey block while they load, their own error with
+  /// Try again, or a row each (the company and the role, the centre's
+  /// reason and the reward under them, the state as the pill). None sent
+  /// leaves the part's heading and note only (null).
+  Widget? _proofsPart(AsyncSnapshot<(Map<String, dynamic>?, Failure?)> s) {
+    if (s.connectionState == ConnectionState.waiting) return const _PartBlock();
+    final (data, failure) = s.data ?? (null, null);
+    if (failure != null) {
+      return StudentSectionError(
+        failure: failure,
+        onRetry: () => setState(() {
+          _proofs = _loadProofs();
+        }),
+      );
+    }
+    final rows = (data?['proofs'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    if (rows.isEmpty) return null;
+    String title(Map<String, dynamic> row) =>
+        '${row['company_name'] ?? ''} · ${row['role'] ?? ''}';
+    List<String> lines(Map<String, dynamic> row) => [
+      if (row['reason'] != null) '${row['reason']}',
+      if (row['reward'] is Map)
+        '${tr(context, 'Reward', 'इनाम')}: '
+            '${money((asMap(row['reward'])['amount_paise'] as num?)?.toInt() ?? 0)} · ${serverText(context, '${asMap(row['reward'])['status'] ?? ''}')}',
+    ];
+    final titles = rows.map(title).toList();
+    final allLines = [for (final row in rows) ...lines(row)];
+    return StudentListCard(
+      children: [
+        for (final (i, row) in rows.indexed)
+          StudentListRow(
+            title: title(row),
+            lines: lines(row),
+            pill: '${row['status'] ?? ''}'.isEmpty
+                ? null
+                : StudentStatusPill('${row['status']}'),
+            showDivider: i < rows.length - 1,
+            fitTitlesWith: titles,
+            fitLinesWith: allLines,
+          ),
+      ],
+    );
+  }
+}
+
+/// A part's grey block while it loads (the card-sized `.sk.big`), read out
+/// as "Loading".
+class _PartBlock extends StatelessWidget {
+  const _PartBlock();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: context.l10n.loading,
+    child: const ExcludeSemantics(
+      child: ShimmerBox(height: 88, radius: StudentRadii.card),
+    ),
+  );
 }
 
 /* ── Learning: classes, videos, scores, packs, quizzes (#9) ─────────────── */
@@ -2411,6 +2435,10 @@ class _LearningScreenState extends State<LearningScreen> {
     return LearningPart(data: data, failure: failure);
   }
 
+  void _reload() => setState(() {
+    _future = _load().observed();
+  });
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2418,267 +2446,328 @@ class _LearningScreenState extends State<LearningScreen> {
       body: FutureBuilder<LearningData>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SkeletonList(count: 4);
-          }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return StudentErrorState(
-              failure: error is Failure ? error : const UnknownFailure(),
-              onRetry: () => setState(() {
-                _future = _load().observed();
-              }),
-            );
-          }
-          final data = snapshot.data!;
-          if (!data.anyAvailable) {
-            final failure = data.firstFailure;
-            if (data.allOff || failure == null) {
-              return StudentEmptyState(
-                icon: Icons.lock_clock_rounded,
-                title: tr(
-                  context,
-                  'Learning is not open yet',
-                  'लर्निंग अभी खुली नहीं है',
-                ),
-                message: tr(
-                  context,
-                  'Your centre opens classes, videos and tests for pilot students. Check again later.',
-                  'आपका सेंटर पायलट छात्रों के लिए क्लास, वीडियो और टेस्ट खोलता है। बाद में फिर देखें।',
-                ),
-                action: TextButton(
-                  onPressed: () => setState(() {
-                    _future = _load().observed();
-                  }),
-                  child: Text(tr(context, 'Check again', 'फिर देखें')),
-                ),
-              );
-            }
-            return StudentErrorState(
-              failure: failure,
-              onRetry: () => setState(() {
-                _future = _load().observed();
-              }),
-            );
-          }
-          final classes = data.classes.data;
-          final videos = data.videos.data;
-          final scores = data.scores.data;
-          final packs = data.packs.data;
-          final dailyQuiz = data.dailyQuiz.data;
-          final mockRoles = data.mockRoles.data;
-          return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.lg),
-            children: [
-              if (classes != null) ...[
-                _heading(
-                  context,
-                  tr(context, 'Online classes', 'ऑनलाइन क्लास'),
-                ),
-                for (final item
-                    in (classes['classes'] as List<dynamic>? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  _classCard(context, item),
-              ] else if (!data.classes.isOff)
-                _notice(context, data.classes),
-              if (videos != null) ...[
-                _heading(context, tr(context, 'Videos', 'वीडियो')),
-                for (final video
-                    in (videos['videos'] as List<dynamic>? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  ModuleCard(
-                    onTap: () async {
-                      if (!await confirmCountedPlay(context, video)) return;
-                      if (!context.mounted) return;
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => VideoPlaybackScreen(video: video),
-                        ),
-                      );
-                      if (context.mounted) {
-                        setState(() {
-                          _future = _load().observed();
-                        });
-                      }
-                    },
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${video['title'] ?? ''}'),
-                        Text(
-                          '${tr(context, 'Views left', 'बचे व्यू')}: ${video['views_left'] ?? 0}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        if (video['locked_reason'] != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: RvmSpacing.xs),
-                            child: StudentNote(
-                              serverText(context, '${video['locked_reason']}'),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-              ] else if (!data.videos.isOff)
-                _notice(context, data.videos),
-              if (scores != null) ...[
-                _heading(context, tr(context, 'Test scores', 'टेस्ट स्कोर')),
-                ModuleCard(
-                  child: Text(
-                    '${tr(context, 'Overall', 'कुल')}: ${scores['overall_pct'] ?? 0}%',
-                  ),
-                ),
-                for (final course
-                    in (scores['courses'] as List<dynamic>? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  ModuleCard(
-                    child: Text(
-                      '${course['name'] ?? ''} · ${course['score_pct'] ?? 0}%'
-                      ' · ${course['tests'] ?? 0} ${tr(context, 'tests', 'टेस्ट')}',
-                    ),
-                  ),
-                for (final test
-                    in (scores['tests'] as List<dynamic>? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  ModuleCard(
-                    child: Text(
-                      '${test['module_name'] ?? ''} · ${test['marks'] ?? 0}/${test['max_marks'] ?? 0}',
-                    ),
-                  ),
-              ] else if (!data.scores.isOff)
-                _notice(context, data.scores),
-              if (packs != null) ...[
-                _heading(
-                  context,
-                  tr(context, 'Interview packs', 'इंटरव्यू पैक'),
-                ),
-                for (final role
-                    in (packs['roles'] as List<dynamic>? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  for (final pack
-                      in (role['packs'] as List<dynamic>? ?? const [])
-                          .whereType<Map<String, dynamic>>())
-                    ModuleCard(
-                      onTap: () => _openPack(pack),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${role['name'] ?? ''} · ${pack['title'] ?? ''}',
-                            ),
-                          ),
-                          const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                        ],
-                      ),
-                    ),
-              ],
-              if (dailyQuiz != null) ...[
-                _heading(
-                  context,
-                  tr(context, 'Quiz of the day', 'आज की क्विज़'),
-                ),
-                ModuleCard(
-                  onTap: dailyQuiz['available'] == true
-                      ? () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => DailyQuizScreen(quiz: dailyQuiz),
-                          ),
-                        )
-                      : null,
-                  child: Text(
-                    dailyQuiz['available'] != true
-                        ? tr(context, 'No quiz today.', 'आज कोई क्विज़ नहीं।')
-                        : dailyQuiz['answered'] == true
-                        ? '${tr(context, 'Answered', 'जवाब दिया')} · ${tr(context, 'Score', 'स्कोर')}: '
-                              '${dailyQuiz['score'] ?? 0}/${dailyQuiz['max_score'] ?? 0}'
-                        : tr(
-                            context,
-                            'Answer today\'s quiz',
-                            'आज की क्विज़ के जवाब दें',
-                          ),
-                  ),
-                ),
-              ],
-              if (mockRoles != null) ...[
-                _heading(
-                  context,
-                  tr(context, 'Mock interview', 'मॉक इंटरव्यू'),
-                ),
-                for (final role
-                    in (mockRoles['roles'] as List<dynamic>? ?? const [])
-                        .whereType<Map<String, dynamic>>())
-                  ModuleCard(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => MockQuizScreen(role: role),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text('${role['name'] ?? ''}')),
-                        const Icon(Icons.chevron_right_rounded),
-                      ],
-                    ),
-                  ),
-              ],
-              if (packs == null &&
-                  dailyQuiz == null &&
-                  mockRoles == null &&
-                  !data.packs.isOff)
-                _notice(context, data.packs),
-            ],
-          );
+          final data = snapshot.data;
+          final error = snapshot.error;
+          final (String state, Widget shown) = switch (snapshot) {
+            _ when snapshot.connectionState == ConnectionState.waiting => (
+              'loading',
+              const SkeletonList(count: 4),
+            ),
+            _ when snapshot.hasError => (
+              'failure',
+              StudentErrorState(
+                failure: error is Failure ? error : const UnknownFailure(),
+                onRetry: _reload,
+              ),
+            ),
+            _ when data != null && !data.anyAvailable => _closed(data),
+            _ => ('learning', _content(data!)),
+          };
+          return StudentReveal(stateKey: state, child: shown);
         },
       ),
     );
   }
 
-  Widget _classCard(BuildContext context, Map<String, dynamic> item) {
-    final canJoin = item['can_join'] == true && item['link'] != null;
-    final reason = '${item['reason'] ?? ''}';
-    final join = canJoin ? () => launchUrl(Uri.parse('${item['link']}')) : null;
-    return ModuleCard(
-      onTap: join,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${item['batch_name'] ?? ''} · ${dateText(item['date']?.toString())}',
-                ),
-                Text(
-                  '${item['start'] ?? ''}–${item['end'] ?? ''} · ${serverText(context, '${item['status'] ?? ''}')}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                if (reason == 'fee_hold')
-                  Padding(
-                    padding: const EdgeInsets.only(top: RvmSpacing.xs),
-                    child: StudentNote(
-                      tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
-                    ),
-                  ),
-              ],
+  /// No part could be read: every part off (or nothing said why) is the
+  /// empty state with Check again, any other refusal the error state.
+  (String, Widget) _closed(LearningData data) {
+    final failure = data.firstFailure;
+    if (data.allOff || failure == null) {
+      return (
+        'off',
+        StudentEmptyState(
+          icon: Icons.lock_clock_rounded,
+          title: tr(
+            context,
+            'Learning is not open yet',
+            'लर्निंग अभी खुली नहीं है',
+          ),
+          message: tr(
+            context,
+            'Your centre opens classes, videos and tests for pilot students. Check again later.',
+            'आपका सेंटर पायलट छात्रों के लिए क्लास, वीडियो और टेस्ट खोलता है। बाद में फिर देखें।',
+          ),
+          // The outline pill at the medium size, as Jobs asks again.
+          action: OutlinedButton(
+            style: StudentButtonStyles.outline(
+              context,
+              size: StudentButtonSize.md,
+              expand: false,
+            ),
+            onPressed: _reload,
+            child: WholeWordsText(
+              tr(context, 'Check again', 'फिर देखें'),
+              textAlign: TextAlign.center,
             ),
           ),
-          if (canJoin)
-            TextButton.icon(
-              onPressed: join,
-              icon: const Icon(Icons.videocam_rounded, size: 18),
-              label: Text(tr(context, 'Join', 'जुड़ें')),
-            )
-          else if (reason == 'fee_hold')
-            TextButton(
-              onPressed: () => context.push(Routes.fees),
-              child: Text(tr(context, 'Pay fees', 'फीस जमा करें')),
-            ),
-        ],
-      ),
+        ),
+      );
+    }
+    return ('failure', StudentErrorState(failure: failure, onRetry: _reload));
+  }
+
+  /// The parts in today's order, each its title (h3) over its rows in one
+  /// card: the online classes, the videos, the test scores, the interview
+  /// packs, the quiz of the day and the mock interview. A part the server
+  /// keeps off is left out; a part that could not be read says why under
+  /// its title, with Try again; an empty one is left out.
+  Widget _content(LearningData data) {
+    final classes = data.classes.data;
+    final videos = data.videos.data;
+    final scores = data.scores.data;
+    final packs = data.packs.data;
+    final dailyQuiz = data.dailyQuiz.data;
+    final mockRoles = data.mockRoles.data;
+    final noPrep = packs == null && dailyQuiz == null && mockRoles == null;
+    return StudentPageBody(
+      children: [
+        if (classes != null)
+          ?_classesPart(classes)
+        else if (!data.classes.isOff)
+          _noticePart(
+            tr(context, 'Online classes', 'ऑनलाइन क्लास'),
+            data.classes,
+          ),
+        if (videos != null)
+          ?_videosPart(videos)
+        else if (!data.videos.isOff)
+          _noticePart(tr(context, 'Videos', 'वीडियो'), data.videos),
+        if (scores != null)
+          _scoresPart(scores)
+        else if (!data.scores.isOff)
+          _noticePart(tr(context, 'Test scores', 'टेस्ट स्कोर'), data.scores),
+        if (packs != null) ?_packsPart(packs),
+        if (dailyQuiz != null) _dailyQuizPart(dailyQuiz),
+        if (mockRoles != null) ?_mockPart(mockRoles),
+        if (noPrep && !data.packs.isOff)
+          _noticePart(
+            tr(context, 'Interview packs', 'इंटरव्यू पैक'),
+            data.packs,
+          ),
+      ],
     );
   }
 
-  Widget _notice(BuildContext context, LearningPart part) {
+  /// A part: its title (h3) over its rows in one card.
+  Widget _section(String heading, List<Widget> rows) => StudentStack(
+    children: [
+      StudentSectionTitle(heading),
+      StudentListCard(children: rows),
+    ],
+  );
+
+  /// The online classes: the batch and the day, the hours and the state
+  /// under them, a fee hold as the crimson pill; Join (the dark pill with
+  /// its camera) at the end when the class can be joined, or Pay fees when
+  /// the fees hold it.
+  Widget? _classesPart(Map<String, dynamic> classes) {
+    final rows = (classes['classes'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    if (rows.isEmpty) return null;
+    String title(Map<String, dynamic> item) =>
+        '${item['batch_name'] ?? ''} · ${dateText(item['date']?.toString())}';
+    String line(Map<String, dynamic> item) =>
+        '${item['start'] ?? ''}–${item['end'] ?? ''} · ${serverText(context, '${item['status'] ?? ''}')}';
+    return _section(tr(context, 'Online classes', 'ऑनलाइन क्लास'), [
+      for (final (i, item) in rows.indexed)
+        _classRow(
+          item,
+          title: title(item),
+          line: line(item),
+          showDivider: i < rows.length - 1,
+          titles: rows.map(title),
+          lines: rows.map(line),
+        ),
+    ]);
+  }
+
+  Widget _classRow(
+    Map<String, dynamic> item, {
+    required String title,
+    required String line,
+    required bool showDivider,
+    required Iterable<String> titles,
+    required Iterable<String> lines,
+  }) {
+    final canJoin = item['can_join'] == true && item['link'] != null;
+    final feeHold = '${item['reason'] ?? ''}' == 'fee_hold';
+    final Widget? end;
+    if (canJoin) {
+      end = FilledButton.icon(
+        style: StudentButtonStyles.dark(
+          context,
+          size: StudentButtonSize.md,
+          expand: false,
+        ),
+        onPressed: () => launchUrl(Uri.parse('${item['link']}')),
+        icon: const Icon(Icons.videocam_rounded),
+        label: WholeWordsText(
+          tr(context, 'Join', 'जुड़ें'),
+          textAlign: TextAlign.center,
+        ),
+      );
+    } else if (feeHold) {
+      end = TextButton(
+        onPressed: () => context.push(Routes.fees),
+        child: WholeWordsText(
+          tr(context, 'Pay fees', 'फीस जमा करें'),
+          textAlign: TextAlign.center,
+        ),
+      );
+    } else {
+      end = null;
+    }
+    return StudentListRow(
+      title: title,
+      lines: [line],
+      pill: feeHold
+          ? StudentPill(
+              label: tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
+              tone: StudentPillTone.bad,
+            )
+          : null,
+      end: end,
+      showDivider: showDivider,
+      fitTitlesWith: titles,
+      fitLinesWith: lines,
+    );
+  }
+
+  /// The recorded videos: each its title and the views left, a lock's
+  /// reason as its pill; a tap asks before a counted play, then plays it,
+  /// and the list is read again after.
+  Widget? _videosPart(Map<String, dynamic> videos) {
+    final rows = (videos['videos'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    if (rows.isEmpty) return null;
+    String title(Map<String, dynamic> video) => '${video['title'] ?? ''}';
+    String line(Map<String, dynamic> video) =>
+        '${tr(context, 'Views left', 'बचे व्यू')}: ${video['views_left'] ?? 0}';
+    return _section(tr(context, 'Videos', 'वीडियो'), [
+      for (final (i, video) in rows.indexed)
+        StudentListRow(
+          title: title(video),
+          lines: [line(video)],
+          pill: video['locked_reason'] == null
+              ? null
+              : StudentPill(
+                  label: serverText(context, '${video['locked_reason']}'),
+                ),
+          onTap: () => _play(video),
+          showDivider: i < rows.length - 1,
+          fitTitlesWith: rows.map(title),
+          fitLinesWith: rows.map(line),
+        ),
+    ]);
+  }
+
+  Future<void> _play(Map<String, dynamic> video) async {
+    if (!await confirmCountedPlay(context, video)) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => VideoPlaybackScreen(video: video)),
+    );
+    if (mounted) _reload();
+  }
+
+  /// The test scores: the overall share, then each course and each test,
+  /// one row each.
+  Widget _scoresPart(Map<String, dynamic> scores) {
+    final titles = [
+      '${tr(context, 'Overall', 'कुल')}: ${scores['overall_pct'] ?? 0}%',
+      for (final course
+          in (scores['courses'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+        '${course['name'] ?? ''} · ${course['score_pct'] ?? 0}%'
+            ' · ${course['tests'] ?? 0} ${tr(context, 'tests', 'टेस्ट')}',
+      for (final test
+          in (scores['tests'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+        '${test['module_name'] ?? ''} · ${test['marks'] ?? 0}/${test['max_marks'] ?? 0}',
+    ];
+    return _section(tr(context, 'Test scores', 'टेस्ट स्कोर'), [
+      for (final (i, title) in titles.indexed)
+        StudentListRow(
+          title: title,
+          showDivider: i < titles.length - 1,
+          fitTitlesWith: titles,
+        ),
+    ]);
+  }
+
+  /// The interview packs: each role's packs as rows that open the PDF.
+  Widget? _packsPart(Map<String, dynamic> packs) {
+    final rows = [
+      for (final role
+          in (packs['roles'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+        for (final pack
+            in (role['packs'] as List<dynamic>? ?? const [])
+                .whereType<Map<String, dynamic>>())
+          (title: '${role['name'] ?? ''} · ${pack['title'] ?? ''}', pack: pack),
+    ];
+    if (rows.isEmpty) return null;
+    return _section(tr(context, 'Interview packs', 'इंटरव्यू पैक'), [
+      for (final (i, row) in rows.indexed)
+        StudentListRow(
+          title: row.title,
+          onTap: () => _openPack(row.pack),
+          showDivider: i < rows.length - 1,
+          fitTitlesWith: rows.map((row) => row.title),
+        ),
+    ]);
+  }
+
+  /// The quiz of the day: one row, which opens the quiz when there is one.
+  Widget _dailyQuizPart(Map<String, dynamic> dailyQuiz) {
+    final available = dailyQuiz['available'] == true;
+    final title = !available
+        ? tr(context, 'No quiz today.', 'आज कोई क्विज़ नहीं।')
+        : dailyQuiz['answered'] == true
+        ? '${tr(context, 'Answered', 'जवाब दिया')} · ${tr(context, 'Score', 'स्कोर')}: '
+              '${dailyQuiz['score'] ?? 0}/${dailyQuiz['max_score'] ?? 0}'
+        : tr(context, 'Answer today\'s quiz', 'आज की क्विज़ के जवाब दें');
+    return _section(tr(context, 'Quiz of the day', 'आज की क्विज़'), [
+      StudentListRow(
+        title: title,
+        onTap: available
+            ? () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DailyQuizScreen(quiz: dailyQuiz),
+                ),
+              )
+            : null,
+      ),
+    ]);
+  }
+
+  /// The mock interview: a row per role, which starts its timed quiz.
+  Widget? _mockPart(Map<String, dynamic> mockRoles) {
+    final roles = (mockRoles['roles'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    if (roles.isEmpty) return null;
+    String name(Map<String, dynamic> role) => '${role['name'] ?? ''}';
+    return _section(tr(context, 'Mock interview', 'मॉक इंटरव्यू'), [
+      for (final (i, role) in roles.indexed)
+        StudentListRow(
+          title: name(role),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => MockQuizScreen(role: role))),
+          showDivider: i < roles.length - 1,
+          fitTitlesWith: roles.map(name),
+        ),
+    ]);
+  }
+
+  /// A part that could not be read: its title, then why in a row with Try
+  /// again (the dark pill at the medium size, as every error's) at its
+  /// end.
+  Widget _noticePart(String heading, LearningPart part) {
     final failure = part.failure;
     final text = failure?.code == 'NOT_ELIGIBLE'
         ? tr(
@@ -2695,23 +2784,23 @@ class _LearningScreenState extends State<LearningScreen> {
         : failure == null
         ? ''
         : failureLine(failure, context.l10n);
-    return ModuleCard(
-      child: Row(
-        children: [
-          Expanded(child: Text(text)),
-          TextButton(
-            onPressed: () => setState(() {
-              _future = _load().observed();
-            }),
-            child: Text(tr(context, 'Try again', 'फिर कोशिश करें')),
+    return _section(heading, [
+      StudentListRow(
+        lines: [text],
+        end: FilledButton.icon(
+          style: StudentButtonStyles.dark(
+            context,
+            size: StudentButtonSize.md,
+            expand: false,
           ),
-        ],
+          onPressed: _reload,
+          icon: const Icon(Icons.refresh_rounded),
+          label: WholeWordsText(
+            tr(context, 'Try again', 'फिर कोशिश करें'),
+            textAlign: TextAlign.center,
+          ),
+        ),
       ),
-    );
+    ]);
   }
-
-  Widget _heading(BuildContext context, String text) => Padding(
-    padding: const EdgeInsets.only(top: 8, bottom: 8),
-    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
-  );
 }

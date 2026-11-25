@@ -145,12 +145,11 @@ class StudentVideoCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   /// The play button's size.
-  static const playSize = 52.0;
+  static const playSize = StudentPlayMark.size;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final palette = context.palette;
     return StudentPressable(
       onTap: onTap,
       child: Column(
@@ -159,26 +158,7 @@ class StudentVideoCard extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) => StudentPhotoBlock(
               height: (constraints.maxWidth / 2).clamp(140.0, 280.0),
-              child: Center(
-                child: ExcludeSemantics(
-                  child: Container(
-                    width: playSize,
-                    height: playSize,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [palette.primaryFrom, palette.primaryTo],
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.play_arrow_rounded,
-                      color: palette.onAccent,
-                      size: 28,
-                    ),
-                  ),
-                ),
-              ),
+              child: const Center(child: StudentPlayMark()),
             ),
           ),
           const SizedBox(height: RvmSpacing.sm),
@@ -188,6 +168,38 @@ class StudentVideoCard extends StatelessWidget {
             Text(caption!, style: text.labelSmall),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The round play mark of a video (rvm-ds@1 `.photo .play`): 52 across,
+/// the orange fade, an ink arrow. It shows that a video plays where it
+/// sits; the tap belongs to what it lies on, so it is not read out.
+class StudentPlayMark extends StatelessWidget {
+  const StudentPlayMark({super.key});
+
+  static const size = 52.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            colors: [palette.primaryFrom, palette.primaryTo],
+          ),
+        ),
+        child: Icon(
+          Icons.play_arrow_rounded,
+          color: palette.onAccent,
+          size: 28,
+        ),
       ),
     );
   }

@@ -180,3 +180,139 @@ class StudentCheckRow extends StatelessWidget {
     );
   }
 }
+
+/// The round mark of a choice (rvm-ds@1 `.check.radio`): a 24 px, 2 px
+/// ring on the page colour and, when [selected], a dot inside. Both are in
+/// the focus ring's colour, which reaches 3:1 on the card: ink on light
+/// (the orange is 2.74:1 on white), the orange on dark. A choice that can
+/// no longer change ([enabled] false) is drawn in the muted colour.
+class StudentRadioMark extends StatelessWidget {
+  const StudentRadioMark({
+    super.key,
+    required this.selected,
+    this.enabled = true,
+  });
+
+  final bool selected;
+  final bool enabled;
+
+  /// The design system's `.check`: 24, with a 2 px ring.
+  static const size = 24.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final ink = !enabled
+        ? palette.fg2
+        : selected
+        ? palette.focusRing
+        : palette.fg1;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: palette.bg,
+        border: Border.all(color: ink, width: 2),
+      ),
+      child: selected
+          ? Container(
+              width: size / 2,
+              height: size / 2,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+            )
+          : null,
+    );
+  }
+}
+
+/// One answer of a choice (rvm-ds@1 `.row` with `.check.radio`, the radio
+/// rows of a card): its words at 700 and the round mark at the end. The
+/// whole row is one tap that chooses it; the screen reader reads it as one
+/// choice of a group, checked or not. [onTap] null: the choice can no
+/// longer change (the answers are sent), and the row says so.
+///
+/// [result] is a mark shown before the round one once the answers are
+/// scored (right or wrong). At least 56 high; at large text on a narrow
+/// phone its words wrap between them, never through one, and the rows of
+/// one list share one size ([fitTitlesWith]). Put the rows of one choice
+/// in a card (StudentListCard), [showDivider] on every row but the last.
+class StudentRadioRow extends StatelessWidget {
+  const StudentRadioRow({
+    super.key,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    this.result,
+    this.showDivider = false,
+    this.fitTitlesWith,
+  });
+
+  final String title;
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget? result;
+  final bool showDivider;
+  final Iterable<String>? fitTitlesWith;
+
+  static const _gap = RvmSpacing.sm + RvmSpacing.xs;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.titleSmall;
+    final enabled = onTap != null;
+    final marks = [
+      if (result != null) ...[result!, const SizedBox(width: RvmSpacing.sm)],
+      StudentRadioMark(selected: selected, enabled: enabled),
+    ];
+    Widget row = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.sm),
+      child: ConstrainedBox(
+        // 56 with the padding above and below.
+        constraints: const BoxConstraints(minHeight: 56 - 2 * RvmSpacing.sm),
+        child: Row(
+          children: [
+            Expanded(
+              child: WholeWordsText(
+                title,
+                style: style,
+                fitWith: fitTitlesWith,
+              ),
+            ),
+            const SizedBox(width: _gap),
+            ...marks,
+          ],
+        ),
+      ),
+    );
+    if (showDivider) {
+      row = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+            child: Divider(),
+          ),
+        ],
+      );
+    }
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      enabled: enabled,
+      label: title,
+      excludeSemantics: true,
+      // The row's own tap is left out with the rest of its reading, so the
+      // screen reader's tap is given here.
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(StudentRadii.md),
+        child: row,
+      ),
+    );
+  }
+}

@@ -9,6 +9,7 @@ import '../../theme/student_tokens.dart';
 import '../../widgets/fade_button.dart';
 import '../../widgets/headline_text.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_form.dart';
 import '../../widgets/student_page.dart';
 import 'bloc/language_bloc.dart';
 
@@ -119,10 +120,10 @@ class LanguageOption extends StatelessWidget {
   final bool showDivider;
 
   /// The round mark's size: the design system's `.check.radio`, 24 with a
-  /// 2 px ring. The check rows use the theme's Material check box, 18 (its
-  /// corners scaled from the 24 px `.check`), so a language's mark is the
-  /// larger of the two (open, Q-S24).
-  static const markSize = 24.0;
+  /// 2 px ring (StudentRadioMark). The check rows use the theme's Material
+  /// check box, 18 (its corners scaled from the 24 px `.check`), so a
+  /// language's mark is the larger of the two (open, Q-S24).
+  static const markSize = StudentRadioMark.size;
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +142,7 @@ class LanguageOption extends StatelessWidget {
               ),
             ),
             const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
-            _RadioMark(selected: selected),
+            StudentRadioMark(selected: selected),
           ],
         ),
       ),
@@ -173,39 +174,6 @@ class LanguageOption extends StatelessWidget {
         borderRadius: BorderRadius.circular(StudentRadii.md),
         child: row,
       ),
-    );
-  }
-}
-
-/// The round mark (`.check.radio`): a 2 px ring on the page colour, and for
-/// the chosen language a dot inside. Both are in the focus ring's colour,
-/// which reaches 3:1 on the card: ink on light (the orange is 2.74:1 on
-/// white), the orange on dark.
-class _RadioMark extends StatelessWidget {
-  const _RadioMark({required this.selected});
-
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final ink = selected ? palette.focusRing : palette.fg1;
-    return Container(
-      width: LanguageOption.markSize,
-      height: LanguageOption.markSize,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: palette.bg,
-        border: Border.all(color: ink, width: 2),
-      ),
-      child: selected
-          ? Container(
-              width: LanguageOption.markSize / 2,
-              height: LanguageOption.markSize / 2,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
-            )
-          : null,
     );
   }
 }

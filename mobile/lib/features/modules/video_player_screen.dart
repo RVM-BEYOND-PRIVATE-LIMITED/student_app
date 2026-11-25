@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
@@ -14,7 +13,11 @@ import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/headline_text.dart';
+import '../../widgets/photo_block.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_page.dart';
+import '../../widgets/student_reveal.dart';
 
 /// A protected recording (#9 items 5–8, #85). The server creates the play
 /// session and a view is counted only on its side. RVM's own stream plays in
@@ -42,6 +45,9 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
   bool _starting = true;
   bool _stopped = false;
   String? _message;
+
+  /// The video came with no id: there is nothing to ask the server for.
+  bool _unavailable = false;
 
   String get _videoId => '${widget.video['id'] ?? ''}';
   bool get _isSelf => '${_session?['provider'] ?? 'vdocipher'}' == 'self';
@@ -72,14 +78,10 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
 
   Future<void> _start() async {
     if (_videoId.isEmpty) {
-      setState(() {
-        _starting = false;
-        _message = tr(
-          context,
-          'This video is not available.',
-          'यह वीडियो उपलब्ध नहीं है।',
-        );
-      });
+      // Called from initState, where setState and the language are not
+      // yet allowed: the flag is read when the screen builds.
+      _starting = false;
+      _unavailable = true;
       return;
     }
     final (sessionData, failure) = await getIt<StudentApi>().tryPostJson(
@@ -315,85 +317,122 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
   @override
   Widget build(BuildContext context) {
     final watermark = '${_session?['watermark_text'] ?? ''}'.trim();
+    final message = _unavailable
+        ? tr(
+            context,
+            'This video is not available.',
+            'यह वीडियो उपलब्ध नहीं है।',
+          )
+        : _message;
+    final (String state, Widget shown) = switch (_starting) {
+      true => ('loading', const _PlayerSkeleton()),
+      false when message != null => (
+        'message',
+        // Why the video does not play, as the shared centred state. No Try
+        // again: a new play session can use another view.
+        StudentEmptyState(icon: Icons.videocam_off_rounded, title: message),
+      ),
+      false => ('player', _player(watermark)),
+    };
     return SecureScreen(
       child: Scaffold(
         appBar: AppBar(title: Text('${widget.video['title'] ?? ''}')),
-        body: _starting
-            ? const Center(child: CircularProgressIndicator())
-            : _message != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(RvmSpacing.lg),
-                  child: Text(_message!, textAlign: TextAlign.center),
+        body: StudentReveal(stateKey: state, child: shown),
+      ),
+    );
+  }
+
+  /// The player across the screen's width, and under it, in the working
+  /// area (the design's order): that this is the same view carried on, the
+  /// views left, and the note on how a view is counted. The words scroll
+  /// under the player on a short screen or at large text.
+  Widget _player(String watermark) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_isSelf)
+          _selfPlayer(watermark)
+        else
+          // The VdoCipher player fills the height it is given, so it gets
+          // its 16:9 frame here (in a column it had no bound and could not
+          // lay out).
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: VdoPlayer(
+              embedInfo: EmbedInfo.streaming(
+                otp: '${_session?['otp'] ?? ''}',
+                playbackInfo: '${_session?['playback_info'] ?? ''}',
+                embedInfoOptions: const EmbedInfoOptions(
+                  autoplay: true,
+                  allowAdbDebugging: false,
                 ),
-              )
-            : Column(
+              ),
+              onPlayerCreated: _onVdoCreated,
+              onFullscreenChange: (_) {},
+              onError: (error) {
+                if (!mounted) return;
+                setState(() {
+                  _message = tr(
+                    context,
+                    'The video could not play. Try again.',
+                    'वीडियो नहीं चल सका। फिर कोशिश करें।',
+                  );
+                });
+              },
+            ),
+          ),
+        Expanded(
+          child: StudentPageBody(
+            children: [
+              StudentStack(
                 children: [
                   if (_session?['resumed'] == true)
-                    Container(
-                      width: double.infinity,
-                      color: context.palette.surface2,
-                      padding: const EdgeInsets.all(RvmSpacing.sm),
-                      child: Text(
-                        tr(
-                          context,
-                          'Continuing the same view.',
-                          'वही व्यू जारी है।',
-                        ),
-                        style: Theme.of(context).textTheme.bodySmall,
+                    WholeWordsText(
+                      tr(
+                        context,
+                        'Continuing the same view.',
+                        'वही व्यू जारी है।',
                       ),
+                      style: text.labelSmall,
                     ),
-                  if (_isSelf)
-                    _selfPlayer(watermark)
-                  else
-                    VdoPlayer(
-                      embedInfo: EmbedInfo.streaming(
-                        otp: '${_session?['otp'] ?? ''}',
-                        playbackInfo: '${_session?['playback_info'] ?? ''}',
-                        embedInfoOptions: const EmbedInfoOptions(
-                          autoplay: true,
-                          allowAdbDebugging: false,
-                        ),
-                      ),
-                      onPlayerCreated: _onVdoCreated,
-                      onFullscreenChange: (_) {},
-                      onError: (error) {
-                        if (!mounted) return;
-                        setState(() {
-                          _message = tr(
-                            context,
-                            'The video could not play. Try again.',
-                            'वीडियो नहीं चल सका। फिर कोशिश करें।',
-                          );
-                        });
-                      },
-                    ),
-                  const SizedBox(height: RvmSpacing.md),
-                  Text(
+                  StudentParagraph(
                     '${tr(context, 'Views left', 'बचे व्यू')}: ${_session?['views_left'] ?? 0}',
-                    style: Theme.of(context).textTheme.titleSmall,
                   ),
-                  const SizedBox(height: RvmSpacing.sm),
-                  Text(
+                  WholeWordsText(
                     tr(
                       context,
                       'A view is used once 5% has played. Do not leave the app.',
                       '5% चलने पर एक व्यू लग जाता है। ऐप न छोड़ें।',
                     ),
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: text.labelSmall,
                   ),
                 ],
               ),
-      ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
   Widget _selfPlayer(String watermark) {
     final controller = _video;
     if (controller == null || !controller.value.isInitialized) {
-      return const AspectRatio(
+      // The frame's dark block pulses while the stream starts, never a
+      // spinner (rvm-ds@1).
+      return AspectRatio(
         aspectRatio: 16 / 9,
-        child: Center(child: CircularProgressIndicator()),
+        child: Semantics(
+          label: context.l10n.loading,
+          child: const ExcludeSemantics(
+            child: ShimmerBox(
+              height: double.infinity,
+              radius: 0,
+              onShell: true,
+            ),
+          ),
+        ),
       );
     }
     final value = controller.value;
@@ -407,16 +446,9 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
             onTap: _toggle,
             child: VideoPlayer(controller),
           ),
+          // Paused: the design system's play mark (the orange fade).
           if (!value.isPlaying)
-            IgnorePointer(
-              child: Center(
-                child: Icon(
-                  Icons.play_circle_fill_rounded,
-                  size: 64,
-                  color: context.palette.white.withValues(alpha: 0.7),
-                ),
-              ),
-            ),
+            const IgnorePointer(child: Center(child: StudentPlayMark())),
           if (watermark.isNotEmpty)
             IgnorePointer(
               child: AnimatedAlign(
@@ -447,6 +479,35 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       ),
     );
   }
+}
+
+/// The player's grey blocks while the play session starts: the frame (the
+/// photo colour, pulsing) across the width, then a line and a block in the
+/// working area, read out once as "Loading".
+class _PlayerSkeleton extends StatelessWidget {
+  const _PlayerSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: context.l10n.loading,
+    liveRegion: true,
+    child: const ExcludeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ShimmerBox(
+              height: double.infinity,
+              radius: 0,
+              onShell: true,
+            ),
+          ),
+          Expanded(child: StudentPageBody(children: [SkeletonCard()])),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The confirm sheet before a counted play (#9 item 4), and the "one more
