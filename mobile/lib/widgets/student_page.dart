@@ -1,0 +1,121 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../theme/student_tokens.dart';
+import 'headline_text.dart';
+
+/// The working area of a screen in the rvm-ds@1 template look (`.body`):
+/// the page colour under the dark app bar, 20 around and 16 between its
+/// parts, in one scroll, so a small phone, large text or the open keyboard
+/// scrolls it instead of overflowing. On a tablet the parts keep to
+/// [maxWidth], centred, while the scroll still runs edge to edge.
+///
+/// A part with nothing to show is left out of [children] rather than given
+/// as an empty box, so it leaves no gap behind.
+class StudentPageBody extends StatelessWidget {
+  const StudentPageBody({super.key, required this.children});
+
+  /// The sides, top and bottom (space-5).
+  static const side = 20.0;
+
+  /// The space between the parts (space-4).
+  static const gap = 16.0;
+
+  /// The widest the parts grow.
+  static const maxWidth = 640.0;
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final sides = math.max(side, (constraints.maxWidth - maxWidth) / 2);
+          return ListView(
+            padding: EdgeInsets.symmetric(horizontal: sides, vertical: side),
+            children: [
+              for (final (i, child) in children.indexed) ...[
+                if (i > 0) const SizedBox(height: gap),
+                child,
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A group inside the working area whose parts sit closer (`.stack`, 12
+/// apart): the fields of a form, or a screen's buttons. Each part takes the
+/// full width, as the design system's full-width buttons do.
+class StudentStack extends StatelessWidget {
+  const StudentStack({super.key, required this.children});
+
+  /// The space between the parts (space-3).
+  static const gap = 12.0;
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, child) in children.indexed) ...[
+          if (i > 0) const SizedBox(height: gap),
+          child,
+        ],
+      ],
+    );
+  }
+}
+
+/// A screen's heading in its working area (`.h2`, Outfit 22/26). It is
+/// read as a heading, and it grows with the text size until its longest
+/// word fills the line (HeadlineText).
+class StudentHeading extends StatelessWidget {
+  const StudentHeading(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: HeadlineText(text, style: Theme.of(context).textTheme.headlineSmall),
+  );
+}
+
+/// A section's heading in the working area (`.h3`, Outfit 18/22), read as a
+/// heading; its words are never split at large text.
+class StudentSectionTitle extends StatelessWidget {
+  const StudentSectionTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: WholeWordsText(text, style: Theme.of(context).textTheme.titleLarge),
+  );
+}
+
+/// A paragraph in the working area (`.p.muted`): body text (15/22) in the
+/// muted colour, or in [color]. Its words are never split at large text.
+class StudentParagraph extends StatelessWidget {
+  const StudentParagraph(this.text, {super.key, this.color});
+
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => WholeWordsText(
+    text,
+    style: Theme.of(
+      context,
+    ).textTheme.bodyLarge?.copyWith(color: color ?? context.palette.fg2),
+  );
+}

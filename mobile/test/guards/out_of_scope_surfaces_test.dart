@@ -102,6 +102,9 @@ void main() {
         'en lib/features/profile/profile_tab.dart',
         'hi lib/features/welcome/welcome_screen.dart',
         'en lib/features/visitor/visitor_actions.dart',
+        'en lib/features/auth/sign_in_screen.dart',
+        'hi lib/features/auth/otp_screen.dart',
+        'en lib/features/security/device_refused_screen.dart',
       ]),
     );
     expect(
@@ -584,8 +587,10 @@ Map<String, String> messages(String file) {
 
 /// The redesigned screens (student_app #102, #103), whose words are written
 /// beside the screen rather than in the ARB files: Welcome, Home and the
-/// visitor's parts, and the shell's other tabs (Jobs with Campus, More and
-/// Profile). A path is a folder, read whole, or one file.
+/// visitor's parts, the shell's other tabs (Jobs with Campus, More and
+/// Profile), and the sign-in flow's template pass (the splash, Language,
+/// Sign in, the code, the session error, Consent, the device refusal and
+/// Update required). A path is a folder, read whole, or one file.
 ///
 /// The rest of lib/ is not read yet: there, the reader finds four
 /// existing strings the bans would catch that are not what they ban (the
@@ -601,6 +606,12 @@ const redesignedScreens = [
   'lib/features/jobs',
   'lib/features/modules/more_tab.dart',
   'lib/features/profile',
+  'lib/features/splash',
+  'lib/features/language',
+  'lib/features/auth',
+  'lib/features/onboarding',
+  'lib/features/security',
+  'lib/features/update_required',
 ];
 
 /// Every pair written beside a screen with `tr(context, english, hindi)` in

@@ -7,6 +7,9 @@ import '../../l10n/l10n.dart';
 import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/fade_button.dart';
+import '../../widgets/headline_text.dart';
+import '../../widgets/student_cards.dart';
+import '../../widgets/student_page.dart';
 import 'bloc/language_bloc.dart';
 
 /// Language (student_app #1, item 8): English or Hindi.
@@ -14,85 +17,56 @@ import 'bloc/language_bloc.dart';
 /// Shown before anything else on the first launch, and from the welcome
 /// screen or the Developer menu later. A tap switches the whole app at once
 /// and saves the choice; Continue moves on.
+///
+/// The rvm-ds@1 template look (#102): the dark app bar, the heading and its
+/// line, the two languages as check rows in one card (the chosen one's
+/// round mark filled), and Continue as the screen's one fade. The back
+/// arrow shows only when there is somewhere to go back to.
 class LanguageScreen extends StatelessWidget {
   const LanguageScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final text = Theme.of(context).textTheme;
     final canGoBack = context.canPop();
     return BlocBuilder<LanguageBloc, LanguageState>(
       builder: (context, state) {
+        final names = [
+          for (final language in AppLanguage.values) language.endonym,
+        ];
         return Scaffold(
-          appBar: canGoBack ? AppBar() : null,
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      RvmSpacing.lg,
-                      canGoBack ? RvmSpacing.sm : RvmSpacing.xl,
-                      RvmSpacing.lg,
-                      RvmSpacing.lg,
-                    ),
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Container(
-                          width: 52,
-                          height: 52,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: context.palette.accentSoft,
-                            borderRadius: BorderRadius.circular(RvmRadii.md),
-                          ),
-                          child: Icon(
-                            Icons.translate_rounded,
-                            color: context.palette.accentDark,
-                          ),
+          appBar: AppBar(
+            title: Text(l10n.profileLanguage),
+            automaticallyImplyLeading: canGoBack,
+          ),
+          body: StudentPageBody(
+            children: [
+              StudentHeading(l10n.languageTitle),
+              StudentParagraph(l10n.languageSubtitle),
+              StudentCard(
+                padding: const EdgeInsets.all(RvmSpacing.sm),
+                child: Column(
+                  children: [
+                    for (final (i, language) in AppLanguage.values.indexed)
+                      LanguageOption(
+                        language: language,
+                        selected: state.language == language,
+                        selectedLabel: l10n.languageSelected,
+                        fitWith: names,
+                        showDivider: i < AppLanguage.values.length - 1,
+                        onTap: () => context.read<LanguageBloc>().add(
+                          LanguageSelected(language),
                         ),
                       ),
-                      const SizedBox(height: RvmSpacing.md + 4),
-                      Text(l10n.languageTitle, style: text.headlineMedium),
-                      const SizedBox(height: RvmSpacing.sm),
-                      Text(
-                        l10n.languageSubtitle,
-                        style: text.bodyLarge?.copyWith(
-                          color: context.palette.fg2,
-                        ),
-                      ),
-                      const SizedBox(height: RvmSpacing.lg),
-                      for (final language in AppLanguage.values) ...[
-                        _LanguageOption(
-                          language: language,
-                          selected: state.language == language,
-                          selectedLabel: l10n.languageSelected,
-                          onTap: () => context.read<LanguageBloc>().add(
-                            LanguageSelected(language),
-                          ),
-                        ),
-                        const SizedBox(height: RvmSpacing.sm + 4),
-                      ],
-                    ],
-                  ),
+                  ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    RvmSpacing.lg,
-                    0,
-                    RvmSpacing.lg,
-                    RvmSpacing.md,
-                  ),
-                  // The screen's one main action.
-                  child: StudentFadeButton(
-                    onPressed: () => _continue(context, state),
-                    child: Text(l10n.languageContinue),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              // The screen's one main action.
+              StudentFadeButton(
+                onPressed: () => _continue(context, state),
+                child: Text(l10n.languageContinue),
+              ),
+            ],
           ),
         );
       },
@@ -117,12 +91,20 @@ class LanguageScreen extends StatelessWidget {
   }
 }
 
-class _LanguageOption extends StatelessWidget {
-  const _LanguageOption({
+/// One language as a check row (rvm-ds@1 `.row` with `.check.radio`): its
+/// own name at 700 and, at the end, the round mark, filled for the chosen
+/// language. It is read as one button in a group of which one is chosen,
+/// "Selected" for the chosen one.
+@visibleForTesting
+class LanguageOption extends StatelessWidget {
+  const LanguageOption({
+    super.key,
     required this.language,
     required this.selected,
     required this.selectedLabel,
     required this.onTap,
+    this.fitWith,
+    this.showDivider = false,
   });
 
   final AppLanguage language;
@@ -130,9 +112,49 @@ class _LanguageOption extends StatelessWidget {
   final String selectedLabel;
   final VoidCallback onTap;
 
+  /// The names this one shares its size with at large text.
+  final Iterable<String>? fitWith;
+
+  /// A hairline under the row, for every row but the last.
+  final bool showDivider;
+
+  /// The round mark's size (rvm-ds@1 `.check`).
+  static const markSize = 24.0;
+
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(RvmRadii.md);
+    Widget row = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.sm),
+      child: ConstrainedBox(
+        // 56 with the padding above and below.
+        constraints: const BoxConstraints(minHeight: 56 - 2 * RvmSpacing.sm),
+        child: Row(
+          children: [
+            Expanded(
+              child: WholeWordsText(
+                language.endonym,
+                style: Theme.of(context).textTheme.titleSmall,
+                fitWith: fitWith,
+              ),
+            ),
+            const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+            _RadioMark(selected: selected),
+          ],
+        ),
+      ),
+    );
+    if (showDivider) {
+      row = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+            child: Divider(),
+          ),
+        ],
+      );
+    }
     return Semantics(
       button: true,
       selected: selected,
@@ -140,53 +162,47 @@ class _LanguageOption extends StatelessWidget {
       label: language.endonym,
       value: selected ? selectedLabel : null,
       excludeSemantics: true,
-      child: Material(
-        color: selected ? context.palette.accentTint : context.palette.surface,
-        // The chosen language shows by its border and tick, so both reach
-        // 3:1: accentDark is ink on light (the orange is 2.74:1 on white)
-        // and the orange on dark.
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(
-            color: selected
-                ? context.palette.accentDark
-                : context.palette.border,
-            width: selected ? 1.6 : 1,
-          ),
-        ),
-        child: InkWell(
-          borderRadius: radius,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: RvmSpacing.md + 2,
-                vertical: RvmSpacing.md,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      language.endonym,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  const SizedBox(width: RvmSpacing.sm),
-                  Icon(
-                    selected
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    color: selected
-                        ? context.palette.accentDark
-                        : context.palette.fg3,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      // The row's own tap is left out with the rest of its reading, so the
+      // screen reader's tap is given here.
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(StudentRadii.md),
+        child: row,
       ),
+    );
+  }
+}
+
+/// The round mark (`.check.radio`): a 2 px ring on the page colour, and for
+/// the chosen language a dot inside. Both are in the focus ring's colour,
+/// which reaches 3:1 on the card: ink on light (the orange is 2.74:1 on
+/// white), the orange on dark.
+class _RadioMark extends StatelessWidget {
+  const _RadioMark({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final ink = selected ? palette.focusRing : palette.fg1;
+    return Container(
+      width: LanguageOption.markSize,
+      height: LanguageOption.markSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: palette.bg,
+        border: Border.all(color: ink, width: 2),
+      ),
+      child: selected
+          ? Container(
+              width: LanguageOption.markSize / 2,
+              height: LanguageOption.markSize / 2,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+            )
+          : null,
     );
   }
 }

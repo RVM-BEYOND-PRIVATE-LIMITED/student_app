@@ -9,6 +9,11 @@ import '../../widgets/states.dart';
 
 /// The splash (student_app #1): the logo while the session is restored and
 /// the version checked. The router moves on once the launch state is known.
+///
+/// The rvm-ds@1 look (#102): the logo, the product name and today's line on
+/// the flat shell. No spinner and no moving dots: the logo and the name
+/// fade in once (320 ms on the design system's easing), and with less
+/// motion they are simply there.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
@@ -27,12 +32,23 @@ class SplashScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const RvmMark(size: 168),
-                  const SizedBox(height: RvmSpacing.lg + 4),
-                  const StudentWordmark(size: 30),
+                  const SplashLogoFade(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        RvmMark(size: 168),
+                        SizedBox(height: RvmSpacing.lg + 4),
+                        // The name is part of the logo lockup: at large
+                        // text on a narrow phone it shrinks to the width
+                        // rather than break the word.
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: StudentWordmark(size: 30),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: RvmSpacing.lg),
-                  const _DotProgress(),
-                  const SizedBox(height: RvmSpacing.sm + 4),
                   Text(
                     l10n.splashLoading,
                     textAlign: TextAlign.center,
@@ -51,28 +67,37 @@ class SplashScreen extends StatelessWidget {
   }
 }
 
-/// Three dots that light in turn; still when the phone asks for less motion.
-class _DotProgress extends StatefulWidget {
-  const _DotProgress();
+/// Fades [child] in once, 320 ms on the design system's easing (rvm-ds@1
+/// motion `slow`), when it first shows. When the phone asks for less motion
+/// it shows at once, also if that changes while the fade runs. The screen
+/// reader reads [child] from the start.
+class SplashLogoFade extends StatefulWidget {
+  const SplashLogoFade({super.key, required this.child});
+
+  final Widget child;
 
   @override
-  State<_DotProgress> createState() => _DotProgressState();
+  State<SplashLogoFade> createState() => _SplashLogoFadeState();
 }
 
-class _DotProgressState extends State<_DotProgress>
+class _SplashLogoFadeState extends State<SplashLogoFade>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: StudentMotion.slow,
+  );
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: StudentMotion.easing,
   );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.stop();
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
+      _controller.value = 1;
+    } else if (_controller.isDismissed) {
+      _controller.forward();
     }
   }
 
@@ -83,31 +108,9 @@ class _DotProgressState extends State<_DotProgress>
   }
 
   @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final active = (_controller.value * 3).floor() % 3;
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < 3; i++)
-                Container(
-                  width: 7,
-                  height: 7,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: i == active
-                        ? context.palette.accent
-                        : context.palette.white.withValues(alpha: 0.25),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _opacity,
+    alwaysIncludeSemantics: true,
+    child: widget.child,
+  );
 }
