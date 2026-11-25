@@ -1751,8 +1751,10 @@ class _VisitorScreenState extends State<VisitorScreen> {
 ///
 /// Grey blocks while the module's gate is read; then the page, whose
 /// payout account and proofs each show a grey block while they load and
-/// their own error with Try again. A module the server keeps off says so
-/// (Check again); any other refusal of the gate is the error state.
+/// their own error with Try again. A saved account or a sent proof reads
+/// only its own part again; the rest of the page stays. A module the
+/// server keeps off says so (Check again); any other refusal of the gate
+/// is the error state.
 class PlacementScreen extends StatefulWidget {
   const PlacementScreen({super.key, this.openProof = false});
 
@@ -1814,13 +1816,30 @@ class _PlacementScreenState extends State<PlacementScreen> {
     }
   }
 
-  void _reload() => setState(() {
+  /// Reads the gate again, with the two parts, from the gate's error or off
+  /// state (Try again, Check again): no page is on screen there, so its
+  /// grey blocks show while the gate is read. The page itself never reads
+  /// the gate again: once it shows, a save or a send reads again only the
+  /// part it changed ([_reloadPayout], [_reloadProofs]), so the code, the
+  /// other part, Proof and the scroll stay where they are.
+  void _retryGate() => setState(() {
     _gateDone = false;
     _gateFailure = null;
-    _referral = null;
     _proofs = _loadProofs();
     _payout = _loadPayout();
     _loadReferral().ignore();
+  });
+
+  /// The payout account read again (after a save, or its own Try again):
+  /// only its part shows a grey block meanwhile.
+  void _reloadPayout() => setState(() {
+    _payout = _loadPayout();
+  });
+
+  /// The proofs read again (after a send, or their own Try again): only
+  /// their part shows a grey block meanwhile.
+  void _reloadProofs() => setState(() {
+    _proofs = _loadProofs();
   });
 
   Future<void> _shareReferral(String code, String? link) async {
@@ -1940,7 +1959,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
       );
       return;
     }
-    _reload();
+    _reloadPayout();
   }
 
   Future<void> _sendProof() async {
@@ -2054,7 +2073,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
       _toastError(failure);
       return;
     }
-    _reload();
+    _reloadProofs();
   }
 
   void _toast(String text) {
@@ -2092,7 +2111,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
       ),
       final Failure failure => (
         'failure',
-        StudentErrorState(failure: failure, onRetry: _reload),
+        StudentErrorState(failure: failure, onRetry: _retryGate),
       ),
       null => ('placement', _content()),
     };
@@ -2127,7 +2146,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
       size: StudentButtonSize.md,
       expand: false,
     ),
-    onPressed: _reload,
+    onPressed: _retryGate,
     child: WholeWordsText(
       tr(context, 'Check again', 'फिर देखें'),
       textAlign: TextAlign.center,
@@ -2231,12 +2250,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
     if (s.connectionState == ConnectionState.waiting) return const _PartBlock();
     final (data, failure) = s.data ?? (null, null);
     if (failure != null) {
-      return StudentSectionError(
-        failure: failure,
-        onRetry: () => setState(() {
-          _payout = _loadPayout();
-        }),
-      );
+      return StudentSectionError(failure: failure, onRetry: _reloadPayout);
     }
     final account = data?['account'];
     final row = account is Map ? account : null;
@@ -2272,12 +2286,7 @@ class _PlacementScreenState extends State<PlacementScreen> {
     if (s.connectionState == ConnectionState.waiting) return const _PartBlock();
     final (data, failure) = s.data ?? (null, null);
     if (failure != null) {
-      return StudentSectionError(
-        failure: failure,
-        onRetry: () => setState(() {
-          _proofs = _loadProofs();
-        }),
-      );
+      return StudentSectionError(failure: failure, onRetry: _reloadProofs);
     }
     final rows = (data?['proofs'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:core_network/core_network.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,11 +64,78 @@ ModuleApi _api({
   ModuleReply? referral,
   ModuleReply? payout,
   ModuleReply? proofs,
-}) => ModuleApi({
+}) => _UploadApi({
   _referral: referral ?? const ModuleReply.ok(_referralBody),
   _payout: payout ?? const ModuleReply.ok(_account),
   _proofs: proofs ?? const ModuleReply.ok(_proofList),
 });
+
+/// [ModuleApi] that also takes a proof's upload: its fields are recorded
+/// in [uploads] and the server takes it.
+class _UploadApi extends ModuleApi {
+  _UploadApi(super.replies);
+
+  final uploads = <Map<String, String>>[];
+
+  @override
+  Future<(Map<String, dynamic>?, Failure?)> tryUploadMultipart({
+    required String path,
+    required Map<String, String> fields,
+    required String filePath,
+    String fileField = 'file',
+  }) async {
+    uploads.add(fields);
+    return (<String, dynamic>{}, null);
+  }
+}
+
+/// The phone's file chooser, which hands back one letter.
+class _LetterPicker extends FilePicker {
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    dynamic Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async => FilePickerResult([
+    PlatformFile(name: 'offer.pdf', size: 2048, path: '/letters/offer.pdf'),
+  ]);
+}
+
+/// The text field under the field labelled [label].
+Finder _field(String label) => find.descendant(
+  of: find.ancestor(of: find.text(label), matching: find.byType(StudentField)),
+  matching: find.byType(TextField),
+);
+
+/// What must stay on screen while one part is read again after a save or
+/// a send: the code, the other part's rows and Proof, and no grey page.
+void _expectPageStays(WidgetTester tester, {required String otherRow}) {
+  expect(find.byType(SkeletonList), findsNothing);
+  expect(find.text('RVM-RAVI-2026'), findsOneWidget);
+  expect(find.text(otherRow), findsOneWidget);
+  expect(find.byType(StudentFadeButton), findsOneWidget);
+}
+
+/// The page's own scroll (the dialogs are closed).
+ScrollPosition _pageScroll(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(StudentPageBody),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    )
+    .position;
 
 /// student_app #102, Placement and referral's rvm-ds@1 template pass: the
 /// referral code as the h2 with Copy link and Share as text buttons, the
@@ -191,6 +259,114 @@ void main() {
     expect(api.readsOf(_payout), 2);
     expect(api.readsOf(_referral), 1);
     expect(find.text('UPI · Ravi Kumar · ••••4321'), findsOneWidget);
+  });
+
+  testWidgets('a saved payout account reads only that part again: the code, '
+      'the proofs, Proof and the scroll stay, no grey page', (tester) async {
+    final api = await openModule(
+      tester,
+      const PlacementScreen(),
+      _api(payout: const ModuleReply.ok({'account': null})),
+      look: PageLook.englishLarge,
+    );
+    await tester.ensureVisible(find.text('Add'));
+    await tester.pumpAndSettle();
+    final scrolled = _pageScroll(tester).pixels;
+    expect(scrolled, greaterThan(0), reason: 'the page scrolls at 3x');
+
+    // Whatever is read next is held open.
+    final hold = Completer<void>();
+    api.replies[_referral] = ModuleReply.ok(_referralBody, hold: hold);
+    api.replies[_payout] = ModuleReply.ok(_account, hold: hold);
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_field('Account holder name'), 'Ravi Kumar');
+    await tester.enterText(_field('UPI ID'), 'ravi@upi');
+    // The field brings its caret into view first; then down to Save.
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(api.bodiesTo(_payout), [
+      {'kind': 'upi', 'holder_name': 'Ravi Kumar', 'upi_id': 'ravi@upi'},
+    ]);
+    expect(api.readsOf(_referral), 1);
+    expect(api.readsOf(_payout), 2);
+    expect(api.readsOf(_proofs), 1);
+    _expectPageStays(tester, otherRow: 'Precision Tools · CNC operator');
+    expect(find.text('No account yet.'), findsNothing, reason: 'being read');
+    expect(_pageScroll(tester).pixels, scrolled);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('UPI · Ravi Kumar · ••••4321'), findsOneWidget);
+    expect(_pageScroll(tester).pixels, scrolled);
+  });
+
+  testWidgets('a sent proof reads only the proofs again: the code, the '
+      'payout account and Proof stay, no grey page', (tester) async {
+    // Tests have no file chooser of their own (none is set up to put back).
+    FilePicker.platform = _LetterPicker();
+    final api =
+        await openModule(tester, const PlacementScreen(), _api()) as _UploadApi;
+
+    final hold = Completer<void>();
+    api.replies[_referral] = ModuleReply.ok(_referralBody, hold: hold);
+    api.replies[_proofs] = ModuleReply.ok(_proofList, hold: hold);
+    await tester.tap(find.byType(StudentFadeButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(_field('Company'), 'Precision Tools');
+    await tester.enterText(_field('Role'), 'CNC operator');
+    await tester.enterText(_field('Monthly salary (₹)'), '18000');
+    await tester.tap(_field('Joining date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose letter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Letter chosen'), findsOneWidget);
+    await tester.tap(find.text('Send'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(api.uploads, hasLength(1));
+    expect(api.uploads.single['company_name'], 'Precision Tools');
+    expect(api.uploads.single['salary_paise'], '1800000');
+    expect(api.readsOf(_referral), 1);
+    expect(api.readsOf(_payout), 1);
+    expect(api.readsOf(_proofs), 2);
+    _expectPageStays(tester, otherRow: 'UPI · Ravi Kumar · ••••4321');
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Precision Tools · CNC operator'), findsOneWidget);
+  });
+
+  testWidgets('Try again on a gate that could not be read: grey blocks '
+      'while it is read again, then the page', (tester) async {
+    final api = await openModule(
+      tester,
+      const PlacementScreen(),
+      _api(referral: const ModuleReply.refused(NoConnectionFailure())),
+    );
+    expect(find.byType(StudentErrorState), findsOneWidget);
+    expect(find.byType(StudentFadeButton), findsNothing);
+
+    final hold = Completer<void>();
+    api.replies[_referral] = ModuleReply.ok(_referralBody, hold: hold);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.byType(SkeletonList), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(api.readsOf(_referral), 2);
+    expect(find.text('RVM-RAVI-2026'), findsOneWidget);
+    expect(find.byType(StudentFadeButton), findsOneWidget);
   });
 
   testWidgets('switched off: the empty state, Check again as the outline '
