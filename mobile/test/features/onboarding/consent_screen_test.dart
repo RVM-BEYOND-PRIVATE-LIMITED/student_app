@@ -19,6 +19,7 @@ import 'package:rvm_student/widgets/student_form.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
+import '../../support/screen.dart';
 
 class _MockAuth extends MockBloc<AuthEvent, AuthState> implements AuthBloc {}
 
@@ -238,6 +239,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SkeletonList), findsNothing);
     expect(find.byType(StudentCheckRow), findsNWidgets(3));
+  });
+
+  testWidgets('at three times text the three ticks share one size', (
+    tester,
+  ) async {
+    await open(tester, look: PageLook.englishLarge);
+    final scales = <double>{};
+    for (final title in ['I am 18 or above', 'Required', 'Optional']) {
+      final row = tick(title);
+      await tester.scrollUntilVisible(
+        row,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      for (final text in tester.widgetList<Text>(
+        find.descendant(of: row, matching: find.byType(Text)),
+      )) {
+        scales.add(text.textScaler!.scale(10));
+      }
+    }
+    expect(scales, hasLength(1));
+    // Larger than the normal size, and no word split.
+    expect(scales.single, greaterThan(10));
+    expect(wordsSplitOnScreen(tester), isEmpty);
   });
 
   for (final look in PageLook.values) {

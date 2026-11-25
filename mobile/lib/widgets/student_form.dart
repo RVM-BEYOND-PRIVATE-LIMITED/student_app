@@ -50,7 +50,9 @@ class StudentField extends StatelessWidget {
 ///
 /// At least 56 high. At large text on a narrow phone its words wrap
 /// between them, never through one ([wholeWordsScaler]): the title and the
-/// line take one size, so the line never outgrows the title.
+/// line take one size, so the line never outgrows the title. Rows of one
+/// list pass the list's titles and lines ([fitTitlesWith],
+/// [fitDetailsWith]) so that every row has the same size.
 class StudentCheckRow extends StatelessWidget {
   const StudentCheckRow({
     super.key,
@@ -61,6 +63,8 @@ class StudentCheckRow extends StatelessWidget {
     this.titleStyle,
     this.detailStyle,
     this.showDivider = false,
+    this.fitTitlesWith,
+    this.fitDetailsWith,
   });
 
   final bool value;
@@ -79,6 +83,10 @@ class StudentCheckRow extends StatelessWidget {
 
   /// A hairline under the row, for every row but the last in a card.
   final bool showDivider;
+
+  /// The titles and the lines of the rows this one shares a list with.
+  final Iterable<String>? fitTitlesWith;
+  final Iterable<String>? fitDetailsWith;
 
   /// Material's check box with its tap area shrunk to the box's own 40.
   static const _checkWidth = 40.0;
@@ -102,17 +110,17 @@ class StudentCheckRow extends StatelessWidget {
             final width = constraints.maxWidth - _checkWidth - _gap;
             var scaler = wholeWordsScaler(
               context,
-              texts: [title],
+              texts: [title, ...?fitTitlesWith],
               style: titleLook,
               width: width,
             );
             final line = detail;
-            if (line != null) {
+            if (line != null || fitDetailsWith != null) {
               scaler = smallerTextScaler(
                 scaler,
                 wholeWordsScaler(
                   context,
-                  texts: [line],
+                  texts: [?line, ...?fitDetailsWith],
                   style: lineLook,
                   width: width,
                 ),

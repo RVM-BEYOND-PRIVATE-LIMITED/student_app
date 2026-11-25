@@ -62,6 +62,17 @@ class _ConsentView extends StatelessWidget {
           final bloc = context.read<ConsentBloc>();
           final shareProfile = state.shareProfileText;
           final marketing = state.marketingText;
+          // The ticks are one list: at large text they share one size.
+          final titles = [
+            l10n.consentAgeTitle,
+            if (shareProfile != null) l10n.consentRequired,
+            if (marketing != null) l10n.consentOptional,
+          ];
+          final lines = [
+            l10n.consentAgeBody,
+            ?shareProfile?.text,
+            ?marketing?.text,
+          ];
           return Scaffold(
             appBar: AppBar(title: Text(l10n.consentTitle)),
             body: state.loading
@@ -85,6 +96,8 @@ class _ConsentView extends StatelessWidget {
                             bloc.add(ConsentAgeChanged(value)),
                         title: l10n.consentAgeTitle,
                         subtitle: l10n.consentAgeBody,
+                        fitTitlesWith: titles,
+                        fitLinesWith: lines,
                       ),
                       if (shareProfile != null)
                         ConsentTick(
@@ -93,6 +106,8 @@ class _ConsentView extends StatelessWidget {
                               bloc.add(ConsentShareProfileChanged(value)),
                           title: l10n.consentRequired,
                           subtitle: shareProfile.text,
+                          fitTitlesWith: titles,
+                          fitLinesWith: lines,
                         ),
                       if (marketing != null)
                         ConsentTick(
@@ -101,6 +116,8 @@ class _ConsentView extends StatelessWidget {
                               bloc.add(ConsentMarketingChanged(value)),
                           title: l10n.consentOptional,
                           subtitle: marketing.text,
+                          fitTitlesWith: titles,
+                          fitLinesWith: lines,
                         ),
                       if (state.failure != null)
                         Semantics(
@@ -141,12 +158,18 @@ class ConsentTick extends StatelessWidget {
     required this.onChanged,
     required this.title,
     required this.subtitle,
+    this.fitTitlesWith,
+    this.fitLinesWith,
   });
 
   final bool value;
   final ValueChanged<bool> onChanged;
   final String title;
   final String subtitle;
+
+  /// The other ticks' words, so that at large text all share one size.
+  final Iterable<String>? fitTitlesWith;
+  final Iterable<String>? fitLinesWith;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +180,8 @@ class ConsentTick extends StatelessWidget {
         onChanged: onChanged,
         title: title,
         detail: subtitle,
+        fitTitlesWith: fitTitlesWith,
+        fitDetailsWith: fitLinesWith,
         // The line is what the student agrees to: body size, not the row's
         // 13 px hint.
         detailStyle: Theme.of(

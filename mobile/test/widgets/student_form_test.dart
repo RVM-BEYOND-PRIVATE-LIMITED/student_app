@@ -129,6 +129,37 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('rows of one list share one size at large text', (
+      tester,
+    ) async {
+      const titles = ['Morning', 'Apprenticeships'];
+      await pump(
+        tester,
+        [
+          for (final title in titles)
+            StudentCheckRow(
+              value: false,
+              onChanged: (_) {},
+              title: title,
+              fitTitlesWith: titles,
+            ),
+        ],
+        size: const Size(320, 568),
+        textScale: 3,
+      );
+      final scales = {
+        for (final text in tester.widgetList<Text>(
+          find.descendant(
+            of: find.byType(StudentCheckRow),
+            matching: find.byType(Text),
+          ),
+        ))
+          text.textScaler!.scale(10),
+      };
+      expect(scales, hasLength(1));
+      expect(wordsSplitOnScreen(tester), isEmpty);
+    });
+
     testWidgets('at three times text on a 320 phone no word is split and '
         'nothing overflows', (tester) async {
       await pump(
