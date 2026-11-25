@@ -8,6 +8,7 @@ import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/states.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 import 'package:rvm_student/widgets/student_list.dart';
+import 'package:rvm_student/widgets/student_page.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
@@ -113,9 +114,9 @@ ModuleApi _api([Map<String, ModuleReply> changes = const {}]) => ModuleApi({
 
 /// student_app #102, Learning's rvm-ds@1 template pass: each part its
 /// title (h3) over its rows in one card, in today's order; a class's Join
-/// as the dark pill, a fee hold as the crimson pill; a part that could not
-/// be read says why under its title with Try again; every part off is the
-/// empty state with Check again.
+/// as the dark pill, a fee hold as the plain pill (as a locked video's
+/// reason); a part that could not be read says why under its title with
+/// Try again; every part off is the empty state with Check again.
 void main() {
   setUpAll(loadBundledFonts);
 
@@ -162,7 +163,7 @@ void main() {
   });
 
   testWidgets('a class that can be joined: Join as the dark pill, which '
-      'opens the class; a fee hold: the crimson pill and Pay fees', (
+      'opens the class; a fee hold: the plain pill and Pay fees', (
     tester,
   ) async {
     await openModule(tester, const LearningScreen(), _api(), routes: ['/fees']);
@@ -171,7 +172,9 @@ void main() {
       matching: find.bySubtype<FilledButton>(),
     );
     expect(join, findsOneWidget);
-    expect(pillTone(tester, 'Fees are on hold.'), StudentPillTone.bad);
+    // One look for both fee holds: the class's and a video's.
+    expect(pillTone(tester, 'Fees are on hold.'), StudentPillTone.neutral);
+    expect(pillTone(tester, 'Fees pending'), StudentPillTone.neutral);
     await tester.tap(find.text('Pay fees'));
     await tester.pumpAndSettle();
     expect(find.text('/fees'), findsOneWidget);
@@ -206,12 +209,70 @@ void main() {
       topOf(tester, line),
       greaterThan(topOf(tester, find.text('Test scores'))),
     );
+    // Not linked yet is about the student: a retry now cannot change it,
+    // so Try again is the text button, not the error's dark pill.
+    expect(
+      find.ancestor(
+        of: find.text('Try again'),
+        matching: find.bySubtype<TextButton>(),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('Try again'),
+        matching: find.bySubtype<FilledButton>(),
+      ),
+      findsNothing,
+    );
     api.replies[_scores] = const ModuleReply.ok(_scoreList);
     await tester.ensureVisible(find.text('Try again'));
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(api.readsOf(_scores), 2);
     expect(find.text('Overall: 82%'), findsOneWidget);
+  });
+
+  testWidgets('a part the server could not answer: Try again as the dark '
+      'pill; interview prep not open to a visitor yet: the text button', (
+    tester,
+  ) async {
+    const notEligible = ModuleReply.refused(
+      BadResponseFailure('x', statusCode: 403, code: 'NOT_ELIGIBLE'),
+    );
+    await openModule(
+      tester,
+      const LearningScreen(),
+      _api({
+        _scores: const ModuleReply.refused(NoConnectionFailure()),
+        _packs: notEligible,
+        _daily: notEligible,
+        _mock: notEligible,
+      }),
+    );
+    Finder againIn(String heading, Finder button) => find.descendant(
+      of: find.ancestor(
+        of: find.text(heading),
+        matching: find.byType(StudentStack),
+      ),
+      matching: find.ancestor(of: find.text('Try again'), matching: button),
+    );
+    expect(
+      againIn('Test scores', find.bySubtype<FilledButton>()),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Interview prep opens once you are a registered student.'),
+      findsOneWidget,
+    );
+    expect(
+      againIn('Interview packs', find.bySubtype<TextButton>()),
+      findsOneWidget,
+    );
+    expect(
+      againIn('Interview packs', find.bySubtype<FilledButton>()),
+      findsNothing,
+    );
   });
 
   testWidgets('every part off: the empty state, Check again as the outline '
@@ -253,6 +314,23 @@ void main() {
   for (final look in PageLook.values) {
     testWidgets('fits: ${look.label}', (tester) async {
       await openModule(tester, const LearningScreen(), _api(), look: look);
+      await expectPageFits(tester, look);
+    });
+
+    testWidgets('fits with both kinds of Try again: ${look.label}', (
+      tester,
+    ) async {
+      await openModule(
+        tester,
+        const LearningScreen(),
+        _api({
+          _classes: const ModuleReply.refused(NoConnectionFailure()),
+          _scores: const ModuleReply.refused(
+            BadResponseFailure('x', statusCode: 409, code: 'NOT_LINKED'),
+          ),
+        }),
+        look: look,
+      );
       await expectPageFits(tester, look);
     });
   }

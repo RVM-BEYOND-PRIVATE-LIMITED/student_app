@@ -2567,9 +2567,11 @@ class _LearningScreenState extends State<LearningScreen> {
   );
 
   /// The online classes: the batch and the day, the hours and the state
-  /// under them, a fee hold as the crimson pill; Join (the dark pill with
-  /// its camera) at the end when the class can be joined, or Pay fees when
-  /// the fees hold it.
+  /// under them, a fee hold as its pill (the plain one, as a locked
+  /// video's reason: one look for both fee holds; crimson is kept for
+  /// errors and what was missed); Join (the dark pill with its camera) at
+  /// the end when the class can be joined, or Pay fees when the fees hold
+  /// it.
   Widget? _classesPart(Map<String, dynamic> classes) {
     final rows = (classes['classes'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
@@ -2634,7 +2636,6 @@ class _LearningScreenState extends State<LearningScreen> {
       pill: feeHold
           ? StudentPill(
               label: tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
-              tone: StudentPillTone.bad,
             )
           : null,
       end: end,
@@ -2774,10 +2775,18 @@ class _LearningScreenState extends State<LearningScreen> {
   }
 
   /// A part that could not be read: its title, then why in a row with Try
-  /// again (the dark pill at the medium size, as every error's) at its
-  /// end.
+  /// again at its end: the dark pill at the medium size, as every error's,
+  /// or, when the server's answer is about the student (not a registered
+  /// student yet, not linked yet) and a retry now cannot change it, the
+  /// text button, as before the template pass.
   Widget _noticePart(String heading, LearningPart part) {
     final failure = part.failure;
+    final aboutStudent =
+        failure?.code == 'NOT_ELIGIBLE' || failure?.code == 'NOT_LINKED';
+    final again = WholeWordsText(
+      tr(context, 'Try again', 'फिर कोशिश करें'),
+      textAlign: TextAlign.center,
+    );
     final text = failure?.code == 'NOT_ELIGIBLE'
         ? tr(
             context,
@@ -2796,19 +2805,18 @@ class _LearningScreenState extends State<LearningScreen> {
     return _section(heading, [
       StudentListRow(
         lines: [text],
-        end: FilledButton.icon(
-          style: StudentButtonStyles.dark(
-            context,
-            size: StudentButtonSize.md,
-            expand: false,
-          ),
-          onPressed: _reload,
-          icon: const Icon(Icons.refresh_rounded),
-          label: WholeWordsText(
-            tr(context, 'Try again', 'फिर कोशिश करें'),
-            textAlign: TextAlign.center,
-          ),
-        ),
+        end: aboutStudent
+            ? TextButton(onPressed: _reload, child: again)
+            : FilledButton.icon(
+                style: StudentButtonStyles.dark(
+                  context,
+                  size: StudentButtonSize.md,
+                  expand: false,
+                ),
+                onPressed: _reload,
+                icon: const Icon(Icons.refresh_rounded),
+                label: again,
+              ),
       ),
     ]);
   }
