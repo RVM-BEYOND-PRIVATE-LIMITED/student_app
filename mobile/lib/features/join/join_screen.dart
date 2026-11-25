@@ -23,8 +23,11 @@ import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/fade_button.dart';
+import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_form.dart';
+import '../../widgets/student_page.dart';
 import '../modules/api_list_screen.dart';
 
 /// Joining (#3): the courses the app sells, the undertaking, the ID, the
@@ -994,324 +997,13 @@ class _JoinScreenState extends State<JoinScreen> {
                 for (final branch in branches) {
                   if (branch.id == _branchId) selectedBranch = branch;
                 }
-                return ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.lg),
+                return StudentPageBody(
                   children: [
-                    Text(
-                      tr(context, 'Referral code', 'रेफ़रल कोड'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _referral,
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: InputDecoration(
-                              hintText: tr(
-                                context,
-                                'A friend\'s code',
-                                'किसी मित्र का कोड',
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _applyReferral,
-                          // The button theme's minimum width is infinite, which
-                          // is invalid beside the Expanded text field. Beside
-                          // another control a pill keeps 8 either side
-                          // (rvm-ds@1 `.hstack > .btn`), so it fits a narrow
-                          // phone at large text.
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 48),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: RvmSpacing.sm,
-                            ),
-                          ),
-                          child: Text(tr(context, 'Apply', 'लागू करें')),
-                        ),
-                      ],
-                    ),
-                    if (_discountPaise != null) ...[
-                      const SizedBox(height: RvmSpacing.sm),
-                      StudentNote(
-                        '${tr(context, 'Discount', 'छूट')}: ${money(_discountPaise!)}',
-                        tone: StudentNoteTone.good,
-                      ),
-                    ],
-                    const SizedBox(height: RvmSpacing.md),
-                    if (registration == null) ...[
-                      Text(
-                        tr(context, 'Choose a course', 'कोर्स चुनें'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      for (final course in courses)
-                        CheckboxListTile(
-                          value: _courses.contains(course.id),
-                          title: Text(course.name),
-                          subtitle: Text(money(course.pricePaise)),
-                          onChanged: (on) => setState(() {
-                            if (on == true) {
-                              _courses.add(course.id);
-                            } else {
-                              _courses.remove(course.id);
-                            }
-                          }),
-                        ),
-                      DropdownButtonFormField<int>(
-                        initialValue: _branchId,
-                        decoration: InputDecoration(
-                          labelText: tr(context, 'Centre', 'सेंटर'),
-                        ),
-                        items: [
-                          for (final branch in branches)
-                            DropdownMenuItem(
-                              value: branch.id,
-                              child: Text(branch.name),
-                            ),
-                        ],
-                        onChanged: (value) => setState(() => _branchId = value),
-                      ),
-                      if (selectedBranch?.phoneUri != null)
-                        TextButton.icon(
-                          onPressed: () => launchUrl(selectedBranch!.phoneUri!),
-                          icon: const Icon(Icons.call_rounded, size: 18),
-                          label: Text(
-                            tr(context, 'Call the centre', 'सेंटर को कॉल करें'),
-                          ),
-                        ),
-                      const SizedBox(height: RvmSpacing.sm),
-                      _field(_name, tr(context, 'Full name', 'पूरा नाम')),
-                      _field(_email, tr(context, 'Email', 'ईमेल')),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: TextField(
-                          controller: _dob,
-                          readOnly: true,
-                          decoration: InputDecoration(
-                            labelText: tr(
-                              context,
-                              'Date of birth',
-                              'जन्म तिथि',
-                            ),
-                            suffixIcon: const Icon(
-                              Icons.calendar_month_rounded,
-                            ),
-                          ),
-                          onTap: _pickDob,
-                        ),
-                      ),
-                      _field(
-                        _current,
-                        tr(context, 'Current address', 'वर्तमान पता'),
-                      ),
-                      _field(
-                        _permanent,
-                        tr(context, 'Permanent address', 'स्थायी पता'),
-                      ),
-                      _field(
-                        _father,
-                        tr(context, "Father's name", 'पिता का नाम'),
-                      ),
-                      _field(
-                        _fatherPhone,
-                        tr(context, "Father's phone", 'पिता का फोन'),
-                      ),
-                      // The form's one main action (before there is a
-                      // registration, nothing else here wears the fade).
-                      StudentFadeButton(
-                        onPressed: _courses.isEmpty ? null : _save,
-                        busy: _busy,
-                        child: Text(
-                          tr(
-                            context,
-                            'Save and continue',
-                            'सहेजें और आगे बढ़ें',
-                          ),
-                        ),
-                      ),
-                    ] else ...[
-                      Text(
-                        tr(context, 'Undertaking', 'वचन'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      TextButton.icon(
-                        onPressed: () => launchUrl(undertaking.videoUri),
-                        icon: const Icon(Icons.play_circle_outline_rounded),
-                        label: Text(
-                          tr(context, 'Watch the video', 'वीडियो देखें'),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          // The button theme sets an infinite minimum width, so
-                          // a button in a Row must be given a bounded share.
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () =>
-                                  _video(undertaking, complete: false),
-                              child: Text(
-                                tr(context, 'Video started', 'वीडियो शुरू'),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed:
-                                  registration.videoStartedAt == null ||
-                                      registration.videoCompletedAt != null ||
-                                      _videoLeft > Duration.zero
-                                  ? null
-                                  : () => _video(undertaking, complete: true),
-                              child: Text(
-                                tr(context, 'Video finished', 'वीडियो पूरा'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_videoLeft > Duration.zero)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: StudentNote(
-                            tr(
-                              context,
-                              'Watch the full video: ${_mmss(_videoLeft)} left.',
-                              'पूरा वीडियो देखें: ${_mmss(_videoLeft)} बाकी।',
-                            ),
-                          ),
-                        ),
-                      for (final term in undertaking.terms)
-                        CheckboxListTile(
-                          value: _terms.contains(term.key),
-                          title: Text(term.text),
-                          onChanged: (on) => setState(() {
-                            if (on == true) {
-                              _terms.add(term.key);
-                            } else {
-                              _terms.remove(term.key);
-                            }
-                          }),
-                        ),
-                      FilledButton(
-                        onPressed: _termsLoaded ? null : _acceptTerms,
-                        child: Text(
-                          tr(context, 'Accept terms', 'शर्तें स्वीकारें'),
-                        ),
-                      ),
-                      const SizedBox(height: RvmSpacing.md),
-                      Text(
-                        tr(context, 'ID document', 'पहचान पत्र'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _idType,
-                        decoration: InputDecoration(
-                          labelText: tr(context, 'ID type', 'पहचान का प्रकार'),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'aadhaar',
-                            child: Text('Aadhaar'),
-                          ),
-                          DropdownMenuItem(value: 'pan', child: Text('PAN')),
-                          DropdownMenuItem(
-                            value: 'voter_id',
-                            child: Text('Voter ID'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'driving_licence',
-                            child: Text('Driving licence'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'passport',
-                            child: Text('Passport'),
-                          ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _idType = value ?? 'aadhaar'),
-                      ),
-                      _field(
-                        _idLast4,
-                        tr(
-                          context,
-                          'Last 4 characters of the ID',
-                          'पहचान के अंतिम 4 अक्षर',
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _uploadId,
-                        icon: const Icon(Icons.upload_file_rounded),
-                        label: Text(
-                          tr(context, 'Upload ID', 'पहचान अपलोड करें'),
-                        ),
-                      ),
-                      const SizedBox(height: RvmSpacing.md),
-                      if (registration.missing.isNotEmpty) ...[
-                        StudentNote(_missingMessage(registration.missing)),
-                        const SizedBox(height: RvmSpacing.sm),
-                      ],
-                      FilledButton(
-                        onPressed:
-                            registration.submitted ||
-                                registration.missing.isNotEmpty
-                            ? null
-                            : _submit,
-                        child: Text(tr(context, 'Submit', 'जमा करें')),
-                      ),
-                      if (registration.submitted) ...[
-                        const SizedBox(height: RvmSpacing.md),
-                        TextButton.icon(
-                          onPressed: _shareUndertaking,
-                          icon: const Icon(Icons.description_outlined),
-                          label: Text(
-                            tr(
-                              context,
-                              'Signed undertaking (PDF)',
-                              'हस्ताक्षरित वचन (PDF)',
-                            ),
-                          ),
-                        ),
-                        ..._joiningPayment(registration),
-                        if (batches.isNotEmpty) ...[
-                          const SizedBox(height: RvmSpacing.md),
-                          Text(
-                            tr(context, 'Choose a batch', 'बैच चुनें'),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          for (final batch in batches)
-                            ModuleCard(
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(batch.courseName),
-                                        Text(
-                                          '${dateText(batch.startDate)} · ${batch.startTime ?? ''}–${batch.endTime ?? ''}',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodySmall,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => _chooseBatch(batch),
-                                    child: Text(tr(context, 'Choose', 'चुनें')),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ],
-                    ],
+                    _referralPart(),
+                    if (registration == null)
+                      ..._registrationForm(courses, branches, selectedBranch)
+                    else
+                      ..._registeredParts(registration, undertaking, batches),
                   ],
                 );
               },
@@ -1319,6 +1011,283 @@ class _JoinScreenState extends State<JoinScreen> {
       ),
     );
   }
+
+  /// The referral code (rvm-ds@1 `.field`, Apply under it as the outline
+  /// pill, as drawn): the field keeps the row's width and Apply its whole
+  /// label at any text size. The discount the reply named shows under them.
+  Widget _referralPart() => StudentStack(
+    children: [
+      StudentField(
+        label: tr(context, 'Referral code', 'रेफ़रल कोड'),
+        child: TextField(
+          controller: _referral,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            hintText: tr(context, 'A friend\'s code', 'किसी मित्र का कोड'),
+            // At large text the hint wraps rather than lose its end.
+            hintMaxLines: 3,
+          ),
+        ),
+      ),
+      OutlinedButton(
+        onPressed: _applyReferral,
+        child: Text(tr(context, 'Apply', 'लागू करें')),
+      ),
+      if (_discountPaise != null)
+        StudentNote(
+          '${tr(context, 'Discount', 'छूट')}: ${money(_discountPaise!)}',
+          tone: StudentNoteTone.good,
+        ),
+    ],
+  );
+
+  /// Before a registration exists: the courses as check rows in a card,
+  /// the centre and the student's details as fields with their labels
+  /// above, and Save and continue, the form's one fade.
+  List<Widget> _registrationForm(
+    List<JoiningCourse> courses,
+    List<Branch> branches,
+    Branch? selectedBranch,
+  ) => [
+    StudentStack(
+      children: [
+        StudentSectionTitle(tr(context, 'Choose a course', 'कोर्स चुनें')),
+        if (courses.isNotEmpty)
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: Column(
+              children: [
+                for (final (i, course) in courses.indexed)
+                  StudentCheckRow(
+                    fitTitlesWith: [for (final c in courses) c.name],
+                    fitDetailsWith: [
+                      for (final c in courses) money(c.pricePaise),
+                    ],
+                    value: _courses.contains(course.id),
+                    onChanged: (on) => setState(() {
+                      if (on) {
+                        _courses.add(course.id);
+                      } else {
+                        _courses.remove(course.id);
+                      }
+                    }),
+                    title: course.name,
+                    detail: money(course.pricePaise),
+                    showDivider: i < courses.length - 1,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    ),
+    StudentStack(
+      children: [
+        StudentField(
+          label: tr(context, 'Centre', 'सेंटर'),
+          child: DropdownButtonFormField<int>(
+            initialValue: _branchId,
+            isExpanded: true,
+            // A long centre name at large text wraps and its row grows,
+            // rather than overflow a fixed height.
+            itemHeight: null,
+            items: [
+              for (final branch in branches)
+                DropdownMenuItem(value: branch.id, child: Text(branch.name)),
+            ],
+            onChanged: (value) => setState(() => _branchId = value),
+          ),
+        ),
+        if (selectedBranch?.phoneUri != null)
+          TextButton.icon(
+            onPressed: () => launchUrl(selectedBranch!.phoneUri!),
+            icon: const Icon(Icons.call_rounded, size: 18),
+            label: Text(
+              tr(context, 'Call the centre', 'सेंटर को कॉल करें'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        _field(_name, tr(context, 'Full name', 'पूरा नाम')),
+        _field(_email, tr(context, 'Email', 'ईमेल')),
+        StudentField(
+          label: tr(context, 'Date of birth', 'जन्म तिथि'),
+          child: TextField(
+            controller: _dob,
+            readOnly: true,
+            decoration: const InputDecoration(
+              suffixIcon: Icon(Icons.calendar_month_rounded),
+            ),
+            onTap: _pickDob,
+          ),
+        ),
+        _field(_current, tr(context, 'Current address', 'वर्तमान पता')),
+        _field(_permanent, tr(context, 'Permanent address', 'स्थायी पता')),
+        _field(_father, tr(context, "Father's name", 'पिता का नाम')),
+        _field(_fatherPhone, tr(context, "Father's phone", 'पिता का फोन')),
+      ],
+    ),
+    // The form's one main action (before there is a registration, nothing
+    // else here wears the fade).
+    StudentFadeButton(
+      onPressed: _courses.isEmpty ? null : _save,
+      busy: _busy,
+      child: Text(tr(context, 'Save and continue', 'सहेजें और आगे बढ़ें')),
+    ),
+  ];
+
+  /// Once a registration exists: the undertaking (the video, its two
+  /// steps, the terms as check rows in a card, Accept terms), the ID, Submit
+  /// and, once submitted, the signed undertaking, the payment part and the
+  /// batches as rows in a card.
+  List<Widget> _registeredParts(
+    Registration registration,
+    Undertaking undertaking,
+    List<BatchOption> batches,
+  ) => [
+    StudentStack(
+      children: [
+        StudentSectionTitle(tr(context, 'Undertaking', 'वचन')),
+        TextButton.icon(
+          onPressed: () => launchUrl(undertaking.videoUri),
+          icon: const Icon(Icons.play_circle_outline_rounded),
+          label: Text(
+            tr(context, 'Watch the video', 'वीडियो देखें'),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        OutlinedButton(
+          onPressed: () => _video(undertaking, complete: false),
+          child: Text(tr(context, 'Video started', 'वीडियो शुरू')),
+        ),
+        OutlinedButton(
+          onPressed:
+              registration.videoStartedAt == null ||
+                  registration.videoCompletedAt != null ||
+                  _videoLeft > Duration.zero
+              ? null
+              : () => _video(undertaking, complete: true),
+          child: Text(tr(context, 'Video finished', 'वीडियो पूरा')),
+        ),
+        if (_videoLeft > Duration.zero)
+          StudentNote(
+            tr(
+              context,
+              'Watch the full video: ${_mmss(_videoLeft)} left.',
+              'पूरा वीडियो देखें: ${_mmss(_videoLeft)} बाकी।',
+            ),
+          ),
+        if (undertaking.terms.isNotEmpty)
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: Column(
+              children: [
+                for (final (i, term) in undertaking.terms.indexed)
+                  StudentCheckRow(
+                    fitTitlesWith: [for (final t in undertaking.terms) t.text],
+                    value: _terms.contains(term.key),
+                    onChanged: (on) => setState(() {
+                      if (on) {
+                        _terms.add(term.key);
+                      } else {
+                        _terms.remove(term.key);
+                      }
+                    }),
+                    title: term.text,
+                    showDivider: i < undertaking.terms.length - 1,
+                  ),
+              ],
+            ),
+          ),
+        FilledButton(
+          onPressed: _termsLoaded ? null : _acceptTerms,
+          child: Text(tr(context, 'Accept terms', 'शर्तें स्वीकारें')),
+        ),
+      ],
+    ),
+    StudentStack(
+      children: [
+        StudentSectionTitle(tr(context, 'ID document', 'पहचान पत्र')),
+        StudentField(
+          label: tr(context, 'ID type', 'पहचान का प्रकार'),
+          child: DropdownButtonFormField<String>(
+            isExpanded: true,
+            itemHeight: null,
+            initialValue: _idType,
+            items: const [
+              DropdownMenuItem(value: 'aadhaar', child: Text('Aadhaar')),
+              DropdownMenuItem(value: 'pan', child: Text('PAN')),
+              DropdownMenuItem(value: 'voter_id', child: Text('Voter ID')),
+              DropdownMenuItem(
+                value: 'driving_licence',
+                child: Text('Driving licence'),
+              ),
+              DropdownMenuItem(value: 'passport', child: Text('Passport')),
+            ],
+            onChanged: (value) => setState(() => _idType = value ?? 'aadhaar'),
+          ),
+        ),
+        _field(
+          _idLast4,
+          tr(context, 'Last 4 characters of the ID', 'पहचान के अंतिम 4 अक्षर'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _uploadId,
+          icon: const Icon(Icons.upload_file_rounded),
+          label: Text(
+            tr(context, 'Upload ID', 'पहचान अपलोड करें'),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    ),
+    StudentStack(
+      children: [
+        if (registration.missing.isNotEmpty)
+          StudentNote(_missingMessage(registration.missing)),
+        FilledButton(
+          onPressed: registration.submitted || registration.missing.isNotEmpty
+              ? null
+              : _submit,
+          child: Text(tr(context, 'Submit', 'जमा करें')),
+        ),
+      ],
+    ),
+    if (registration.submitted) ...[
+      // The signed undertaking as the outline pill (rvm-ds@1 Join).
+      OutlinedButton.icon(
+        onPressed: _shareUndertaking,
+        icon: const Icon(Icons.description_outlined),
+        label: Text(
+          tr(context, 'Signed undertaking (PDF)', 'हस्ताक्षरित वचन (PDF)'),
+          textAlign: TextAlign.center,
+        ),
+      ),
+      // The payment part, as the join fixes built it.
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _joiningPayment(registration),
+      ),
+      if (batches.isNotEmpty)
+        StudentStack(
+          children: [
+            StudentSectionTitle(tr(context, 'Choose a batch', 'बैच चुनें')),
+            StudentCard(
+              padding: const EdgeInsets.all(RvmSpacing.sm),
+              child: Column(
+                children: [
+                  for (final (i, batch) in batches.indexed)
+                    _BatchRow(
+                      batch: batch,
+                      chooseLabel: tr(context, 'Choose', 'चुनें'),
+                      onChoose: () => _chooseBatch(batch),
+                      showDivider: i < batches.length - 1,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+    ],
+  ];
 
   /// The joining payment, from the server's `joining_payment` and payment
   /// terms only: the total, the referral discount the server took off, the
@@ -1378,17 +1347,22 @@ class _JoinScreenState extends State<JoinScreen> {
           ),
         )
       else ...[
-        TextField(
-          controller: _payAmount,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: tr(context, 'Amount to pay (₹)', 'भुगतान राशि (₹)'),
-            helperText: tr(
-              context,
-              'Minimum ${money(payment.minPaise)}, up to ${money(payment.payablePaise)}.',
-              'कम से कम ${money(payment.minPaise)}, अधिकतम ${money(payment.payablePaise)}।',
+        // The label above the box, as on every other field here: at large
+        // text a floating label lay over the discount note above it.
+        StudentField(
+          label: tr(context, 'Amount to pay (₹)', 'भुगतान राशि (₹)'),
+          child: TextField(
+            controller: _payAmount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              helperText: tr(
+                context,
+                'Minimum ${money(payment.minPaise)}, up to ${money(payment.payablePaise)}.',
+                'कम से कम ${money(payment.minPaise)}, अधिकतम ${money(payment.payablePaise)}।',
+              ),
+              // The whole line at large text: the highest amount ends it.
+              helperMaxLines: 8,
             ),
-            helperMaxLines: 3,
           ),
         ),
         if (terms != null) ...[
@@ -1437,11 +1411,61 @@ class _JoinScreenState extends State<JoinScreen> {
     ];
   }
 
-  Widget _field(TextEditingController controller, String label) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: TextField(
-      controller: controller,
-      decoration: InputDecoration(labelText: label),
-    ),
+  /// A text field with its label above (rvm-ds@1 `.field`).
+  Widget _field(TextEditingController controller, String label) => StudentField(
+    label: label,
+    child: TextField(controller: controller),
   );
+}
+
+/// One batch to choose, as a row: the course, its start and its hours
+/// under it, and Choose (the text button) at the end, or under them on a
+/// narrow phone or at large text.
+class _BatchRow extends StatelessWidget {
+  const _BatchRow({
+    required this.batch,
+    required this.chooseLabel,
+    required this.onChoose,
+    required this.showDivider,
+  });
+
+  final BatchOption batch;
+  final String chooseLabel;
+  final VoidCallback onChoose;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    Widget row = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.sm),
+      child: StudentEndOrBelow(
+        main: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            WholeWordsText(batch.courseName, style: text.titleSmall),
+            WholeWordsText(
+              '${dateText(batch.startDate)} · '
+              '${batch.startTime ?? ''}–${batch.endTime ?? ''}',
+              style: text.bodySmall,
+            ),
+          ],
+        ),
+        end: TextButton(onPressed: onChoose, child: Text(chooseLabel)),
+      ),
+    );
+    if (showDivider) {
+      row = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+            child: Divider(),
+          ),
+        ],
+      );
+    }
+    return row;
+  }
 }

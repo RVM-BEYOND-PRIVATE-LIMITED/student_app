@@ -4,6 +4,7 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/join/join_screen.dart';
@@ -12,7 +13,10 @@ import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
+import 'package:rvm_student/widgets/student_form.dart';
 
+import '../../support/bundled_fonts.dart';
+import '../../support/page_looks.dart';
 import '../../support/screen.dart';
 
 /// A submitted registration, as `GET /v1/me/registrations` answers it, with
@@ -131,12 +135,16 @@ class _FakeApi extends StudentApi {
     _ => <String, dynamic>{},
   };
 
+  /// `GET /v1/me/batches`, once the student may choose one.
+  Map<String, dynamic>? batches;
+
   @override
   Future<Map<String, dynamic>?> tryGetJson(String path) async {
     if (path == '/v1/me/registrations') {
       registrationReads++;
       return registration;
     }
+    if (path == '/v1/me/batches') return batches;
     return null;
   }
 
@@ -214,8 +222,13 @@ Future<_FakeApi> _open(
   _FakeApi api, {
   Locale locale = english,
   ThemeData? theme,
+  double textScale = 1,
 }) async {
   useSurface(tester, smallPhone);
+  if (textScale != 1) {
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
   await getIt.reset();
   addTearDown(getIt.reset);
   getIt.registerSingleton<StudentApi>(api);
@@ -225,6 +238,38 @@ Future<_FakeApi> _open(
   await tester.pumpAndSettle();
   return api;
 }
+
+/// The screen in one of the template pass's looks (page_looks.dart).
+Future<_FakeApi> _openLook(
+  WidgetTester tester,
+  _FakeApi api,
+  PageLook look, {
+  double? height,
+}) async {
+  useLook(tester, look);
+  // A taller screen, so the whole form is laid out at once.
+  if (height != null) tester.view.physicalSize = Size(look.size.width, height);
+  await getIt.reset();
+  addTearDown(getIt.reset);
+  getIt.registerSingleton<StudentApi>(api);
+  await tester.pumpWidget(lookApp(tester, look, const JoinScreen()));
+  await tester.pumpAndSettle();
+  return api;
+}
+
+const _batches = {
+  'batches': [
+    {
+      'batch_id': 'batch-1',
+      'course': {'id': 'course-1', 'name': 'AutoCAD'},
+      'start_date': '2026-12-07',
+      'end_date': '2027-02-28',
+      'days_of_week': ['mon', 'wed', 'fri'],
+      'start_time': '10:00',
+      'end_time': '12:00',
+    },
+  ],
+};
 
 /// Scrolls [finder] into view, then lays the list out again so a tap lands
 /// on where it is now.
@@ -240,6 +285,13 @@ Future<void> _scrollTo(
   );
   await tester.pumpAndSettle();
 }
+
+/// The text field a [StudentField] labelled [label] holds (the label sits
+/// above the box, outside the TextField).
+Finder _field(String label) => find.descendant(
+  of: find.widgetWithText(StudentField, label),
+  matching: find.byType(TextField),
+);
 
 Finder get _amountField => find.byWidgetPredicate(
   (widget) =>
@@ -481,13 +533,10 @@ void main() {
         ),
       );
       final term = find.widgetWithText(
-        CheckboxListTile,
+        StudentCheckRow,
         'Fees are non-refundable.',
       );
-      final last4 = find.widgetWithText(
-        TextField,
-        'Last 4 characters of the ID',
-      );
+      final last4 = _field('Last 4 characters of the ID');
       await _scrollTo(tester, term);
       await tester.tap(term);
       await tester.pumpAndSettle();
@@ -502,7 +551,7 @@ void main() {
 
       expect(api.registrationReads, 2);
       await _scrollTo(tester, term);
-      expect(tester.widget<CheckboxListTile>(term).value, isTrue);
+      expect(tester.widget<StudentCheckRow>(term).value, isTrue);
       await _scrollTo(tester, last4);
       expect(tester.widget<TextField>(last4).controller!.text, '9876');
       expect(tester.takeException(), isNull);
@@ -871,24 +920,24 @@ void main() {
           },
         ),
         locale: hindi,
+        textScale: 3,
       );
-      // The referral row at the top of this screen does not fit at three
-      // times Hindi text today (a template-pass item, not the payment part),
-      // so the text grows only once the payment part is on screen.
-      await _scrollTo(tester, find.text('भुगतान'));
-      tester.platformDispatcher.textScaleFactorTestValue = 3;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.pumpAndSettle();
+      // The referral code at the top fits at three times Hindi text since
+      // the template pass (Apply under the field), so the text is large
+      // from the start.
+      expect(tester.takeException(), isNull);
       await _scrollTo(tester, find.text('भुगतान'));
 
       expect(tester.takeException(), isNull);
       // The amount's helper sits above Pay.
-      await _scrollTo(
-        tester,
-        find.text('कम से कम ₹1000, अधिकतम ₹12345.50।'),
-        delta: -200,
-      );
+      final helper = find.text('कम से कम ₹1000, अधिकतम ₹12345.50।');
+      await _scrollTo(tester, helper, delta: -200);
       expect(tester.takeException(), isNull);
+      // Whole: the highest amount, at its end, is not cut off.
+      expect(
+        tester.renderObject<RenderParagraph>(helper).didExceedMaxLines,
+        isFalse,
+      );
       // Nothing in the payment part is English: the total, the discount, the
       // amount and its limits, the server's Hindi terms and Pay.
       expect(englishOnScreen(tester), isEmpty);
@@ -916,7 +965,7 @@ void main() {
       final api = await _open(tester, _FakeApi()..saveGate = gate);
       await tester.tap(find.text('AutoCAD'));
       await tester.pumpAndSettle();
-      final email = find.widgetWithText(TextField, 'Email');
+      final email = _field('Email');
       await _scrollTo(tester, email);
       await tester.enterText(email, 'student@example.com');
       await _scrollTo(tester, find.text('Save and continue'));
@@ -985,5 +1034,205 @@ void main() {
       expect(fill.color, StudentPalette.light.secondary);
       expect(fill.gradient, isNull);
     });
+  });
+
+  group('the rvm-ds@1 template pass (#102)', () {
+    setUpAll(loadBundledFonts);
+
+    double top(WidgetTester tester, Finder f) => tester.getRect(f).top;
+
+    for (final look in [
+      PageLook.englishLarge,
+      PageLook.hindiLarge,
+      PageLook.longLarge,
+    ]) {
+      testWidgets('the referral code fits ${look.label}: the field with its '
+          'label above, Apply under it with its whole label', (tester) async {
+        await _openLook(tester, _FakeApi(), look);
+        expect(tester.takeException(), isNull);
+
+        final field = find.byType(TextField).first;
+        final apply = find.byType(OutlinedButton).first;
+        final label = find
+            .descendant(
+              of: find.byType(StudentField).first,
+              matching: find.byType(Text),
+            )
+            .first;
+        expect(top(tester, field), greaterThan(top(tester, label)));
+        expect(
+          top(tester, apply),
+          greaterThanOrEqualTo(tester.getRect(field).bottom),
+        );
+        // Apply takes the row's width, as drawn (outline-lg), and keeps its
+        // whole label inside.
+        expect(tester.getRect(apply).width, tester.getRect(field).width);
+        final words = tester.getRect(
+          find.descendant(of: apply, matching: find.byType(Text)),
+        );
+        expect(words.left, greaterThanOrEqualTo(tester.getRect(apply).left));
+        expect(words.right, lessThanOrEqualTo(tester.getRect(apply).right));
+        expect(wordsSplitOnScreen(tester), isEmpty);
+        // The hint wraps rather than lose its end.
+        final hint = find.descendant(
+          of: field,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data == "A friend's code" || w.data == 'किसी मित्र का कोड'),
+          ),
+        );
+        expect(
+          tester.renderObject<RenderParagraph>(hint).didExceedMaxLines,
+          isFalse,
+        );
+      });
+    }
+
+    testWidgets('a new registration: the courses as check rows in a card, '
+        'the fields with their labels above, Save and continue last', (
+      tester,
+    ) async {
+      await _openLook(tester, _FakeApi(), PageLook.phone, height: 2400);
+
+      final course = find.widgetWithText(StudentCheckRow, 'AutoCAD');
+      expect(course, findsOneWidget);
+      expect(
+        find.ancestor(of: course, matching: find.byType(StudentCard)),
+        findsOneWidget,
+      );
+      expect(find.text('₹15000'), findsOneWidget);
+      final labels = [
+        'Centre',
+        'Full name',
+        'Email',
+        'Date of birth',
+        'Current address',
+        'Permanent address',
+        "Father's name",
+        "Father's phone",
+      ];
+      var above = top(tester, find.text('Choose a course'));
+      for (final label in labels) {
+        final field = find.widgetWithText(StudentField, label);
+        expect(field, findsOneWidget, reason: label);
+        // Each label sits over its own box.
+        final box = find.descendant(
+          of: field,
+          matching: find.byWidgetPredicate(
+            (w) => w is TextField || w is DropdownButtonFormField<int>,
+          ),
+        );
+        expect(
+          top(tester, box),
+          greaterThan(top(tester, find.text(label))),
+          reason: label,
+        );
+        expect(top(tester, field), greaterThan(above), reason: label);
+        above = top(tester, field);
+      }
+      expect(top(tester, find.byType(StudentFadeButton)), greaterThan(above));
+
+      // A tap on the course's row ticks it and wakes Save and continue.
+      await tester.tap(find.text('₹15000'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<StudentCheckRow>(course).value, isTrue);
+      expect(
+        tester
+            .widget<StudentFadeButton>(find.byType(StudentFadeButton))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('a submitted registration: the undertaking\'s steps stacked, '
+        'its terms in a card, the ID, the signed undertaking as the outline '
+        'pill, and the batches as rows with Choose', (tester) async {
+      final api = _FakeApi(
+        registration: _registration(
+          payment: _limits(payable: 1500000, min: 100000),
+        ),
+      )..batches = _batches;
+      await _openLook(tester, api, PageLook.phone, height: 3200);
+
+      final started = find.widgetWithText(OutlinedButton, 'Video started');
+      final finished = find.widgetWithText(OutlinedButton, 'Video finished');
+      // One under the other, each the row's width (outline-lg).
+      expect(top(tester, finished), greaterThan(top(tester, started)));
+      expect(tester.getRect(started).width, tester.getRect(finished).width);
+      final term = find.widgetWithText(
+        StudentCheckRow,
+        'Fees are non-refundable.',
+      );
+      expect(
+        find.ancestor(of: term, matching: find.byType(StudentCard)),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(StudentField, 'ID type'), findsOneWidget);
+      // OutlinedButton.icon builds a subclass of OutlinedButton.
+      expect(
+        find.ancestor(
+          of: find.text('Signed undertaking (PDF)'),
+          matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Choose a batch'), findsOneWidget);
+      final choose = find.widgetWithText(TextButton, 'Choose');
+      expect(
+        find.ancestor(of: choose, matching: find.byType(StudentCard)),
+        findsOneWidget,
+      );
+      expect(find.text('AutoCAD'), findsWidgets);
+      expect(find.byType(StudentFadeButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the amount\'s label sits above its box, clear of the '
+        'discount note, at three times text in Hindi', (tester) async {
+      final api = _FakeApi(
+        registration: _registration(
+          payment: _limits(payable: 1350000, min: 100000, discount: 100000),
+        ),
+      );
+      await _openLook(tester, api, PageLook.hindiLarge, height: 6000);
+      final label = find.text('भुगतान राशि (₹)');
+      final note = find.ancestor(
+        of: find.text('रेफ़रल छूट: ₹1000'),
+        matching: find.byType(StudentNote),
+      );
+      expect(
+        find.ancestor(of: label, matching: find.byType(StudentField)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(label).top,
+        greaterThanOrEqualTo(tester.getRect(note).bottom),
+      );
+      expect(
+        tester.getRect(_amountField).top,
+        greaterThanOrEqualTo(tester.getRect(label).bottom),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final look in PageLook.values) {
+      testWidgets('a new registration fits: ${look.label}', (tester) async {
+        await _openLook(tester, _FakeApi(), look);
+        await expectPageFits(tester, look);
+      });
+
+      testWidgets('a submitted registration fits: ${look.label}', (
+        tester,
+      ) async {
+        final api = _FakeApi(
+          registration: _registration(
+            payment: _limits(payable: 1350000, min: 100000, discount: 100000),
+          ),
+        )..batches = _batches;
+        await _openLook(tester, api, look);
+        await expectPageFits(tester, look);
+      });
+    }
   });
 }

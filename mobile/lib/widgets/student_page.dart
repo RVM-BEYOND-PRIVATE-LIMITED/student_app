@@ -119,3 +119,45 @@ class StudentParagraph extends StatelessWidget {
     ).textTheme.bodyLarge?.copyWith(color: color ?? context.palette.fg2),
   );
 }
+
+/// [main] with [end] beside it at the row's end (a list row's amount or its
+/// action), or, when the row is narrower than [minWidth] or the text is
+/// larger than [maxTextScale], [end] under [main], so neither is squeezed
+/// into a sliver.
+class StudentEndOrBelow extends StatelessWidget {
+  const StudentEndOrBelow({
+    super.key,
+    required this.main,
+    required this.end,
+    this.minWidth = 240,
+    this.maxTextScale = 1.5,
+  });
+
+  final Widget main;
+  final Widget end;
+  final double minWidth;
+  final double maxTextScale;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+        if (constraints.maxWidth >= minWidth && scale <= maxTextScale) {
+          return Row(
+            children: [
+              Expanded(child: main),
+              const SizedBox(width: StudentStack.gap),
+              end,
+            ],
+          );
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [main, const SizedBox(height: 4), end],
+        );
+      },
+    );
+  }
+}
