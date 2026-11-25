@@ -9,6 +9,19 @@ import '../../l10n/tr.dart';
 /// design owner before release (plan question Q-S10). Today's words that
 /// Home keeps stay where they were (`app_en.arb` / `app_hi.arb`, or beside
 /// the screen).
+///
+/// Also waiting for the design owner:
+/// * the English here that the kit does not draw ("No free lessons yet.
+///   Check back soon.", "Nothing to try here yet. Check back soon.",
+///   "Visit booked.", "Watched", "[n] min", "[n] questions"): placeholders
+///   until approved (plan question Q-S20);
+/// * today's Home words the redesign no longer shows (the linked block's
+///   eyebrow, masked phone, link pill, fee sentence and stage line; the
+///   "At a glance" card; the visitor's "Start here" and the doors' action
+///   lines), each listed with its Hindi under plan question Q-S19.
+///
+/// The out-of-scope guard reads these words as it reads the ARB files
+/// (test/guards/out_of_scope_surfaces_test.dart).
 abstract final class HomeCopy {
   // ── Linked student (#102, step 15) ─────────────────────────────────────
 
