@@ -10,6 +10,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
+import '../home/home_parts.dart';
 
 /// Clears Campus's cookies from the web view (student_app #2, item 10). The
 /// page never gets the app's token; the Campus session lives only in the web
@@ -33,18 +34,27 @@ class _CampusWebViewState extends State<CampusWebView> {
   late final WebViewController? _controller;
   bool _loading = true;
   bool _failed = false;
+
+  /// A page has been drawn since the last (re)start: until then the page
+  /// is blank, so the skeleton covers it.
+  bool _drawn = false;
   String? _allowedHost;
 
   @override
   void initState() {
     super.initState();
     final url = widget.url;
-    if (url == null) return;
+    if (url == null) {
+      // No link: the empty state, and nothing to load.
+      _controller = null;
+      return;
+    }
     _allowedHost = url.host.toLowerCase();
     late final WebViewController controller;
+    // The page colour is set in didChangeDependencies: the theme cannot be
+    // read before initState has finished.
     controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(context.palette.surface)
       ..setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: _onNavigation,
@@ -57,7 +67,14 @@ class _CampusWebViewState extends State<CampusWebView> {
             }
           },
           onPageFinished: (_) {
-            if (mounted) setState(() => _loading = false);
+            if (mounted) {
+              setState(() {
+                _loading = false;
+                // A failed load ends here too; its page is the phone's own
+                // error page, which the error covers.
+                if (!_failed) _drawn = true;
+              });
+            }
             // window.open and target="_blank" would otherwise do nothing in
             // this web view. Send the link to the app, which keeps the same
             // site inside the web view and hands anything else to the phone.
@@ -90,6 +107,26 @@ class _CampusWebViewState extends State<CampusWebView> {
         controller.loadRequest(url);
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The page colour (rvm-ds@1 bg) shows until Campus draws; it follows a
+    // change of theme.
+    final controller = _controller;
+    if (controller != null) {
+      unawaited(controller.setBackgroundColor(context.palette.bg));
+    }
+  }
+
+  void _retry() {
+    final url = widget.url;
+    final controller = _controller;
+    if (url == null || controller == null) return;
+    // The skeleton covers the phone's own error page until Campus draws.
+    setState(() => _drawn = false);
+    unawaited(controller.loadRequest(url));
   }
 
   /// Campus's résumé upload opens the phone's file picker (student_app #2,
@@ -229,10 +266,13 @@ class _CampusWebViewState extends State<CampusWebView> {
         Navigator.of(context).pop();
       },
       child: Scaffold(
+        // The shell app bar (the theme): "Jobs" and the back button (C01,
+        // an icon button on the shell), which goes back inside Campus first.
         appBar: AppBar(
           title: Text(l10n.tabJobs),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded),
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
             onPressed: () async {
               if (controller != null && await controller.canGoBack()) {
                 await controller.goBack();
@@ -244,29 +284,21 @@ class _CampusWebViewState extends State<CampusWebView> {
           ),
         ),
         body: controller == null
-            ? const StudentEmptyState(
+            ? StudentEmptyState(
                 icon: Icons.link_off_rounded,
-                title: 'Jobs',
+                title: l10n.tabJobs,
               )
             : Stack(
                 children: [
                   WebViewWidget(controller: controller),
-                  if (_loading) const LinearProgressIndicator(minHeight: 2),
-                  if (_failed)
-                    ColoredBox(
-                      color: context.palette.surface,
-                      child: StudentEmptyState(
-                        icon: Icons.cloud_off_rounded,
-                        title: l10n.jobsWebError,
-                        action: OutlinedButton(
-                          onPressed: () {
-                            final url = widget.url;
-                            if (url != null) controller.loadRequest(url);
-                          },
-                          child: Text(l10n.retry),
-                        ),
-                      ),
+                  Positioned.fill(
+                    child: CampusLoadCover(
+                      drawn: _drawn,
+                      loading: _loading,
+                      failed: _failed,
+                      onRetry: _retry,
                     ),
+                  ),
                 ],
               ),
       ),
@@ -278,5 +310,81 @@ class _CampusWebViewState extends State<CampusWebView> {
     super.debugFillProperties(properties);
     // Never add the URL: its fragment is a one-use token.
     properties.add(FlagProperty('loading', value: _loading, ifTrue: 'loading'));
+  }
+}
+
+/// What lies over Campus while it is not ready (rvm-ds@1
+/// `student.campus_web_view`):
+///
+/// * before the page is first drawn ([drawn] false), the skeleton on the
+///   page colour, never a spinner on a blank page;
+/// * when the page could not load ([failed]), the error with Try again
+///   (C02, the outline pill, full width);
+/// * while a later page loads over one already drawn, a thin line at the
+///   top, the page still in view;
+/// * otherwise nothing, and every touch reaches the page.
+///
+/// A change between them fades (200 ms, the design system's easing); with
+/// less motion it just changes.
+class CampusLoadCover extends StatelessWidget {
+  const CampusLoadCover({
+    super.key,
+    required this.drawn,
+    required this.loading,
+    required this.failed,
+    required this.onRetry,
+  });
+
+  final bool drawn;
+  final bool loading;
+  final bool failed;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final page = context.palette.bg;
+    final (Object look, Widget cover) = failed
+        ? (
+            'failed',
+            ColoredBox(
+              color: page,
+              child: StudentEmptyState(
+                icon: Icons.cloud_off_rounded,
+                title: l10n.jobsWebError,
+                action: OutlinedButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(l10n.retry),
+                ),
+              ),
+            ),
+          )
+        : !drawn
+        ? ('first', ColoredBox(color: page, child: const TabSkeleton()))
+        : loading
+        ? (
+            'next',
+            const Align(
+              alignment: Alignment.topCenter,
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          )
+        : ('none', const SizedBox.shrink());
+    return AnimatedSwitcher(
+      duration: still ? Duration.zero : StudentMotion.base,
+      switchInCurve: StudentMotion.easing,
+      switchOutCurve: StudentMotion.easing,
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [
+          // What is fading out takes no touches.
+          for (final old in previous) IgnorePointer(child: old),
+          ?current,
+        ],
+      ),
+      child: KeyedSubtree(key: ValueKey(look), child: cover),
+    );
   }
 }

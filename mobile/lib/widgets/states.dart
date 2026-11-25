@@ -349,13 +349,26 @@ String failureLine(Failure failure, AppLocalizations l10n) =>
 /// and the server's request id when the reply carried one, so the student
 /// can read it out to support.
 class StudentErrorState extends StatelessWidget {
-  const StudentErrorState({super.key, required this.failure, this.onRetry});
+  const StudentErrorState({
+    super.key,
+    required this.failure,
+    this.onRetry,
+    this.shellTab = false,
+  });
 
   final Failure failure;
   final VoidCallback? onRetry;
 
+  /// The error of a tab in the signed-in shell, as the hand-drawn rvm-ds@1
+  /// shell draws it (the Jobs tab's error): the icon in a 64 round on the
+  /// card grey, the h2 title, the muted line, and Try again as the dark
+  /// pill at the medium size (dark-md). The other screens keep today's
+  /// look until the shared states get their pass (plan question Q-S15).
+  final bool shellTab;
+
   @override
   Widget build(BuildContext context) {
+    if (shellTab) return _buildShellTab(context);
     final l10n = context.l10n;
     final text = Theme.of(context).textTheme;
     final copy = FailureCopy.of(failure, l10n);
@@ -406,6 +419,81 @@ class StudentErrorState extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(160, 48),
                   ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// [shellTab]'s look (rvm-ds@1 `.center`): 32 above and below, 16 at the
+  /// sides, 12 between the parts, centred in the tab and scrolling when the
+  /// tab is too short for it.
+  Widget _buildShellTab(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final copy = FailureCopy.of(failure, l10n);
+    final requestId = failure.requestId;
+    const gap = SizedBox(height: RvmSpacing.sm + RvmSpacing.xs);
+    return ScrollableCenter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: RvmSpacing.md,
+          vertical: RvmSpacing.xl,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  copy.icon,
+                  color: palette.fg1,
+                  size: StudentSizes.iconLg,
+                ),
+              ),
+              gap,
+              Semantics(
+                liveRegion: true,
+                header: true,
+                child: Text(
+                  copy.title,
+                  textAlign: TextAlign.center,
+                  style: text.headlineSmall,
+                ),
+              ),
+              gap,
+              Text(
+                copy.body,
+                textAlign: TextAlign.center,
+                style: text.bodySmall,
+              ),
+              if (requestId != null) ...[
+                gap,
+                RequestIdBox(requestId: requestId),
+              ],
+              if (onRetry != null) ...[
+                gap,
+                FilledButton.icon(
+                  style: StudentButtonStyles.dark(
+                    context,
+                    size: StudentButtonSize.md,
+                    expand: false,
+                  ),
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(l10n.retry),
                 ),
               ],
             ],

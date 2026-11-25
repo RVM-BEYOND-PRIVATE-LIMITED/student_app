@@ -1,0 +1,212 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_student/features/home/home_parts.dart';
+import 'package:rvm_student/features/jobs/campus_web_view.dart';
+import 'package:rvm_student/l10n/l10n.dart';
+import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
+import 'package:rvm_student/widgets/states.dart';
+
+import '../../support/bundled_fonts.dart';
+import '../../support/long_tabs_locale.dart';
+import '../../support/screen.dart';
+
+/// student_app #102, step 18's Campus web view, done with the Jobs tab
+/// (step 17): the shell app bar with "Jobs" and the back button on the
+/// shell (C01), the skeleton until the page first draws (never a spinner on
+/// a blank page), a thin line while a later page loads, and the error with
+/// Try again as the full-width outline pill (C02).
+void main() {
+  setUpAll(loadBundledFonts);
+
+  final light = StudentPalette.light;
+
+  Widget cover({
+    required bool drawn,
+    required bool loading,
+    required bool failed,
+    VoidCallback? onRetry,
+  }) => Scaffold(
+    body: CampusLoadCover(
+      drawn: drawn,
+      loading: loading,
+      failed: failed,
+      onRetry: onRetry ?? () {},
+    ),
+  );
+
+  void lessMotion(WidgetTester tester) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+  }
+
+  testWidgets('before the page first draws: the skeleton on the page colour, '
+      'no spinner and no line', (tester) async {
+    lessMotion(tester);
+    await tester.pumpWidget(
+      localized(cover(drawn: false, loading: true, failed: false)),
+    );
+    expect(find.byType(TabSkeleton), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final page = tester.widget<ColoredBox>(
+      find
+          .ancestor(
+            of: find.byType(TabSkeleton),
+            matching: find.byType(ColoredBox),
+          )
+          .first,
+    );
+    expect(page.color, light.bg);
+  });
+
+  testWidgets('a later page over one already drawn: only the thin line, and '
+      'touches reach the page', (tester) async {
+    lessMotion(tester);
+    var pageTaps = 0;
+    await tester.pumpWidget(
+      localized(
+        Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => pageTaps++,
+                ),
+              ),
+              Positioned.fill(
+                child: CampusLoadCover(
+                  drawn: true,
+                  loading: true,
+                  failed: false,
+                  onRetry: () {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(TabSkeleton), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await tester.tapAt(const Offset(400, 300));
+    expect(pageTaps, 1);
+  });
+
+  testWidgets('drawn and idle: nothing covers the page', (tester) async {
+    lessMotion(tester);
+    await tester.pumpWidget(
+      localized(cover(drawn: true, loading: false, failed: false)),
+    );
+    expect(find.byType(TabSkeleton), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(StudentEmptyState), findsNothing);
+  });
+
+  testWidgets('the page could not load: the error and Try again as the '
+      'full-width outline pill, which loads it again', (tester) async {
+    lessMotion(tester);
+    final l10n = await AppLocalizations.delegate.load(english);
+    var retries = 0;
+    await tester.pumpWidget(
+      localized(
+        cover(
+          drawn: true,
+          loading: false,
+          failed: true,
+          onRetry: () => retries++,
+        ),
+      ),
+    );
+    expect(find.text(l10n.jobsWebError), findsOneWidget);
+    final retry = find.ancestor(
+      of: find.text(l10n.retry),
+      matching: find.bySubtype<OutlinedButton>(),
+    );
+    expect(retry, findsOneWidget);
+    final layer = find.descendant(
+      of: retry,
+      matching: find.byType(StudentPillLayer),
+    );
+    expect(tester.getSize(layer).height, StudentSizes.controlLg);
+    expect(tester.widget<StudentPillLayer>(layer).color, light.surface);
+    // As wide as the message's column (the empty state's 420), not as wide
+    // as its label.
+    expect(tester.getSize(retry).width, 420);
+    await tester.tap(retry);
+    expect(retries, 1);
+  });
+
+  testWidgets('with the motion on, the skeleton fades out in 200 ms as the '
+      'page draws', (tester) async {
+    await tester.pumpWidget(
+      localized(cover(drawn: false, loading: true, failed: false)),
+    );
+    await tester.pumpWidget(
+      localized(cover(drawn: true, loading: false, failed: false)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(TabSkeleton), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byType(TabSkeleton), findsNothing);
+  });
+
+  testWidgets('no link: the shell app bar with "Jobs", the back button on '
+      'the shell, and the empty state in Hindi when Hindi', (tester) async {
+    await tester.pumpWidget(
+      localized(const CampusWebView(url: null), locale: hindi),
+    );
+    final l10n = await AppLocalizations.delegate.load(hindi);
+    final bar = find.byType(AppBar);
+    expect(
+      find.descendant(of: bar, matching: find.text(l10n.tabJobs)),
+      findsOneWidget,
+    );
+    final back = find.descendant(
+      of: bar,
+      matching: find.byIcon(Icons.arrow_back_rounded),
+    );
+    expect(back, findsOneWidget);
+    final icon = tester.widget<RichText>(
+      find.descendant(of: back, matching: find.byType(RichText)),
+    );
+    expect(icon.text.style?.color, light.onShell);
+    expect(
+      tester.getSize(
+        find.ancestor(of: back, matching: find.byType(IconButton)),
+      ),
+      const Size(48, 48),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(StudentEmptyState),
+        matching: find.text(l10n.tabJobs),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the error in the long-text locale at 320 x 568 and three '
+      'times text: nothing overflows and Try again can be reached', (
+    tester,
+  ) async {
+    lessMotion(tester);
+    useSurface(tester, const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      longLocalized(
+        cover(drawn: false, loading: false, failed: true),
+        theme: StudentTheme.dark(devanagari: true),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final retry = find.bySubtype<OutlinedButton>();
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    final box = tester.getRect(retry);
+    expect((Offset.zero & const Size(320, 568)).intersect(box), box);
+  });
+}

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/features/connectivity/offline_banner.dart';
 import 'package:rvm_student/l10n/l10n.dart';
+import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/load_state_view.dart';
 import 'package:rvm_student/widgets/states.dart';
 
@@ -37,6 +39,56 @@ void main() {
       localized(Scaffold(body: body), locale: locale);
 
   group('error state (item 7)', () {
+    testWidgets('in a shell tab (#102): the icon in a 64 round on the card '
+        'grey, the h2 title, the muted line, the reference and Try again '
+        'as the dark pill at 44', (tester) async {
+      var retries = 0;
+      await tester.pumpWidget(
+        scaffold(
+          StudentErrorState(
+            failure: const ServerFailure.status(503, requestId: 'req-tab-01'),
+            onRetry: () => retries++,
+            shellTab: true,
+          ),
+        ),
+      );
+      final light = StudentPalette.light;
+
+      final circle = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.byType(Icon).first,
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final round = circle.decoration! as BoxDecoration;
+      expect(round.shape, BoxShape.circle);
+      expect(round.color, light.surface);
+      expect(tester.getSize(find.byWidget(circle)), const Size.square(64));
+      expect(
+        tester.widget<Text>(find.text(en.errorServerTitle)).style?.fontSize,
+        22,
+      );
+      expect(
+        tester.widget<Text>(find.text(en.errorServerBody)).style?.color,
+        light.fg2,
+      );
+      expect(find.text('req-tab-01'), findsOneWidget);
+      final retry = find.ancestor(
+        of: find.text(en.retry),
+        matching: find.bySubtype<FilledButton>(),
+      );
+      final layer = find.descendant(
+        of: retry,
+        matching: find.byType(StudentPillLayer),
+      );
+      expect(tester.widget<StudentPillLayer>(layer).color, light.secondary);
+      expect(tester.getSize(layer).height, StudentSizes.controlMd);
+      await tester.tap(retry);
+      expect(retries, 1);
+    });
+
     testWidgets('shows the cause, the request id and a retry', (tester) async {
       var retries = 0;
       await tester.pumpWidget(
@@ -268,15 +320,28 @@ void main() {
   });
   test('a switched-off module is not shown as a server fault', () {
     expect(
-      FailureCopy.of(const ServerFailure.status(503, code: 'MODULE_OFF'), en).title,
+      FailureCopy.of(
+        const ServerFailure.status(503, code: 'MODULE_OFF'),
+        en,
+      ).title,
       en.errorNotOpenTitle,
     );
     expect(
-      FailureCopy.of(const ServerFailure.status(503, code: 'NOT_READY'), en).title,
+      FailureCopy.of(
+        const ServerFailure.status(503, code: 'NOT_READY'),
+        en,
+      ).title,
       en.errorStartingTitle,
     );
     expect(
-      FailureCopy.of(const BadResponseFailure('not linked', statusCode: 409, code: 'NOT_LINKED'), en).title,
+      FailureCopy.of(
+        const BadResponseFailure(
+          'not linked',
+          statusCode: 409,
+          code: 'NOT_LINKED',
+        ),
+        en,
+      ).title,
       en.errorNotLinkedTitle,
     );
     expect(
@@ -300,5 +365,4 @@ Failure _withRequestId(Failure failure) => switch (failure) {
     requestId: 'req-test-04',
   ),
   _ => failure,
-
 };

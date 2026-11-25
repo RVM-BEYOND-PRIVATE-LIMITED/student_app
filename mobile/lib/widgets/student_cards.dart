@@ -415,12 +415,17 @@ class StudentModuleTile extends StatelessWidget {
     this.onTap,
     this.tone,
     this.showDivider = false,
+    this.detailMaxLines = 2,
   });
 
   final IconData icon;
   final String title;
   final String? detail;
   final VoidCallback? onTap;
+
+  /// The detail's most lines, the rest cut with an ellipsis; null shows it
+  /// all (a detail that is the content, not a hint).
+  final int? detailMaxLines;
 
   /// The icon's colour; ink when not given.
   final Color? tone;
@@ -450,8 +455,10 @@ class StudentModuleTile extends StatelessWidget {
                   if (detail != null)
                     Text(
                       detail!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: detailMaxLines,
+                      overflow: detailMaxLines == null
+                          ? null
+                          : TextOverflow.ellipsis,
                       style: text.bodySmall?.copyWith(color: palette.fg2),
                     ),
                 ],

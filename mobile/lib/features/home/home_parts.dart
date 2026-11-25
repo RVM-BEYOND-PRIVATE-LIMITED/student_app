@@ -2,7 +2,10 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/l10n.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/headline_text.dart';
+import '../../widgets/states.dart';
 
 /// A refusal that means "this part is switched off for you" (the server's
 /// module switch), not a fault: the part hides instead of showing an error.
@@ -18,9 +21,9 @@ Future<T> orThrow<T>(Future<(T?, Failure?)> read) async {
   return data;
 }
 
-/// The pieces of the hand-drawn Home (rvm-ds@1 `student.home_shell`): the
-/// summary block under the app bar, the light working area under it, and
-/// a card on the shell.
+/// The pieces of the hand-drawn shell (rvm-ds@1 `student.home_shell`): on
+/// Home the summary block under the app bar, and on every tab the light
+/// working area, its parts and a card on the shell.
 abstract final class HomeLayout {
   /// The sides of the summary block and of the working area (space-5).
   static const side = 20.0;
@@ -236,6 +239,81 @@ class HomeReveal extends StatelessWidget {
         children: [...previous, ?current],
       ),
       child: KeyedSubtree(key: ValueKey(stateKey), child: child),
+    );
+  }
+}
+
+/// A tab's own title, the first thing in its working area (the hand-drawn
+/// shell draws Jobs' name as the display line with a paragraph under it,
+/// and More's as h1). It is read as a heading, and it grows with the text
+/// size until its longest word fills the line (HeadlineText).
+class TabHeading extends StatelessWidget {
+  const TabHeading({
+    super.key,
+    required this.title,
+    this.display = false,
+    this.intro,
+  });
+
+  final String title;
+
+  /// The display size (Jobs); h1 otherwise (More).
+  final bool display;
+
+  /// The paragraph under the title.
+  final String? intro;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: HeadlineText(
+            title,
+            style: display ? text.displaySmall : text.headlineMedium,
+          ),
+        ),
+        if (intro != null) Text(intro!, style: text.bodyLarge),
+      ],
+    );
+  }
+}
+
+/// A tab while it loads (the hand-drawn shell's loading state): a
+/// card-sized block, a line at 70 %, a block and a line at 45 %, grey on
+/// the page at the working area's sides, read out as "Loading". It has
+/// nothing to scroll, so a short screen (the keyboard open) clips it.
+class TabSkeleton extends StatelessWidget {
+  const TabSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(double share) => FractionallySizedBox(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: share,
+      child: const ShimmerBox(height: 16),
+    );
+    const block = ShimmerBox(height: 88, radius: StudentRadii.card);
+    const gap = SizedBox(height: HomeLayout.gap);
+    return Semantics(
+      label: context.l10n.loading,
+      liveRegion: true,
+      child: ExcludeSemantics(
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(HomeLayout.side),
+          children: [
+            HomeWidth(
+              child: Column(
+                children: [block, gap, line(0.7), gap, block, gap, line(0.45)],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
