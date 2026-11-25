@@ -234,6 +234,16 @@ void main() {
     );
   });
 
+  for (final look in [PageLook.hindiLarge, PageLook.longLarge]) {
+    testWidgets('the code box takes the focus as the screen opens, also '
+        '${look.label}', (tester) async {
+      await open(tester, look: look);
+      await tester.pumpAndSettle();
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.focusNode.hasFocus, isTrue);
+    });
+  }
+
   for (final look in PageLook.values) {
     testWidgets('fits: ${look.label}', (tester) async {
       await open(tester, look: look);

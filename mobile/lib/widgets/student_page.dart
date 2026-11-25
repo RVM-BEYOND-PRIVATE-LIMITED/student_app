@@ -11,6 +11,10 @@ import 'headline_text.dart';
 /// scrolls it instead of overflowing. On a tablet the parts keep to
 /// [maxWidth], centred, while the scroll still runs edge to edge.
 ///
+/// Every part is built at once, also those below the fold (these screens
+/// are short): a field's autofocus then reaches it at any text size, where
+/// a lazy list would build it only once scrolled to.
+///
 /// A part with nothing to show is left out of [children] rather than given
 /// as an empty box, so it leaves no gap behind.
 class StudentPageBody extends StatelessWidget {
@@ -33,14 +37,17 @@ class StudentPageBody extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final sides = math.max(side, (constraints.maxWidth - maxWidth) / 2);
-          return ListView(
+          return SingleChildScrollView(
             padding: EdgeInsets.symmetric(horizontal: sides, vertical: side),
-            children: [
-              for (final (i, child) in children.indexed) ...[
-                if (i > 0) const SizedBox(height: gap),
-                child,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, child) in children.indexed) ...[
+                  if (i > 0) const SizedBox(height: gap),
+                  child,
+                ],
               ],
-            ],
+            ),
           );
         },
       ),

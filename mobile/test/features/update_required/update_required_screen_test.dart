@@ -62,7 +62,7 @@ void main() {
     double top(Finder f) => tester.getRect(f).top;
     final bar = find.byType(AppBar);
     final heading = find.descendant(
-      of: find.byType(ListView),
+      of: find.byType(SingleChildScrollView),
       matching: find.text('Update required'),
     );
     final versions = find.text(

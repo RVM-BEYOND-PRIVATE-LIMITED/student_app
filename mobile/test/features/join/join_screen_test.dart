@@ -918,6 +918,7 @@ void main() {
                 'हर भुगतान कोर्स फ़ीस का हिस्सा है और किसी भी स्थिति में न '
                 'वापस होगा, न ट्रांसफ़र होगा।',
           },
+          undertakingTerm: 'फ़ीस वापस नहीं होती।',
         ),
         locale: hindi,
         textScale: 3,
@@ -939,8 +940,13 @@ void main() {
         isFalse,
       );
       // Nothing in the payment part is English: the total, the discount, the
-      // amount and its limits, the server's Hindi terms and Pay.
-      expect(englishOnScreen(tester), isEmpty);
+      // amount and its limits, the server's Hindi terms and Pay. The whole
+      // page is built at once: 'PDF' (the signed undertaking's button) and
+      // the ID type 'Aadhaar' sit above the payment part.
+      expect(
+        englishOnScreen(tester, allowed: {'RVM', 'PDF', 'Aadhaar'}),
+        isEmpty,
+      );
     });
   });
 

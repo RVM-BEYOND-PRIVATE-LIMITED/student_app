@@ -146,6 +146,15 @@ void main() {
     );
   });
 
+  for (final look in [PageLook.hindiLarge, PageLook.longLarge]) {
+    testWidgets('the number field takes the focus as the screen opens, also '
+        '${look.label}', (tester) async {
+      await open(tester, look: look);
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.focusNode.hasFocus, isTrue);
+    });
+  }
+
   for (final look in PageLook.values) {
     testWidgets('fits: ${look.label}', (tester) async {
       await open(tester, look: look);

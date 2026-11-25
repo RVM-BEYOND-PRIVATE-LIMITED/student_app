@@ -1256,7 +1256,8 @@ class _JoinScreenState extends State<JoinScreen> {
       OutlinedButton.icon(
         onPressed: _shareUndertaking,
         icon: const Icon(Icons.description_outlined),
-        label: Text(
+        // Whole words at large text ("undertaki|ng" at 3x on 320).
+        label: WholeWordsText(
           tr(context, 'Signed undertaking (PDF)', 'हस्ताक्षरित वचन (PDF)'),
           textAlign: TextAlign.center,
         ),
