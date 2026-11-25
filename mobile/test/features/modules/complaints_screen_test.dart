@@ -226,10 +226,9 @@ void main() {
     );
   });
 
-  testWidgets('the thread at three times Hindi text with the keyboard open', (
-    tester,
-  ) async {
-    await openModule(
+  testWidgets('the thread at three times Hindi text with the keyboard open: '
+      'the reply box and Send stay above the keyboard', (tester) async {
+    final api = await openModule(
       tester,
       const ComplaintsScreen(),
       _api(),
@@ -237,17 +236,33 @@ void main() {
     );
     await tester.tap(find.text('C-2612-00012 · Classes'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(TextField));
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+
+    // The reply box is under the thread, far below the screen's end at
+    // this size; focusing it brings it up.
+    final field = find.descendant(of: sheet, matching: find.byType(TextField));
+    await tester.showKeyboard(field);
     tester.view.viewInsets = const FakeViewPadding(
       bottom: PageLook.keyboardHeight,
     );
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(wordsSplitOnScreen(tester), isEmpty);
-    await tester.ensureVisible(find.byTooltip('भेजें'));
+    expect(wordsSplitOnScreen(tester, within: sheet), isEmpty);
+    const keyboardTop = 568 - PageLook.keyboardHeight;
+    expect(tester.getRect(field).bottom, lessThanOrEqualTo(keyboardTop));
+
+    await tester.enterText(field, 'धन्यवाद।');
+    final send = find.descendant(of: sheet, matching: find.byTooltip('भेजें'));
+    await tester.ensureVisible(send);
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    expect(tester.getRect(send).bottom, lessThanOrEqualTo(keyboardTop));
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(api.bodiesTo('$_threadPath/messages'), [
+      {'body': 'धन्यवाद।'},
+    ]);
   });
 
   testWidgets('New at three times Hindi text with the keyboard open: the '
@@ -325,9 +340,26 @@ void main() {
   });
 
   for (final look in PageLook.values) {
+    // The list's two-line previews of what happened, as this look shows
+    // them (the long-text look lengthens the server's words).
+    final previews = {for (final text in _previews) shown(text, look)};
+
     testWidgets('fits: ${look.label}', (tester) async {
       await openModule(tester, const ComplaintsScreen(), _api(), look: look);
-      await expectPageFits(tester, look, previews: _previews);
+      await expectPageFits(tester, look, previews: previews);
+    });
+
+    testWidgets('the thread fits: ${look.label}', (tester) async {
+      await openModule(
+        tester,
+        const ComplaintsScreen(),
+        // Reopen shows too.
+        _api(thread: ModuleReply.ok(_thread(canReopen: true))),
+        look: look,
+      );
+      await tester.tap(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await expectSheetFits(tester, look, previews: previews);
     });
   }
 }

@@ -119,9 +119,23 @@ Future<ModuleApi> _openGroup(
     api ?? _api(),
     look: look,
   );
-  await tester.tap(find.text('AutoCAD'));
+  await tester.tap(find.text(shown('AutoCAD', look)));
   await tester.pumpAndSettle();
   return opened;
+}
+
+/// Opens the first post's comments from its author line, brought into
+/// sight first: at large text the post's middle can lie under New post.
+Future<void> _openComments(
+  WidgetTester tester, {
+  PageLook look = PageLook.phone,
+}) async {
+  final author = find.text(shown('Asha · AutoCAD · Faridabad', look));
+  await tester.ensureVisible(author);
+  await tester.pumpAndSettle();
+  await tester.tap(author);
+  await tester.pumpAndSettle();
+  expect(find.byType(BottomSheet), findsOneWidget);
 }
 
 /// student_app #102, Community's rvm-ds@1 template pass: the groups as rows
@@ -342,22 +356,39 @@ void main() {
     expect(find.text('Me too.'), findsOneWidget);
   });
 
-  testWidgets('the comments at three times Hindi text with the keyboard open', (
-    tester,
-  ) async {
-    await _openGroup(tester, look: PageLook.hindiLarge);
-    await tester.tap(
-      find.text('Which day suits everyone for the revision class?'),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(TextField));
+  testWidgets('the comments at three times Hindi text with the keyboard '
+      'open: the comment box and Send stay above the keyboard', (tester) async {
+    final api = await _openGroup(tester, look: PageLook.hindiLarge);
+    await _openComments(tester, look: PageLook.hindiLarge);
+    // The sheet, not New post's dialog (whose button the post's middle
+    // lies under at this size).
+    expect(find.byType(ModuleDialog), findsNothing);
+
+    final sheet = find.byType(BottomSheet);
+    final field = find.descendant(of: sheet, matching: find.byType(TextField));
+    await tester.showKeyboard(field);
     tester.view.viewInsets = const FakeViewPadding(
       bottom: PageLook.keyboardHeight,
     );
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(wordsSplitOnScreen(tester), isEmpty);
+    expect(wordsSplitOnScreen(tester, within: sheet), isEmpty);
+    expect(textsCutOnScreen(tester), isEmpty);
+    // The phone brings the focused box above the keyboard by itself.
+    const keyboardTop = 568 - PageLook.keyboardHeight;
+    expect(tester.getRect(field).bottom, lessThanOrEqualTo(keyboardTop));
+
+    await tester.enterText(field, 'शनिवार ठीक है।');
+    final send = find.descendant(of: sheet, matching: find.byTooltip('भेजें'));
+    await tester.ensureVisible(send);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(send).bottom, lessThanOrEqualTo(keyboardTop));
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(api.bodiesTo(_commentsPath), [
+      {'body': 'शनिवार ठीक है।'},
+    ]);
   });
 
   testWidgets('moderation: the reported posts, then the reported comments, '
@@ -434,6 +465,12 @@ void main() {
     testWidgets('a group\'s posts fit: ${look.label}', (tester) async {
       await _openGroup(tester, look: look);
       await expectPageFits(tester, look);
+    });
+
+    testWidgets('the comments fit: ${look.label}', (tester) async {
+      await _openGroup(tester, look: look);
+      await _openComments(tester, look: look);
+      await expectSheetFits(tester, look);
     });
 
     testWidgets('moderation fits: ${look.label}', (tester) async {

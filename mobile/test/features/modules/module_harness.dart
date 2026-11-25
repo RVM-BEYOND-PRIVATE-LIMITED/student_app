@@ -9,6 +9,7 @@ import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 import 'package:rvm_student/widgets/student_page.dart';
 
+import '../../goldens/pseudo_locale.dart';
 import '../../support/page_looks.dart';
 
 /// One answer of [ModuleApi]: a JSON body or a refusal, optionally held
@@ -36,6 +37,11 @@ class ModuleApi extends StudentApi {
   final reads = <String>[];
   final writes = <(String, String, Object?)>[];
 
+  /// Lengthens the server's words in every answer to a read
+  /// ([lengthenServerTexts]); [openModule] turns it on in the long-text
+  /// look.
+  bool lengthenTexts = false;
+
   /// How many times [path] was read.
   int readsOf(String path) => reads.where((read) => read == path).length;
 
@@ -55,9 +61,13 @@ class ModuleApi extends StudentApi {
   }
 
   @override
-  Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(String path) {
+  Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(
+    String path,
+  ) async {
     reads.add(path);
-    return _answer(replies[path]);
+    final (body, failure) = await _answer(replies[path]);
+    if (!lengthenTexts || body == null) return (body, failure);
+    return (lengthenServerTexts(body), failure);
   }
 
   Future<(Map<String, dynamic>?, Failure?)> _write(
@@ -88,9 +98,58 @@ class ModuleApi extends StudentApi {
       _write('DELETE', path, null);
 }
 
+/// The server's words a student reads on the module screens, by their
+/// field names in the contract (a title, a message, a name, a reason...).
+/// Ids, references, dates, times, amounts and states (shown in the app's
+/// own words) stay as they are.
+const _readTexts = {
+  'author',
+  'body',
+  'category_name',
+  'courses',
+  'description',
+  'faculty_name',
+  'group_name',
+  'lab_note',
+  'label',
+  'message',
+  'name',
+  'note',
+  'reason',
+  'reasons',
+  'text',
+  'title',
+};
+
+/// [json] with the server's words a student reads lengthened as the
+/// long-text locale lengthens the app's own (PseudoLongLocalizations).
+Map<String, dynamic> lengthenServerTexts(Map<String, dynamic> json) {
+  Object? walk(Object? value, String? key) => switch (value) {
+    final String text when _readTexts.contains(key) =>
+      PseudoLongLocalizations.lengthen(text),
+    final Map<String, dynamic> map => <String, dynamic>{
+      for (final MapEntry(:key, :value) in map.entries) key: walk(value, key),
+    },
+    final List<dynamic> list => <dynamic>[
+      for (final item in list) walk(item, key),
+    ],
+    _ => value,
+  };
+  return walk(json, null)! as Map<String, dynamic>;
+}
+
+/// [text], a word the server sends, as [look] shows it: lengthened in the
+/// long-text look ([ModuleApi.lengthenTexts]).
+String shown(String text, PageLook look) =>
+    look == PageLook.longLarge ? PseudoLongLocalizations.lengthen(text) : text;
+
 /// Opens [screen] with [api] in [look] (PageLook.phone by default) as the
 /// router's first page; [routes] adds the pages it may go to. Settles
 /// unless [settle] is false (a read held open).
+///
+/// The modules write their own words with `tr`, which stays Hindi in the
+/// long-text locale; so in that look the server's words are lengthened
+/// instead ([ModuleApi.lengthenTexts]), and the look checks long data.
 Future<ModuleApi> openModule(
   WidgetTester tester,
   Widget screen,
@@ -100,6 +159,7 @@ Future<ModuleApi> openModule(
   bool settle = true,
 }) async {
   useLook(tester, look);
+  api.lengthenTexts = look == PageLook.longLarge;
   await getIt.reset();
   addTearDown(getIt.reset);
   getIt.registerSingleton<StudentApi>(api);

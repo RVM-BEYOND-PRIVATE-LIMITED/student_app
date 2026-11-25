@@ -111,17 +111,7 @@ Future<void> expectPageFits(
       isEmpty,
       reason: reason,
     );
-    for (final element
-        in find
-            .byWidgetPredicate((widget) => widget is ButtonStyleButton)
-            .evaluate()) {
-      final box = element.renderObject! as RenderBox;
-      if (!box.hasSize || !box.attached) continue;
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      expect(rect.left, greaterThanOrEqualTo(0), reason: reason);
-      expect(rect.right, lessThanOrEqualTo(look.size.width), reason: reason);
-      expect(rect.height, greaterThanOrEqualTo(48), reason: reason);
-    }
+    _expectButtonsFit(tester, look, reason);
   }
 
   check('top');
@@ -131,6 +121,67 @@ Future<void> expectPageFits(
   position.jumpTo(position.maxScrollExtent);
   await tester.pumpAndSettle();
   check('end');
+}
+
+/// What every look must hold for the bottom sheet on screen, at its top
+/// and again scrolled to its end: nothing overflowed, no word in the sheet
+/// split across two lines, no text cut short at its line limit (but the
+/// texts in [previews], on the page under the sheet), and every button in
+/// the sheet inside the screen's width and at least 48 high.
+Future<void> expectSheetFits(
+  WidgetTester tester,
+  PageLook look, {
+  Set<String> previews = const {},
+}) async {
+  final sheet = find.byType(BottomSheet);
+  expect(sheet, findsOneWidget, reason: '${look.label}: the sheet is open');
+  void check(String where) {
+    final reason = '${look.label}, the sheet, $where';
+    expect(tester.takeException(), isNull, reason: reason);
+    expect(wordsSplitOnScreen(tester, within: sheet), isEmpty, reason: reason);
+    expect(
+      textsCutOnScreen(tester).where((text) => !previews.contains(text)),
+      isEmpty,
+      reason: reason,
+    );
+    _expectButtonsFit(tester, look, reason, within: sheet);
+  }
+
+  check('top');
+  final scrollables = find.descendant(
+    of: sheet,
+    matching: find.byType(Scrollable),
+  );
+  if (scrollables.evaluate().isEmpty) return;
+  final position = tester.state<ScrollableState>(scrollables.first).position;
+  position.jumpTo(position.maxScrollExtent);
+  await tester.pumpAndSettle();
+  check('end');
+}
+
+/// Every button on screen (or under [within]) inside the screen's width
+/// and at least 48 high.
+void _expectButtonsFit(
+  WidgetTester tester,
+  PageLook look,
+  String reason, {
+  Finder? within,
+}) {
+  final buttons = find.byWidgetPredicate(
+    (widget) => widget is ButtonStyleButton,
+  );
+  for (final element
+      in (within == null
+              ? buttons
+              : find.descendant(of: within, matching: buttons))
+          .evaluate()) {
+    final box = element.renderObject! as RenderBox;
+    if (!box.hasSize || !box.attached) continue;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    expect(rect.left, greaterThanOrEqualTo(0), reason: reason);
+    expect(rect.right, lessThanOrEqualTo(look.size.width), reason: reason);
+    expect(rect.height, greaterThanOrEqualTo(48), reason: reason);
+  }
 }
 
 /// The long-text locale (test/goldens/pseudo_locale.dart) with the words of
