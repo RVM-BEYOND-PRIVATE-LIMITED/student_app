@@ -11,42 +11,74 @@ import '../../support/page_looks.dart';
 import '../../support/screen.dart';
 
 /// student_app #102, the splash's rvm-ds@1 template pass: the logo and the
-/// product name on the flat shell, no spinner and no moving dots; the logo
-/// fades in once (320 ms on the design system's easing), not at all when
-/// the phone asks for less motion.
+/// product name on the flat shell, no spinner and no moving dots. The logo
+/// is at full strength from the first frame: it carries on from the launch
+/// screen, which draws the same mark just before. Only the name fades in,
+/// once (320 ms on the design system's easing), not at all when the phone
+/// asks for less motion.
 void main() {
   setUpAll(loadBundledFonts);
 
+  /// The name's fade, from 0 to 1.
   double opacity(WidgetTester tester) => tester
       .widget<FadeTransition>(
         find.descendant(
-          of: find.byType(SplashLogoFade),
+          of: find.byType(SplashNameFade),
           matching: find.byType(FadeTransition),
         ),
       )
       .opacity
       .value;
 
-  testWidgets('the logo fades in once over 320 ms; nothing spins', (
+  /// How strongly [finder] is drawn: every fade and opacity above it,
+  /// multiplied.
+  double drawnOpacity(WidgetTester tester, Finder finder) {
+    var drawn = 1.0;
+    tester.element(finder).visitAncestorElements((ancestor) {
+      final widget = ancestor.widget;
+      if (widget is FadeTransition) drawn *= widget.opacity.value;
+      if (widget is Opacity) drawn *= widget.opacity;
+      return true;
+    });
+    return drawn;
+  }
+
+  testWidgets('the logo is there at full strength from the first frame', (
+    tester,
+  ) async {
+    await tester.pumpWidget(localized(const SplashScreen()));
+
+    // Flutter's first frame: the mark the launch screen showed stays, with
+    // no blink while the name comes in.
+    expect(drawnOpacity(tester, find.byType(RvmMark)), 1);
+    expect(
+      find.descendant(
+        of: find.byType(SplashNameFade),
+        matching: find.byType(RvmMark),
+      ),
+      findsNothing,
+    );
+    await tester.pump(StudentMotion.slow ~/ 2);
+    expect(drawnOpacity(tester, find.byType(RvmMark)), 1);
+  });
+
+  testWidgets('only the name fades in, once over 320 ms; nothing spins', (
     tester,
   ) async {
     await tester.pumpWidget(localized(const SplashScreen()));
 
     expect(opacity(tester), 0);
+    expect(drawnOpacity(tester, find.byType(StudentWordmark)), 0);
     expect(
       find.descendant(
-        of: find.byType(SplashLogoFade),
-        matching: find.byType(RvmMark),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(SplashLogoFade),
+        of: find.byType(SplashNameFade),
         matching: find.byType(StudentWordmark),
       ),
       findsOneWidget,
     );
+    // Today's line is not part of the fade.
+    final l10n = await l10nFor(english);
+    expect(drawnOpacity(tester, find.text(l10n.splashLoading)), 1);
 
     await tester.pump(StudentMotion.slow ~/ 2);
     final midway = opacity(tester);
@@ -66,13 +98,14 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
-  testWidgets('with less motion the logo is there at once', (tester) async {
+  testWidgets('with less motion the name is there at once', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(localized(const SplashScreen()));
 
     expect(opacity(tester), 1);
+    expect(drawnOpacity(tester, find.byType(RvmMark)), 1);
     await tester.pump();
     expect(tester.binding.hasScheduledFrame, isFalse);
   });

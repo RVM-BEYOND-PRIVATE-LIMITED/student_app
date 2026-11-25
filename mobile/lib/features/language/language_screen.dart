@@ -118,7 +118,10 @@ class LanguageOption extends StatelessWidget {
   /// A hairline under the row, for every row but the last.
   final bool showDivider;
 
-  /// The round mark's size (rvm-ds@1 `.check`).
+  /// The round mark's size: the design system's `.check.radio`, 24 with a
+  /// 2 px ring. The check rows use the theme's Material check box, 18 (its
+  /// corners scaled from the 24 px `.check`), so a language's mark is the
+  /// larger of the two (open, Q-S24).
   static const markSize = 24.0;
 
   @override

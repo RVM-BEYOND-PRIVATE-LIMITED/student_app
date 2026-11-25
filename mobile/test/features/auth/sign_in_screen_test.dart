@@ -1,11 +1,13 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_student/features/auth/bloc/auth_bloc.dart';
 import 'package:rvm_student/features/auth/sign_in_screen.dart';
+import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/student_form.dart';
@@ -187,4 +189,41 @@ void main() {
     await tester.pumpAndSettle();
     await expectPageFits(tester, PageLook.hindiLarge);
   });
+
+  for (final look in [
+    PageLook.englishLarge,
+    PageLook.hindiLarge,
+    PageLook.longLarge,
+  ]) {
+    testWidgets('a wrong number\'s refusal shows whole, ${look.label}', (
+      tester,
+    ) async {
+      await open(tester, look: look);
+      // At three times text the field starts below the fold.
+      await tester.scrollUntilVisible(
+        find.byType(TextFormField),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(find.byType(TextFormField), '12');
+      await tester.scrollUntilVisible(
+        find.byType(StudentFadeButton),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byType(StudentFadeButton));
+      await tester.pumpAndSettle();
+
+      final refusal = find.text(
+        tester.element(find.byType(SignInScreen)).l10n.signInPhoneInvalid,
+      );
+      expect(refusal, findsOneWidget);
+      // Whole: the first digits it allows, at its end, are not cut off.
+      expect(
+        tester.renderObject<RenderParagraph>(refusal).didExceedMaxLines,
+        isFalse,
+      );
+      await expectPageFits(tester, look);
+    });
+  }
 }

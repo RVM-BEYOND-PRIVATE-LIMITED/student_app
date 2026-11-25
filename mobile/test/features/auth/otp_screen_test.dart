@@ -207,6 +207,15 @@ void main() {
     expect(find.byType(StudentFadeButton), findsOneWidget);
   });
 
+  testWidgets('Ask your centre opens "I have already paid"', (tester) async {
+    await open(tester, state: _codeSent(failure: _deviceChange));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Ask your centre'));
+    await tester.pumpAndSettle();
+    expect(find.text('/already-paid'), findsOneWidget);
+    expect(find.byType(OtpScreen), findsNothing);
+  });
+
   testWidgets('at three times text the six digits still fit the box on one '
       'line', (tester) async {
     await open(tester, look: PageLook.englishLarge);

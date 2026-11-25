@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/theme/student_theme.dart';
@@ -156,4 +157,38 @@ List<String> wordsSplitOnScreen(WidgetTester tester, {Finder? within}) {
     painter.dispose();
   }
   return found;
+}
+
+/// Every piece of text on screen cut short at its line limit (more words
+/// than its lines hold), except the app bar's title: the design system's
+/// app bar keeps its title to one line and ends a long one with an
+/// ellipsis.
+List<String> textsCutOnScreen(WidgetTester tester) {
+  final found = <String>[];
+  for (final element in find.byType(RichText).evaluate()) {
+    final paragraph = element.renderObject;
+    if (paragraph is! RenderParagraph || !paragraph.hasSize) continue;
+    if (element.findAncestorWidgetOfExactType<AppBar>() != null) continue;
+    if (paragraph.didExceedMaxLines) {
+      found.add(paragraph.text.toPlainText(includeSemanticsLabels: false));
+    }
+  }
+  return found;
+}
+
+/// The URLs the app hands to the phone (url_launcher's `launchUrl`) while
+/// this test runs, in order; the phone answers that each one opened.
+List<String> recordLaunches(WidgetTester tester) {
+  const channel = MethodChannel('plugins.flutter.io/url_launcher');
+  final launched = <String>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method == 'launch') {
+      launched.add((call.arguments as Map<Object?, Object?>)['url']! as String);
+      return true;
+    }
+    return null;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return launched;
 }

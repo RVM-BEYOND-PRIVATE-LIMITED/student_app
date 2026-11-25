@@ -74,7 +74,10 @@ class _SignInScreenState extends State<SignInScreen> {
                       decoration: const InputDecoration(
                         prefixText: '+91 ',
                         counterText: '',
-                        errorMaxLines: 4,
+                        // The whole refusal at large text: the first digits
+                        // it allows end it (7 lines in the long-text locale
+                        // at three times text on a 320 phone).
+                        errorMaxLines: 8,
                       ),
                       validator: (value) => normalizePhone(value ?? '') == null
                           ? l10n.signInPhoneInvalid

@@ -11,9 +11,11 @@ import '../../widgets/states.dart';
 /// the version checked. The router moves on once the launch state is known.
 ///
 /// The rvm-ds@1 look (#102): the logo, the product name and today's line on
-/// the flat shell. No spinner and no moving dots: the logo and the name
-/// fade in once (320 ms on the design system's easing), and with less
-/// motion they are simply there.
+/// the flat shell. No spinner and no moving dots. The logo is there from
+/// the first frame, at full strength: it carries on from the launch screen,
+/// which draws the same mark before Flutter's first frame. Only the name
+/// fades in, once (320 ms on the design system's easing); with less motion
+/// it is simply there.
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
@@ -32,20 +34,16 @@ class SplashScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SplashLogoFade(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RvmMark(size: 168),
-                        SizedBox(height: RvmSpacing.lg + 4),
-                        // The name is part of the logo lockup: at large
-                        // text on a narrow phone it shrinks to the width
-                        // rather than break the word.
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: StudentWordmark(size: 30),
-                        ),
-                      ],
+                  // Never faded: the launch screen showed it already.
+                  const RvmMark(size: 168),
+                  const SizedBox(height: RvmSpacing.lg + 4),
+                  const SplashNameFade(
+                    // The name is part of the logo lockup: at large text on
+                    // a narrow phone it shrinks to the width rather than
+                    // break the word.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: StudentWordmark(size: 30),
                     ),
                   ),
                   const SizedBox(height: RvmSpacing.lg),
@@ -67,20 +65,20 @@ class SplashScreen extends StatelessWidget {
   }
 }
 
-/// Fades [child] in once, 320 ms on the design system's easing (rvm-ds@1
-/// motion `slow`), when it first shows. When the phone asks for less motion
-/// it shows at once, also if that changes while the fade runs. The screen
-/// reader reads [child] from the start.
-class SplashLogoFade extends StatefulWidget {
-  const SplashLogoFade({super.key, required this.child});
+/// The splash's product name: fades [child] in once, 320 ms on the design
+/// system's easing (rvm-ds@1 motion `slow`), when it first shows. When the
+/// phone asks for less motion it shows at once, also if that changes while
+/// the fade runs. The screen reader reads [child] from the start.
+class SplashNameFade extends StatefulWidget {
+  const SplashNameFade({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<SplashLogoFade> createState() => _SplashLogoFadeState();
+  State<SplashNameFade> createState() => _SplashNameFadeState();
 }
 
-class _SplashLogoFadeState extends State<SplashLogoFade>
+class _SplashNameFadeState extends State<SplashNameFade>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
