@@ -13,6 +13,7 @@ import 'package:rvm_student/widgets/student_cards.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
+import '../../support/screen.dart';
 
 class _FakeApi extends StudentApi {
   _FakeApi({this.gate, this.failure}) : super(Dio());
@@ -102,6 +103,19 @@ void main() {
     expect(rows.last.title, 'Pune');
     expect(rows.last.detail, isNull);
     expect(rows.last.onTap, isNull);
+  });
+
+  testWidgets('a tap on a centre with a number calls it; one without '
+      'calls nothing', (tester) async {
+    final calls = recordLaunches(tester);
+    await open(tester);
+
+    await tester.tap(find.text('Faridabad'));
+    await tester.pumpAndSettle();
+    expect(calls, ['tel:9000000001']);
+    await tester.tap(find.text('Pune'));
+    await tester.pumpAndSettle();
+    expect(calls, ['tel:9000000001']);
   });
 
   testWidgets('grey blocks while the centres load, never a spinner', (

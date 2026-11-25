@@ -21,6 +21,7 @@ import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
+import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/fade_button.dart';
 import '../../widgets/headline_text.dart';
@@ -1262,11 +1263,9 @@ class _JoinScreenState extends State<JoinScreen> {
           textAlign: TextAlign.center,
         ),
       ),
-      // The payment part, as the join fixes built it.
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _joiningPayment(registration),
-      ),
+      // The payment part: the join fixes' server limits and terms, its
+      // parts 12 apart like every other group here.
+      StudentStack(children: _joiningPayment(registration)),
       if (batches.isNotEmpty)
         StudentStack(
           children: [
@@ -1292,8 +1291,8 @@ class _JoinScreenState extends State<JoinScreen> {
 
   /// The joining payment, from the server's `joining_payment` and payment
   /// terms only: the total, the referral discount the server took off, the
-  /// amount from `min_paise` to `payable_paise`, the server's terms text
-  /// beside the tick, and Pay.
+  /// amount from `min_paise` to `payable_paise`, the server's terms text as
+  /// a check row in a card (as the undertaking's terms), and Pay.
   List<Widget> _joiningPayment(Registration registration) {
     if (!registration.submitted) return const [];
     final payment = registration.joiningPayment;
@@ -1329,14 +1328,11 @@ class _JoinScreenState extends State<JoinScreen> {
         '${tr(context, 'Total', 'कुल')}: ${money(registration.totalPaise)}',
         style: textTheme.titleMedium,
       ),
-      if (payment.referralDiscountPaise > 0) ...[
-        const SizedBox(height: RvmSpacing.sm),
+      if (payment.referralDiscountPaise > 0)
         StudentNote(
           '${tr(context, 'Referral discount', 'रेफ़रल छूट')}: ${money(payment.referralDiscountPaise)}',
           tone: StudentNoteTone.good,
         ),
-      ],
-      const SizedBox(height: RvmSpacing.sm),
       if (!payment.canPay)
         Text(_noPaymentLine(payment), style: textTheme.bodyMedium)
       else if (_paymentsOff)
@@ -1367,13 +1363,16 @@ class _JoinScreenState extends State<JoinScreen> {
           ),
         ),
         if (terms != null) ...[
-          CheckboxListTile(
-            value: _nonRefundableAccepted,
-            onChanged: (value) =>
-                setState(() => _nonRefundableAccepted = value ?? false),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(terms.text, style: textTheme.bodySmall),
+          // The server's terms as a check row in a card, as the
+          // undertaking's terms above: the box at the end, the whole row
+          // one tap.
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: StudentCheckRow(
+              value: _nonRefundableAccepted,
+              onChanged: (on) => setState(() => _nonRefundableAccepted = on),
+              title: terms.text,
+            ),
           ),
           // The dark pill: rvm-ds@1's Join gives the fade only to Save and
           // continue, and draws Pay dark.
@@ -1382,23 +1381,18 @@ class _JoinScreenState extends State<JoinScreen> {
             child: Text(tr(context, 'Pay', 'भुगतान')),
           ),
         ] else if (_payTermsLoading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: RvmSpacing.sm),
-            child: ShimmerBox(height: 48, radius: 8),
-          )
+          // The terms' card while they load: a 56 row in its 8 around.
+          const ShimmerBox(height: 72, radius: StudentRadii.card)
         else ...[
-          Padding(
-            padding: const EdgeInsets.only(top: RvmSpacing.sm),
-            child: Text(
-              termsFailure == null
-                  ? tr(
-                      context,
-                      'The payment terms could not be loaded.',
-                      'भुगतान की शर्तें लोड नहीं हो सकीं।',
-                    )
-                  : failureLine(termsFailure, context.l10n),
-              style: textTheme.bodyMedium,
-            ),
+          Text(
+            termsFailure == null
+                ? tr(
+                    context,
+                    'The payment terms could not be loaded.',
+                    'भुगतान की शर्तें लोड नहीं हो सकीं।',
+                  )
+                : failureLine(termsFailure, context.l10n),
+            style: textTheme.bodyMedium,
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,

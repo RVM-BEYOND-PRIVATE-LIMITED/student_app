@@ -14,6 +14,7 @@ import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 import 'package:rvm_student/widgets/student_form.dart';
+import 'package:rvm_student/widgets/student_page.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
@@ -300,11 +301,15 @@ Finder get _amountField => find.byWidgetPredicate(
           const TextInputType.numberWithOptions(decimal: true),
 );
 
-/// Ticks the payment line and taps Pay. The list builds lazily, so it
-/// scrolls to Pay first: the tick just above it is then the last one built.
+/// The payment terms' tick: the page's last check row (the undertaking's
+/// terms come before it, the batches after it have none).
+Finder get _payTick => find.byType(StudentCheckRow).last;
+
+/// Ticks the payment line and taps Pay. It scrolls to Pay first: the tick
+/// sits just above it.
 Future<void> _tickAndPay(WidgetTester tester, {String pay = 'Pay'}) async {
   await _scrollTo(tester, find.text(pay));
-  await tester.tap(find.byType(CheckboxListTile).last);
+  await tester.tap(_payTick);
   await tester.pumpAndSettle();
   await _scrollTo(tester, find.text(pay));
   await tester.tap(find.text(pay));
@@ -581,9 +586,8 @@ void main() {
       expect(api.termsReads, 2);
       await _scrollTo(tester, find.text('New terms, version 2.'));
       expect(find.text('Server terms, version 1.'), findsNothing);
-      final tick = tester.widget<CheckboxListTile>(
-        find.byType(CheckboxListTile).last,
-      );
+      final tick = tester.widget<StudentCheckRow>(_payTick);
+      expect(tick.title, 'New terms, version 2.');
       expect(tick.value, isFalse);
 
       // Let the refusal's snack bar go, so it does not cover Pay.
@@ -836,7 +840,7 @@ void main() {
         )..orderGate = gate,
       );
       await _scrollTo(tester, find.text('Pay'));
-      await tester.tap(find.byType(CheckboxListTile).last);
+      await tester.tap(_payTick);
       await tester.pumpAndSettle();
       await _scrollTo(tester, find.text('Pay'));
       final pay = find.widgetWithText(FilledButton, 'Pay');
@@ -1020,7 +1024,7 @@ void main() {
       expect(fadeWith('Accept terms'), findsNothing);
 
       await _scrollTo(tester, find.text('Pay'));
-      await tester.tap(find.byType(CheckboxListTile).last);
+      await tester.tap(_payTick);
       await tester.pumpAndSettle();
       await _scrollTo(tester, find.text('Pay'));
       expect(fadeWith('Pay'), findsNothing);
@@ -1191,6 +1195,59 @@ void main() {
       );
       expect(find.text('AutoCAD'), findsWidgets);
       expect(find.byType(StudentFadeButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the payment part: its parts 12 apart, the server\'s terms '
+        'as a check row in a card with the box at the end, Pay once ticked', (
+      tester,
+    ) async {
+      final api = _FakeApi(
+        registration: _registration(
+          payment: _limits(payable: 1350000, min: 100000, discount: 100000),
+        ),
+      );
+      await _openLook(tester, api, PageLook.phone, height: 3200);
+      double gap(Finder above, Finder below) =>
+          tester.getRect(below).top - tester.getRect(above).bottom;
+
+      final total = find.text('Total: ₹15000');
+      final note = find.ancestor(
+        of: find.text('Referral discount: ₹1000'),
+        matching: find.byType(StudentNote),
+      );
+      final amount = find.ancestor(
+        of: _amountField,
+        matching: find.byType(StudentField),
+      );
+      const words = 'Server terms, version 1.';
+      final terms = find.widgetWithText(StudentCheckRow, words);
+      final card = find.ancestor(of: terms, matching: find.byType(StudentCard));
+      final pay = find.widgetWithText(FilledButton, 'Pay');
+
+      expect(card, findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      for (final (above, below) in [
+        (total, note),
+        (note, amount),
+        (amount, card),
+        (card, pay),
+      ]) {
+        expect(gap(above, below), closeTo(StudentStack.gap, 0.01));
+      }
+      // The box at the row's end, after the words (rvm-ds@1 `.row` with
+      // `.check`), as the undertaking's terms.
+      final box = find.descendant(of: terms, matching: find.byType(Checkbox));
+      expect(
+        tester.getRect(box).left,
+        greaterThan(tester.getRect(find.text(words)).right),
+      );
+      // Pay waits for the tick, and the whole row ticks.
+      expect(tester.widget<FilledButton>(pay).onPressed, isNull);
+      await tester.tap(find.text(words));
+      await tester.pumpAndSettle();
+      expect(tester.widget<StudentCheckRow>(terms).value, isTrue);
+      expect(tester.widget<FilledButton>(pay).onPressed, isNotNull);
       expect(tester.takeException(), isNull);
     });
 
