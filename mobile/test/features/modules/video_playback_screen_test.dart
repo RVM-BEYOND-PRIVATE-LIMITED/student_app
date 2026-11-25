@@ -8,6 +8,7 @@ import 'package:rvm_student/core/security/secure_screen.dart';
 import 'package:rvm_student/core/security/secure_window.dart';
 import 'package:rvm_student/features/modules/video_player_screen.dart';
 import 'package:rvm_student/widgets/states.dart';
+import 'package:rvm_student/widgets/student_page.dart';
 import 'package:vdocipher_flutter/vdocipher_flutter.dart';
 
 import '../../support/bundled_fonts.dart';
@@ -132,12 +133,9 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
-    final frame = find.ancestor(
-      of: find.byType(VdoPlayer),
-      matching: find.byType(AspectRatio),
-    );
-    expect(tester.getSize(frame.first).width, 360);
-    expect(tester.getSize(frame.first).height, closeTo(360 * 9 / 16, 0.5));
+    final frame = find.byType(VdoPlayer);
+    expect(tester.getSize(frame).width, 360);
+    expect(tester.getSize(frame).height, closeTo(360 * 9 / 16, 0.5));
     for (final line in [
       'Continuing the same view.',
       'Views left: 1',
@@ -175,6 +173,146 @@ void main() {
       expect(wordsSplitOnScreen(tester), isEmpty);
     });
   }
+
+  // The app turns with the phone (no lock on the way it is held), so the
+  // player is checked sideways too, where the screen is shorter than the
+  // frame across the width: the frame keeps to the height left over the
+  // working area's first line, at its 16:9, centred; nothing overflows.
+  for (final size in const [Size(640, 360), Size(568, 320)]) {
+    for (final scale in const [1.0, 3.0]) {
+      final where =
+          '${size.width.toInt()} x ${size.height.toInt()} at ${scale.toInt()}x';
+
+      /// Opens the player, held as [size] at [scale] text, on [session].
+      Future<void> openSideways(
+        WidgetTester tester,
+        ModuleReply session,
+      ) async {
+        final api = ModuleApi({});
+        api.writeReplies[_sessions] = session;
+        await openModule(
+          tester,
+          const VideoPlaybackScreen(video: _video),
+          api,
+          settle: false,
+        );
+        useSurface(tester, size);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      /// The frame [frame] in the room the player has: 16:9, centred, the
+      /// working area's first line kept under it, and that line on screen.
+      void expectFrameFits(WidgetTester tester, Finder frame) {
+        expect(tester.takeException(), isNull, reason: where);
+        final room = tester.getRect(find.byType(VideoFrameLayout));
+        final rect = tester.getRect(frame);
+        expect(rect.height, lessThan(room.width * 9 / 16), reason: where);
+        expect(rect.width / rect.height, closeTo(16 / 9, 0.01), reason: where);
+        expect(rect.center.dx, closeTo(room.center.dx, 0.5), reason: where);
+        expect(rect.top, room.top, reason: where);
+        final belowMin = VideoFrameLayout.belowMinFor(
+          tester.element(find.byType(VideoFrameLayout)),
+        );
+        expect(belowMin, scale == 1 ? 62 : closeTo(106, 0.5), reason: where);
+        expect(
+          rect.bottom,
+          closeTo(room.bottom - belowMin, 0.5),
+          reason: where,
+        );
+      }
+
+      testWidgets('sideways, $where: the grey frame fits over the working '
+          'area', (tester) async {
+        final hold = Completer<void>();
+        await openSideways(
+          tester,
+          ModuleReply.refused(const NoConnectionFailure(), hold: hold),
+        );
+        expectFrameFits(tester, find.byType(ShimmerBox).first);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        hold.complete();
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('sideways, $where: the playing frame fits, its words '
+          'start on screen under it and scroll', (tester) async {
+        await openSideways(
+          tester,
+          const ModuleReply.ok({
+            'session_id': 's1',
+            'provider': 'vdocipher',
+            'views_left': 1,
+            'resumed': true,
+          }),
+        );
+        expectFrameFits(tester, find.byType(VdoPlayer));
+        final first = find.text('Continuing the same view.');
+        expect(topOf(tester, first), lessThan(size.height), reason: where);
+        expect(
+          topOf(tester, first),
+          greaterThanOrEqualTo(tester.getRect(find.byType(VdoPlayer)).bottom),
+          reason: where,
+        );
+        final scroll = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(StudentPageBody),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        scroll.position.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: where);
+        expect(wordsSplitOnScreen(tester), isEmpty, reason: where);
+      });
+    }
+  }
+
+  test('the frame spans the width while there is room under it; when not, '
+      'it keeps to the height left over at its own shape', () {
+    // A phone held upright: the frame across the width.
+    expect(
+      VideoFrameLayout.frameSize(
+        width: 360,
+        height: 584,
+        aspectRatio: 16 / 9,
+        belowMin: 62,
+      ),
+      const Size(360, 202.5),
+    );
+    // Sideways, a 4:3 stream: the height left over and the width it gives.
+    final side = VideoFrameLayout.frameSize(
+      width: 640,
+      height: 304,
+      aspectRatio: 4 / 3,
+      belowMin: 62,
+    );
+    expect(side.height, 242);
+    expect(side.width, closeTo(242 * 4 / 3, 1e-9));
+    // A stream that gives no shape yet is drawn 16:9.
+    expect(
+      VideoFrameLayout.frameSize(
+        width: 360,
+        height: 584,
+        aspectRatio: 0,
+        belowMin: 62,
+      ),
+      const Size(360, 202.5),
+    );
+    // No room at all: no frame, never a negative one.
+    expect(
+      VideoFrameLayout.frameSize(
+        width: 320,
+        height: 40,
+        aspectRatio: 16 / 9,
+        belowMin: 62,
+      ),
+      Size.zero,
+    );
+  });
 
   for (final look in PageLook.values) {
     testWidgets('fits: ${look.label}', (tester) async {

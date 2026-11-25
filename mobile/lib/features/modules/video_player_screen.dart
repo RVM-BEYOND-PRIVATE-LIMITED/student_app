@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -345,21 +346,21 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
   /// The player across the screen's width, and under it, in the working
   /// area (the design's order): that this is the same view carried on, the
   /// views left, and the note on how a view is counted. The words scroll
-  /// under the player on a short screen or at large text.
+  /// under the player on a short screen or at large text; on a phone
+  /// turned sideways the frame keeps to the height left over them
+  /// ([VideoFrameLayout]).
   Widget _player(String watermark) {
     final text = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_isSelf)
-          _selfPlayer(watermark)
-        else
-          // The VdoCipher player fills the height it is given, so it gets
-          // its 16:9 frame here (in a column it had no bound and could not
-          // lay out).
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: VdoPlayer(
+    final video = _video?.value;
+    return VideoFrameLayout(
+      aspectRatio: _isSelf && video != null && video.isInitialized
+          ? video.aspectRatio
+          : VideoFrameLayout.wide,
+      frame: _isSelf
+          ? _selfPlayer(watermark)
+          // The VdoCipher player fills the frame it is given (in a column
+          // with no bound it could not lay out).
+          : VdoPlayer(
               embedInfo: EmbedInfo.streaming(
                 otp: '${_session?['otp'] ?? ''}',
                 playbackInfo: '${_session?['playback_info'] ?? ''}',
@@ -381,109 +382,176 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
                 });
               },
             ),
-          ),
-        Expanded(
-          child: StudentPageBody(
+      below: StudentPageBody(
+        children: [
+          StudentStack(
             children: [
-              StudentStack(
-                children: [
-                  if (_session?['resumed'] == true)
-                    WholeWordsText(
-                      tr(
-                        context,
-                        'Continuing the same view.',
-                        'वही व्यू जारी है।',
-                      ),
-                      style: text.labelSmall,
-                    ),
-                  StudentParagraph(
-                    '${tr(context, 'Views left', 'बचे व्यू')}: ${_session?['views_left'] ?? 0}',
-                  ),
-                  WholeWordsText(
-                    tr(
-                      context,
-                      'A view is used once 5% has played. Do not leave the app.',
-                      '5% चलने पर एक व्यू लग जाता है। ऐप न छोड़ें।',
-                    ),
-                    style: text.labelSmall,
-                  ),
-                ],
+              if (_session?['resumed'] == true)
+                WholeWordsText(
+                  tr(context, 'Continuing the same view.', 'वही व्यू जारी है।'),
+                  style: text.labelSmall,
+                ),
+              StudentParagraph(
+                '${tr(context, 'Views left', 'बचे व्यू')}: ${_session?['views_left'] ?? 0}',
+              ),
+              WholeWordsText(
+                tr(
+                  context,
+                  'A view is used once 5% has played. Do not leave the app.',
+                  '5% चलने पर एक व्यू लग जाता है। ऐप न छोड़ें।',
+                ),
+                style: text.labelSmall,
               ),
             ],
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _selfPlayer(String watermark) {
-    final controller = _video;
-    if (controller == null || !controller.value.isInitialized) {
-      // The frame's dark block pulses while the stream starts, never a
-      // spinner (rvm-ds@1).
-      return AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Semantics(
-          label: context.l10n.loading,
-          child: const ExcludeSemantics(
-            child: ShimmerBox(
-              height: double.infinity,
-              radius: 0,
-              onShell: true,
-            ),
-          ),
-        ),
-      );
-    }
-    final value = controller.value;
-    return AspectRatio(
-      aspectRatio: value.aspectRatio <= 0 ? 16 / 9 : value.aspectRatio,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _toggle,
-            child: VideoPlayer(controller),
-          ),
-          // Paused: the design system's play mark (the orange fade).
-          if (!value.isPlaying)
-            const IgnorePointer(child: Center(child: StudentPlayMark())),
-          if (watermark.isNotEmpty)
-            IgnorePointer(
-              child: AnimatedAlign(
-                duration: const Duration(milliseconds: 700),
-                alignment: _watermarkAlignment,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    watermark,
-                    style: TextStyle(
-                      color: context.palette.white.withValues(alpha: 0.7),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      shadows: [
-                        Shadow(
-                          blurRadius: 4,
-                          color: context.palette.navyDeep.withValues(
-                            alpha: 0.54,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );
   }
+
+  /// RVM's own stream in the frame [_player] sizes: its dark block pulsing
+  /// while the stream starts (never a spinner, rvm-ds@1), then the video
+  /// with the play mark when paused and the moving watermark.
+  Widget _selfPlayer(String watermark) {
+    final controller = _video;
+    if (controller == null || !controller.value.isInitialized) {
+      return Semantics(
+        label: context.l10n.loading,
+        child: const ExcludeSemantics(child: _FrameBlock()),
+      );
+    }
+    final value = controller.value;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggle,
+          child: VideoPlayer(controller),
+        ),
+        // Paused: the design system's play mark (the orange fade).
+        if (!value.isPlaying)
+          const IgnorePointer(child: Center(child: StudentPlayMark())),
+        if (watermark.isNotEmpty)
+          IgnorePointer(
+            child: AnimatedAlign(
+              duration: const Duration(milliseconds: 700),
+              alignment: _watermarkAlignment,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  watermark,
+                  style: TextStyle(
+                    color: context.palette.white.withValues(alpha: 0.7),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    shadows: [
+                      Shadow(
+                        blurRadius: 4,
+                        color: context.palette.navyDeep.withValues(alpha: 0.54),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The player's frame over the working area under it (the player and its
+/// grey blocks alike). The frame spans the width at its [aspectRatio] while
+/// the working area under it keeps room for its first line: its space
+/// above and below and one line of body text at the phone's text size
+/// ([belowMinFor]). Where the screen is too short for that (a phone turned
+/// sideways), the frame takes the height left over and the width that
+/// height gives, centred, so it never pushes the words off the screen;
+/// they scroll in the room left under it.
+class VideoFrameLayout extends StatelessWidget {
+  const VideoFrameLayout({
+    super.key,
+    required this.frame,
+    required this.below,
+    this.aspectRatio = wide,
+  });
+
+  /// The frame's shape until the video gives its own (16:9).
+  static const wide = 16 / 9;
+
+  final Widget frame;
+  final Widget below;
+  final double aspectRatio;
+
+  /// The least height the working area under the frame keeps: its space
+  /// above and below (20 each) and one line of body text (15/22), scaled
+  /// with the phone's text size.
+  static double belowMinFor(BuildContext context) {
+    final body = Theme.of(context).textTheme.bodyLarge;
+    final size = body?.fontSize ?? 15;
+    final line =
+        MediaQuery.textScalerOf(context).scale(size) *
+        (body?.height ?? 22 / 15);
+    return 2 * StudentPageBody.side + line;
+  }
+
+  /// The frame's size in a space [width] by [height], keeping [belowMin]
+  /// under it: the full width at [aspectRatio], or, when that is too tall,
+  /// the height left over and the width it gives.
+  static Size frameSize({
+    required double width,
+    required double height,
+    required double aspectRatio,
+    required double belowMin,
+  }) {
+    final ratio = aspectRatio.isFinite && aspectRatio > 0 ? aspectRatio : wide;
+    final across = width / ratio;
+    final room = height.isFinite ? math.max(0.0, height - belowMin) : across;
+    final tall = math.min(across, room);
+    return Size(tall * ratio, tall);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final belowMin = belowMinFor(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = frameSize(
+          width: constraints.maxWidth,
+          height: constraints.maxHeight,
+          aspectRatio: aspectRatio,
+          belowMin: belowMin,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: size.height,
+              child: Center(
+                child: SizedBox.fromSize(size: size, child: frame),
+              ),
+            ),
+            Expanded(child: below),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The frame's dark block (the photo colour on the shell), pulsing.
+class _FrameBlock extends StatelessWidget {
+  const _FrameBlock();
+
+  @override
+  Widget build(BuildContext context) =>
+      const ShimmerBox(height: double.infinity, radius: 0, onShell: true);
 }
 
 /// The player's grey blocks while the play session starts: the frame (the
-/// photo colour, pulsing) across the width, then a line and a block in the
-/// working area, read out once as "Loading".
+/// photo colour, pulsing) where the player will be, then a line and a
+/// block in the working area, read out once as "Loading".
 class _PlayerSkeleton extends StatelessWidget {
   const _PlayerSkeleton();
 
@@ -492,19 +560,9 @@ class _PlayerSkeleton extends StatelessWidget {
     label: context.l10n.loading,
     liveRegion: true,
     child: const ExcludeSemantics(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ShimmerBox(
-              height: double.infinity,
-              radius: 0,
-              onShell: true,
-            ),
-          ),
-          Expanded(child: StudentPageBody(children: [SkeletonCard()])),
-        ],
+      child: VideoFrameLayout(
+        frame: _FrameBlock(),
+        below: StudentPageBody(children: [SkeletonCard()]),
       ),
     ),
   );
