@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/student_tokens.dart';
 import '../widgets/brand_mark.dart';
+import 'headline_text.dart';
 
 /// The shared surfaces of the student redesign. They keep the rvm-ds@1 look
 /// (near-black shell, white working area, soft grey cards, orange action) in
@@ -201,6 +202,11 @@ enum StudentPillTone {
 /// A compact status pill (`.pill`): 24 high, round, 12 px at 700, used over
 /// the shell band and inside cards. [color] and [background] replace the
 /// [tone]'s colours (a pill on the shell has its own).
+///
+/// Its words are never cut: when the label does not fit one line (a narrow
+/// phone, large text) it wraps between words, each word whole
+/// ([wholeWordsScaler]), and the pill's ends round off at half a line so the
+/// words stay on its fill.
 class StudentPill extends StatelessWidget {
   const StudentPill({
     super.key,
@@ -227,34 +233,65 @@ class StudentPill extends StatelessWidget {
       StudentPillTone.inverse => (palette.secondary, palette.onSecondary),
     };
     final ink = color ?? toneInk;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 24),
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      decoration: BoxDecoration(
-        color: background ?? toneFill,
-        borderRadius: BorderRadius.circular(StudentRadii.full),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 14, color: ink),
-            const SizedBox(width: RvmSpacing.xs),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: ink,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+    final style = Theme.of(
+      context,
+    ).textTheme.labelSmall?.copyWith(color: ink, fontWeight: FontWeight.w700);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // The label's room: the pill's widest less its sides and the icon.
+        final room =
+            constraints.maxWidth -
+            2 * _side -
+            (icon == null ? 0 : _iconSize + RvmSpacing.xs);
+        final scaler = wholeWordsScaler(
+          context,
+          texts: [label],
+          style: style,
+          width: room,
+        );
+        final line = TextPainter(
+          text: TextSpan(
+            text: label,
+            style: DefaultTextStyle.of(context).style.merge(style),
           ),
-        ],
-      ),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: 1,
+        )..layout();
+        // One line keeps the round ends; wrapped lines get ends as round
+        // as one line is high.
+        final radius = !room.isFinite || line.width <= room
+            ? StudentRadii.full
+            : (line.height < _minHeight ? _minHeight : line.height) / 2;
+        line.dispose();
+        return Container(
+          constraints: const BoxConstraints(minHeight: _minHeight),
+          padding: const EdgeInsets.symmetric(horizontal: _side),
+          decoration: BoxDecoration(
+            color: background ?? toneFill,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: _iconSize, color: ink),
+                const SizedBox(width: RvmSpacing.xs),
+              ],
+              Flexible(
+                child: Text(label, style: style, textScaler: scaler),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
+
+  static const _minHeight = 24.0;
+  static const _side = 9.0;
+  static const _iconSize = 14.0;
 }
 
 /// What a [StudentNote] says: good news, or something the student must do
@@ -405,7 +442,9 @@ class StudentActionTile extends StatelessWidget {
 
 /// A list row (`.row`): at least 56 high, the icon in its box, a 700 title,
 /// a muted detail and, when it opens something, a chevron. Rows in one card
-/// are split by a hairline: [showDivider] on every row but the last.
+/// are split by a hairline: [showDivider] on every row but the last. At
+/// large text on a narrow phone the words wrap between them, never through
+/// one ([WholeWordsText]).
 class StudentModuleTile extends StatelessWidget {
   const StudentModuleTile({
     super.key,
@@ -451,9 +490,9 @@ class StudentModuleTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: text.titleSmall),
+                  WholeWordsText(title, style: text.titleSmall),
                   if (detail != null)
-                    Text(
+                    WholeWordsText(
                       detail!,
                       maxLines: detailMaxLines,
                       overflow: detailMaxLines == null

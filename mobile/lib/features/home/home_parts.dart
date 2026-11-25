@@ -195,7 +195,8 @@ class HomeEndOrBelow extends StatelessWidget {
 
 /// A section's heading in the working area (`.sect`): the h3 title and, on
 /// the far side, a muted caption. When both do not fit one line the
-/// caption goes under the title.
+/// caption goes under the title. At large text on a narrow phone their
+/// words wrap between them, never through one ([HeadlineText]).
 class HomeSectionTitle extends StatelessWidget {
   const HomeSectionTitle({super.key, required this.title, this.caption});
 
@@ -211,8 +212,11 @@ class HomeSectionTitle extends StatelessWidget {
       spacing: RvmSpacing.sm + RvmSpacing.xs,
       runSpacing: 2,
       children: [
-        Semantics(header: true, child: Text(title, style: text.titleLarge)),
-        if (caption != null) Text(caption!, style: text.labelSmall),
+        Semantics(
+          header: true,
+          child: HeadlineText(title, style: text.titleLarge),
+        ),
+        if (caption != null) WholeWordsText(caption!, style: text.labelSmall),
       ],
     );
   }
@@ -276,7 +280,7 @@ class TabHeading extends StatelessWidget {
             style: display ? text.displaySmall : text.headlineMedium,
           ),
         ),
-        if (intro != null) Text(intro!, style: text.bodyLarge),
+        if (intro != null) WholeWordsText(intro!, style: text.bodyLarge),
       ],
     );
   }

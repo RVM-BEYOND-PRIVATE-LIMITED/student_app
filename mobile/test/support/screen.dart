@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/theme/student_theme.dart';
@@ -75,6 +76,55 @@ List<String> englishOnScreen(
     if (insideData(element)) continue;
     final label = (element.widget as Semantics).properties.label;
     if (label != null && label.isNotEmpty) check(label);
+  }
+  return found;
+}
+
+/// Every piece of text under [within] (the whole screen when null) whose
+/// lines break inside a word: a letter or a digit on both sides of a line
+/// break, as "Appear|ance". Large text on a narrow phone may wrap a line
+/// between words, never through one.
+///
+/// Each paragraph is laid out again as it was drawn (its text, text size,
+/// width and line limit), so the breaks are the ones on screen. A line cut
+/// short by an ellipsis is not a break; a text that is too long for its
+/// lines is the job of the ellipsis.
+List<String> wordsSplitOnScreen(WidgetTester tester, {Finder? within}) {
+  final word = RegExp(r'[\p{L}\p{M}\p{N}]', unicode: true);
+  final texts = within == null
+      ? find.byType(RichText)
+      : find.descendant(of: within, matching: find.byType(RichText));
+  final found = <String>[];
+  for (final element in texts.evaluate()) {
+    final paragraph = element.renderObject;
+    if (paragraph is! RenderParagraph || !paragraph.hasSize) continue;
+    final text = paragraph.text.toPlainText(includeSemanticsLabels: false);
+    final wraps =
+        paragraph.softWrap || paragraph.overflow == TextOverflow.ellipsis;
+    final painter =
+        TextPainter(
+          text: paragraph.text,
+          textAlign: paragraph.textAlign,
+          textDirection: paragraph.textDirection,
+          textScaler: paragraph.textScaler,
+          maxLines: paragraph.maxLines,
+          ellipsis: paragraph.overflow == TextOverflow.ellipsis ? '…' : null,
+          locale: paragraph.locale,
+          strutStyle: paragraph.strutStyle,
+          textWidthBasis: paragraph.textWidthBasis,
+          textHeightBehavior: paragraph.textHeightBehavior,
+        )..layout(
+          minWidth: paragraph.constraints.minWidth,
+          maxWidth: wraps ? paragraph.constraints.maxWidth : double.infinity,
+        );
+    for (var i = 1; i < text.length; i++) {
+      if (!word.hasMatch(text[i - 1]) || !word.hasMatch(text[i])) continue;
+      // A line starts inside a word.
+      if (painter.getLineBoundary(TextPosition(offset: i)).start == i) {
+        found.add('"${text.substring(0, i)}|${text.substring(i)}"');
+      }
+    }
+    painter.dispose();
   }
   return found;
 }
