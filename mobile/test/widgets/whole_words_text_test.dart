@@ -239,6 +239,50 @@ void main() {
     expect(scalerOf(tester, 'Notifications').scale(10), lessThan(30));
   });
 
+  for (final (scale, under) in [(1.0, false), (3.0, true)]) {
+    testWidgets(
+      'at ${scale}x a row\'s words go ${under ? 'under its icon '
+                'box, the row\'s full width, when they would shrink beside it' : 'beside its icon box'}; '
+      'the box and the chevron stay',
+      (tester) async {
+        await pump(
+          tester,
+          StudentCard(
+            child: StudentModuleTile(
+              icon: Icons.dark_mode_outlined,
+              title: 'Appearance',
+              detail: 'Dark',
+              onTap: () {},
+            ),
+          ),
+          textScale: scale,
+        );
+        expect(tester.takeException(), isNull);
+        expect(wordsSplitOnScreen(tester), isEmpty);
+        final box = tester.getRect(find.byType(StudentIconBox));
+        final chevron = tester.getRect(
+          find.byIcon(Icons.chevron_right_rounded),
+        );
+        final title = tester.getRect(find.text('Appearance'));
+        expect(box.size, const Size(40, 40));
+        expect(chevron.left, greaterThan(box.right));
+        if (under) {
+          expect(title.top, greaterThan(box.bottom));
+          expect(title.left, box.left);
+          // Wider than the room beside the box would give: 320 less the
+          // page's 20 a side, the card's 16 and the row's 8, less the box,
+          // the chevron and their gaps.
+          const beside = 320 - 40 - 32 - 16 - 40 - 12 - 12 - 18;
+          expect(title.width, greaterThan(beside));
+          expect(chevron.top, lessThan(box.bottom));
+        } else {
+          expect(title.left, greaterThan(box.right));
+          expect(scalerOf(tester, 'Appearance'), TextScaler.noScaling);
+        }
+      },
+    );
+  }
+
   testWidgets('a pill that does not fit one line wraps between words and '
       'shows its whole label; its ends are as round as one line is high', (
     tester,

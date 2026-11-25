@@ -447,9 +447,12 @@ class StudentActionTile extends StatelessWidget {
 /// At large text on a narrow phone the words wrap between them, never
 /// through one ([wholeWordsScaler]): the title and the detail take one
 /// size, the largest at which the widest word of each fits, so the detail
-/// never outgrows the title. Rows of one list pass the list's titles and
-/// details ([fitTitlesWith], [fitDetailsWith]) so that every row has the
-/// same size.
+/// never outgrows the title. When that would make them smaller than the
+/// phone's text size beside the icon box, they go under the box (the
+/// chevron stays at the box's end) and use the row's full width, which
+/// costs them less. Rows of one list pass the list's titles and details
+/// ([fitTitlesWith], [fitDetailsWith]) so that every row has the same size
+/// and the same layout.
 class StudentModuleTile extends StatelessWidget {
   const StudentModuleTile({
     super.key,
@@ -489,60 +492,92 @@ class StudentModuleTile extends StatelessWidget {
     final palette = context.palette;
     final titleStyle = text.titleSmall;
     final detailStyle = text.bodySmall?.copyWith(color: palette.fg2);
+    final box = StudentIconBox(icon: icon, color: tone);
+    final chevron = Icon(
+      Icons.chevron_right_rounded,
+      size: _chevronSize,
+      color: palette.fg2,
+    );
+    // The size the title and the line share in [width]: the largest at
+    // which the widest word of each fits.
+    TextScaler fit(BuildContext context, double width) {
+      final titleSize = wholeWordsScaler(
+        context,
+        texts: [title, ...?fitTitlesWith],
+        style: titleStyle,
+        width: width,
+      );
+      if (detail == null && fitDetailsWith == null) return titleSize;
+      return smallerTextScaler(
+        titleSize,
+        wholeWordsScaler(
+          context,
+          texts: [?detail, ...?fitDetailsWith],
+          style: detailStyle,
+          width: width,
+        ),
+      );
+    }
+
     Widget row = Padding(
       padding: const EdgeInsets.all(RvmSpacing.sm),
       child: ConstrainedBox(
         // 56 with the padding above and below.
         constraints: const BoxConstraints(minHeight: 56 - 2 * RvmSpacing.sm),
-        child: Row(
-          children: [
-            StudentIconBox(icon: icon, color: tone),
-            const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  var scaler = wholeWordsScaler(
-                    context,
-                    texts: [title, ...?fitTitlesWith],
-                    style: titleStyle,
-                    width: constraints.maxWidth,
-                  );
-                  if (detail != null || fitDetailsWith != null) {
-                    scaler = smallerTextScaler(
-                      scaler,
-                      wholeWordsScaler(
-                        context,
-                        texts: [?detail, ...?fitDetailsWith],
-                        style: detailStyle,
-                        width: constraints.maxWidth,
-                      ),
-                    );
-                  }
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: titleStyle, textScaler: scaler),
-                      if (detail != null)
-                        Text(
-                          detail!,
-                          maxLines: detailMaxLines,
-                          overflow: detailMaxLines == null
-                              ? null
-                              : TextOverflow.ellipsis,
-                          style: detailStyle,
-                          textScaler: scaler,
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (onTap != null) ...[
-              const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
-              Icon(Icons.chevron_right_rounded, size: 18, color: palette.fg2),
-            ],
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final full = constraints.maxWidth;
+            final beside =
+                full -
+                _boxWidth -
+                _gap -
+                (onTap == null ? 0 : _gap + _chevronSize);
+            var scaler = fit(context, beside);
+            // At large text, when the words would have to shrink to fit
+            // beside the icon box, they go under it and use the row's
+            // full width, so they shrink less (as HomeEndOrBelow puts its
+            // end under its main part).
+            final under =
+                full.isFinite &&
+                scaler.scale(14) < MediaQuery.textScalerOf(context).scale(14);
+            if (under) scaler = fit(context, full);
+            final words = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: titleStyle, textScaler: scaler),
+                if (detail != null)
+                  Text(
+                    detail!,
+                    maxLines: detailMaxLines,
+                    overflow: detailMaxLines == null
+                        ? null
+                        : TextOverflow.ellipsis,
+                    style: detailStyle,
+                    textScaler: scaler,
+                  ),
+              ],
+            );
+            if (under) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [box, const Spacer(), ?_onTapChevron(chevron)]),
+                  const SizedBox(height: RvmSpacing.sm),
+                  words,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                box,
+                const SizedBox(width: _gap),
+                Expanded(child: words),
+                if (onTap != null) ...[const SizedBox(width: _gap), chevron],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -564,6 +599,13 @@ class StudentModuleTile extends StatelessWidget {
       child: row,
     );
   }
+
+  /// The chevron when the row opens something.
+  Widget? _onTapChevron(Widget chevron) => onTap == null ? null : chevron;
+
+  static const _boxWidth = 40.0;
+  static const _gap = RvmSpacing.sm + RvmSpacing.xs;
+  static const _chevronSize = 18.0;
 }
 
 /// The icon box of a list row or tile (`.row .ic`): 40 x 40, radius 12,
