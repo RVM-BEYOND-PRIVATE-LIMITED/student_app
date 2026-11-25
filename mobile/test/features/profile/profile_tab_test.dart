@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:core_network/core_network.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/models.dart';
@@ -43,6 +44,7 @@ void main() {
   const profilePath = '/v1/me/profile';
   const consentsPath = StudentApi.consentsPath;
   const admissionPath = StudentApi.admissionPath;
+  const deletionPath = '/v1/me/deletion-request';
 
   const admission = Reply.ok({
     'admission_number': 'RVM-0001',
@@ -88,7 +90,16 @@ void main() {
     profilePath: profileReply,
     consentsPath: consentsReply,
     admissionPath: ?admissionReply,
+    deletionPath: const Reply(201, {
+      'id': '3f2e1d0c-9b8a-4f7e-8d5c-4b3a2f1e0d9c',
+      'status': 'open',
+    }),
   };
+
+  /// The GET requests that reached [path] (a withdrawal also writes).
+  int readsOf(ScriptedAdapter adapter, String path) => adapter.seen
+      .where((request) => request.uri.path == path && request.method == 'GET')
+      .length;
 
   Finder inProfile(Finder finder) =>
       find.descendant(of: find.byType(ProfileTab), matching: finder);
@@ -228,7 +239,15 @@ void main() {
     final withdraw = inProfile(find.text(l10n.consentWithdraw));
     expect(withdraw, findsOneWidget);
 
+    final admissions = readsOf(adapter, admissionPath);
+    final profiles = readsOf(adapter, profilePath);
+    final consentReads = readsOf(adapter, consentsPath);
     await tester.tap(withdraw);
+    // Right after the write, the student at the top stays as it was: no
+    // grey bar in the name's place.
+    await tester.pump();
+    await tester.pump();
+    expect(inProfile(find.text('Asha Verma')), findsOneWidget);
     await tester.pumpAndSettle();
     final put = adapter.seen.lastWhere(
       (request) => request.uri.path == consentsPath && request.method == 'PUT',
@@ -238,6 +257,12 @@ void main() {
       'marketing_story': false,
       'text_versions': {'share_profile': 2, 'marketing_story': 1},
     });
+    // Only the consents are read again (once before the write, once
+    // after); the admission and the contact preferences are not.
+    expect(readsOf(adapter, consentsPath), consentReads + 2);
+    expect(readsOf(adapter, admissionPath), admissions);
+    expect(readsOf(adapter, profilePath), profiles);
+    expect(inProfile(find.text('Asha Verma')), findsOneWidget);
   });
 
   testWidgets('a visitor: no admission is read; the stage takes the name\'s '
@@ -306,9 +331,54 @@ void main() {
     );
     expect(retry, findsOneWidget);
     final asked = callsTo(adapter, profilePath);
+    final admissions = callsTo(adapter, admissionPath);
+    final consentReads = callsTo(adapter, consentsPath);
     await tester.tap(retry);
     await tester.pumpAndSettle();
     expect(callsTo(adapter, profilePath), asked + 1);
+    // Its Try again reads only its own part.
+    expect(callsTo(adapter, admissionPath), admissions);
+    expect(callsTo(adapter, consentsPath), consentReads);
+    expect(inProfile(find.text('Asha Verma')), findsOneWidget);
+  });
+
+  testWidgets('the consents cannot be read: their own error, and their Try '
+      'again reads the consents alone', (tester) async {
+    final adapter = await launchSignedIn(
+      tester,
+      account: accountJson(),
+      replies: replies(
+        consentsReply: refusal(503, 'UNAVAILABLE', requestId: 'req-co'),
+      ),
+      size: const Size(390, 2000),
+    );
+    final l10n = await openProfile(tester);
+
+    final error = inProfile(find.byType(StudentSectionError));
+    expect(error, findsOneWidget);
+    expect(inProfile(find.text('req-co')), findsOneWidget);
+    // The contact switches are still there, above the error.
+    expect(inProfile(find.byType(SwitchListTile)), findsNWidgets(3));
+    expect(
+      tester.getRect(error).top,
+      greaterThan(
+        tester.getRect(inProfile(find.text(l10n.profileConsents))).top,
+      ),
+    );
+
+    final profiles = callsTo(adapter, profilePath);
+    final admissions = callsTo(adapter, admissionPath);
+    final asked = callsTo(adapter, consentsPath);
+    await tester.tap(
+      find.ancestor(
+        of: find.descendant(of: error, matching: find.text(l10n.retry)),
+        matching: find.bySubtype<FilledButton>(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(callsTo(adapter, consentsPath), asked + 1);
+    expect(callsTo(adapter, profilePath), profiles);
+    expect(callsTo(adapter, admissionPath), admissions);
   });
 
   testWidgets('while the parts load: grey rows and a grey bar for the name, '
@@ -377,6 +447,133 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final (name, language) in [('English', 'en'), ('Hindi', 'hi')]) {
+    testWidgets('$name, three times text on a 320 phone: no word is split '
+        'across lines, and each pill shows its whole label', (tester) async {
+      // Tall, so all of Profile is built at once; dark opens Appearance.
+      await launchSignedIn(
+        tester,
+        account: accountJson(language: language),
+        replies: replies(),
+        language: language,
+        dark: true,
+        size: const Size(320, 3000),
+        textScale: 3,
+      );
+      final l10n = await openProfile(tester, language: language);
+      expect(tester.takeException(), isNull);
+      expect(inProfile(find.text(l10n.profileAppearance)), findsOneWidget);
+      expect(
+        wordsSplitOnScreen(tester, within: find.byType(ProfileTab)),
+        isEmpty,
+      );
+      for (final pill in tester.widgetList<StudentPill>(
+        inProfile(find.byType(StudentPill)),
+      )) {
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(pill.label),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(label.didExceedMaxLines, isFalse, reason: pill.label);
+      }
+    });
+  }
+
+  Future<Finder> openDeletion(
+    WidgetTester tester,
+    AppLocalizations l10n,
+  ) async {
+    final ask = inProfile(find.text(l10n.profileDeleteRequest));
+    await tester.ensureVisible(ask);
+    await tester.pumpAndSettle();
+    await tester.tap(ask);
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    return dialog;
+  }
+
+  for (final (name, language) in [('English', 'en'), ('Hindi', 'hi')]) {
+    testWidgets('$name: "Ask to delete my account" at 320 x 568, three times '
+        'text and the keyboard up: nothing overflows, and the field and both '
+        'answers can be reached above the keyboard', (tester) async {
+      await launchSignedIn(
+        tester,
+        account: accountJson(language: language),
+        replies: replies(),
+        language: language,
+        size: const Size(320, 568),
+        textScale: 3,
+      );
+      final l10n = await openProfile(tester, language: language);
+      final dialog = await openDeletion(tester, l10n);
+      final field = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
+      await tester.tap(field);
+      await tester.pump();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      const above = Rect.fromLTRB(0, 0, 320, 568 - 260);
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      expect(above.intersect(tester.getRect(field)).height, greaterThan(0));
+      for (final label in [l10n.profileDeleteCancel, l10n.profileDeleteSend]) {
+        final answer = find.ancestor(
+          of: find.descendant(of: dialog, matching: find.text(label)),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        );
+        await tester.ensureVisible(answer);
+        await tester.pumpAndSettle();
+        final box = tester.getRect(answer);
+        expect(box.height, greaterThanOrEqualTo(48), reason: label);
+        expect(above.intersect(box), box, reason: '$label $box above');
+      }
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(
+        find.descendant(
+          of: dialog,
+          matching: find.text(l10n.profileDeleteCancel),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+    });
+  }
+
+  testWidgets('"Ask to delete my account": the reason typed goes with the '
+      'request, and the student is told it has gone', (tester) async {
+    final adapter = await launchSignedIn(
+      tester,
+      account: accountJson(),
+      replies: replies(),
+    );
+    final l10n = await openProfile(tester);
+    final dialog = await openDeletion(tester, l10n);
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextField)),
+      '  Moving to another city ',
+    );
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text(l10n.profileDeleteSend)),
+    );
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    final sent = adapter.seen.lastWhere(
+      (request) => request.uri.path == deletionPath,
+    );
+    expect(sent.method, 'POST');
+    expect(sent.options.data, {'reason': 'Moving to another city'});
+    expect(find.text(l10n.profileDeleteSent), findsOneWidget);
+  });
 
   for (final dark in [false, true]) {
     testWidgets('the long-text locale${dark ? ', dark' : ''} at 320 x 568 and '

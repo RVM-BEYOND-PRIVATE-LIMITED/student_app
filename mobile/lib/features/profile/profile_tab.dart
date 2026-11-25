@@ -41,22 +41,30 @@ class ProfileTab extends StatefulWidget {
 }
 
 class _ProfileTabState extends State<ProfileTab> {
-  late Future<(List<ConsentRecord>?, Failure?)> _consents;
-  late Future<(Map<String, dynamic>?, Failure?)> _profile = getIt<StudentApi>()
-      .tryGetJsonResult('/v1/me/profile')
-      .observed();
+  /// The contact preferences (`/v1/me/profile`) and the consents: each
+  /// loads, fails and is read again on its own.
+  late Future<(Map<String, dynamic>?, Failure?)> _profile = _readProfile();
+  late Future<(List<ConsentRecord>?, Failure?)> _consents = _readConsents();
 
   /// The admission, for the name and the centre at the top; null for a
-  /// visitor, who has none (Home reads it on the same rule).
+  /// visitor, who has none (Home reads it on the same rule). It is read
+  /// once, when Profile opens: nothing on Profile changes it, and when it
+  /// cannot be read the stage takes the name's place until Profile opens
+  /// again.
   Future<(Admission?, Failure?)>? _admission;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _consents = getIt<StudentApi>().consentsResult().observed();
     _admission = _readAdmission();
   }
+
+  Future<(Map<String, dynamic>?, Failure?)> _readProfile() =>
+      getIt<StudentApi>().tryGetJsonResult('/v1/me/profile').observed();
+
+  Future<(List<ConsentRecord>?, Failure?)> _readConsents() =>
+      getIt<StudentApi>().consentsResult().observed();
 
   Future<(Admission?, Failure?)>? _readAdmission() {
     final account = context.read<AuthBloc>().state.account;
@@ -64,13 +72,17 @@ class _ProfileTabState extends State<ProfileTab> {
     return getIt<StudentApi>().admissionResult().observed();
   }
 
-  void _reload() {
+  /// The contact preferences again (their Try again, a saved switch).
+  void _reloadProfile() {
     setState(() {
-      _consents = getIt<StudentApi>().consentsResult().observed();
-      _profile = getIt<StudentApi>()
-          .tryGetJsonResult('/v1/me/profile')
-          .observed();
-      _admission = _readAdmission();
+      _profile = _readProfile();
+    });
+  }
+
+  /// The consents again (their Try again, a withdrawal).
+  void _reloadConsents() {
+    setState(() {
+      _consents = _readConsents();
     });
   }
 
@@ -86,11 +98,7 @@ class _ProfileTabState extends State<ProfileTab> {
       showFailureSnackBar(context, failure);
       return;
     }
-    setState(() {
-      _profile = getIt<StudentApi>()
-          .tryGetJsonResult('/v1/me/profile')
-          .observed();
-    });
+    _reloadProfile();
   }
 
   @override
@@ -124,15 +132,40 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
             ),
             HomeSection(
-              child: SegmentedButton<AppLanguage>(
-                expandedInsets: EdgeInsets.zero,
-                segments: const [
-                  ButtonSegment(value: AppLanguage.en, label: Text('English')),
-                  ButtonSegment(value: AppLanguage.hi, label: Text('हिन्दी')),
-                ],
-                selected: {language},
-                onSelectionChanged: (selection) =>
-                    _setLanguage(selection.first),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Each tab's label keeps its words whole at large text
+                  // ("Engl|ish" otherwise): both take the size at which the
+                  // wider one fits its tab beside the tick. The segmented
+                  // button asks its labels for their size before it lays
+                  // them out, so the size is worked out here, from the
+                  // row's width.
+                  const labels = ['English', 'हिन्दी'];
+                  final scaler = wholeWordsScaler(
+                    context,
+                    texts: labels,
+                    style: _segmentStyle(context),
+                    width:
+                        constraints.maxWidth / labels.length -
+                        _segmentChrome(context),
+                  );
+                  return SegmentedButton<AppLanguage>(
+                    expandedInsets: EdgeInsets.zero,
+                    segments: [
+                      ButtonSegment(
+                        value: AppLanguage.en,
+                        label: Text(labels.first, textScaler: scaler),
+                      ),
+                      ButtonSegment(
+                        value: AppLanguage.hi,
+                        label: Text(labels.last, textScaler: scaler),
+                      ),
+                    ],
+                    selected: {language},
+                    onSelectionChanged: (selection) =>
+                        _setLanguage(selection.first),
+                  );
+                },
               ),
             ),
             if (theme.open)
@@ -180,28 +213,30 @@ class _ProfileTabState extends State<ProfileTab> {
                   } else if (failure != null) {
                     shown = StudentSectionError(
                       failure: failure,
-                      onRetry: _reload,
+                      onRetry: _reloadProfile,
                     );
                   } else {
+                    // A switch's label keeps its words whole at large
+                    // text ("WhatsA|pp" otherwise).
                     shown = _RowsCard(
                       children: [
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.profileContactWhatsapp),
+                          title: WholeWordsText(l10n.profileContactWhatsapp),
                           value: on('whatsapp'),
                           onChanged: (value) =>
                               _setContactPreference('whatsapp', value),
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.profileContactSms),
+                          title: WholeWordsText(l10n.profileContactSms),
                           value: on('sms'),
                           onChanged: (value) =>
                               _setContactPreference('sms', value),
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.profileContactPush),
+                          title: WholeWordsText(l10n.profileContactPush),
                           value: on('push'),
                           onChanged: (value) =>
                               _setContactPreference('push', value),
@@ -231,7 +266,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   } else if (failure != null) {
                     shown = StudentSectionError(
                       failure: failure,
-                      onRetry: _reload,
+                      onRetry: _reloadConsents,
                     );
                   } else if (records.isEmpty) {
                     shown = StudentSectionEmpty(
@@ -286,6 +321,28 @@ class _ProfileTabState extends State<ProfileTab> {
         ),
       ],
     );
+  }
+
+  /// A language tab's label style (the theme's segmented buttons).
+  static TextStyle? _segmentStyle(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.segmentedButtonTheme.style?.textStyle?.resolve({
+          WidgetState.selected,
+        }) ??
+        theme.textTheme.labelLarge;
+  }
+
+  /// What a language tab keeps beside its label: its sides, the tick of
+  /// the chosen tab with the gap after it (at most 8), and its outline on
+  /// both sides.
+  static double _segmentChrome(BuildContext context) {
+    final style = Theme.of(context).segmentedButtonTheme.style;
+    final selected = {WidgetState.selected};
+    final sides =
+        style?.padding?.resolve(selected)?.horizontal ?? 2 * RvmSpacing.md;
+    final tick = style?.iconSize?.resolve(selected) ?? 18;
+    final outline = style?.side?.resolve(selected)?.width ?? 1;
+    return sides + tick + RvmSpacing.sm + 2 * outline;
   }
 
   Future<void> _pickTheme(ThemeController theme) async {
@@ -399,7 +456,8 @@ class _ProfileTabState extends State<ProfileTab> {
     if (writeFailure != null) {
       showFailureSnackBar(context, writeFailure);
     } else {
-      _reload();
+      // Only the consents changed: the rest of Profile stays as it is.
+      _reloadConsents();
     }
     setState(() => _busy = false);
   }
@@ -410,23 +468,44 @@ class _ProfileTabState extends State<ProfileTab> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        // Large text on a small phone with the keyboard up: the whole
+        // dialog scrolls, the field and its two answers with it, as the
+        // sign-out confirm does. (A dialog's own actions stay put; at three
+        // times text on a 320 x 568 phone with the keyboard open they left
+        // the field no room and the dialog overflowed.) The answers sit
+        // where the dialog puts its actions: 24 under the field, at the
+        // end, 8 apart.
+        scrollable: true,
         title: Text(l10n.profileDeleteTitle),
-        content: TextField(
-          controller: reason,
-          minLines: 2,
-          maxLines: 4,
-          decoration: InputDecoration(hintText: l10n.profileDeleteReason),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: reason,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(hintText: l10n.profileDeleteReason),
+            ),
+            const SizedBox(height: RvmSpacing.lg),
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: RvmSpacing.sm,
+              overflowSpacing: RvmSpacing.sm,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(l10n.profileDeleteCancel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(l10n.profileDeleteSend),
+                ),
+              ],
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.profileDeleteCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.profileDeleteSend),
-          ),
-        ],
       ),
     );
     if (ok != true) return;
@@ -572,7 +651,7 @@ class _ProfileHeader extends StatelessWidget {
                                 ),
                               ),
                       ),
-                      Text(line, style: text.bodySmall),
+                      WholeWordsText(line, style: text.bodySmall),
                     ],
                   ),
                 ),
