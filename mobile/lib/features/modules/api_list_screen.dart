@@ -8,7 +8,7 @@ import '../../injection.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_page.dart';
-import '../home/home_parts.dart';
+import '../../widgets/student_reveal.dart';
 
 /// A small list screen over one JSON list in the Student API contract. It
 /// shares the transport, the palette, the error copy and the request id with
@@ -111,7 +111,7 @@ class _ApiListScreenState extends State<ApiListScreen> {
               ),
             ),
           };
-          return HomeReveal(stateKey: state, child: shown);
+          return StudentReveal(stateKey: state, child: shown);
         },
       ),
     );

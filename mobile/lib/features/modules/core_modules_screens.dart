@@ -26,7 +26,7 @@ import '../../widgets/student_cards.dart';
 import '../../widgets/student_form.dart';
 import '../../widgets/student_list.dart';
 import '../../widgets/student_page.dart';
-import '../home/home_parts.dart';
+import '../../widgets/student_reveal.dart';
 import 'api_list_screen.dart';
 import 'module_dialog.dart';
 
@@ -34,7 +34,7 @@ import 'module_dialog.dart';
 // white working area 20 around and 16 between its parts (StudentPageBody),
 // lists as rows in one grey card, a state as its pill (good news on the
 // yellow tint, bad news in crimson), grey blocks while a read runs and the
-// shared empty and error states, each faded in as it comes (HomeReveal:
+// shared empty and error states, each faded in as it comes (StudentReveal:
 // 200 ms on the design system's easing, at once with less motion). Today's
 // words, data and handlers stay; nothing new is called.
 
@@ -286,7 +286,7 @@ class _FeesScreenState extends State<FeesScreen> {
             ),
             _ => ('fees', _content(feesJson ?? const <String, dynamic>{})),
           };
-          return HomeReveal(stateKey: state, child: shown);
+          return StudentReveal(stateKey: state, child: shown);
         },
       ),
     );
@@ -610,7 +610,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ),
             _ => ('attendance', _content(data ?? const <String, dynamic>{})),
           };
-          return HomeReveal(stateKey: state, child: shown);
+          return StudentReveal(stateKey: state, child: shown);
         },
       ),
     );
@@ -816,7 +816,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                 ),
                 _ => ('timetable', _content(rows, slots)),
               };
-              return HomeReveal(stateKey: state, child: shown);
+              return StudentReveal(stateKey: state, child: shown);
             },
           ),
     );
@@ -1049,7 +1049,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
             _ => ('notifications', _content(rows)),
           };
-          return HomeReveal(stateKey: state, child: shown);
+          return StudentReveal(stateKey: state, child: shown);
         },
       ),
     );

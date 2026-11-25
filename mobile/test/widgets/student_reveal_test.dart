@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rvm_student/features/home/home_parts.dart';
+import 'package:rvm_student/widgets/student_reveal.dart';
 
-import '../../support/screen.dart';
+import '../support/screen.dart';
 
-/// student_app #102 (Tabs review): HomeReveal, the fade from a part's
-/// skeleton to what it shows, on Home, Jobs and Profile.
+/// student_app #102 (Tabs review; moved to lib/widgets in the Modules A
+/// review): StudentReveal, the fade from a part's grey blocks to what it
+/// shows, on Home, Jobs, Profile and the module screens.
 void main() {
   Widget reveal(bool loaded) => localized(
     Scaffold(
-      body: HomeReveal(
+      body: StudentReveal(
         stateKey: loaded,
         child: Text(loaded ? 'Shown' : 'Loading'),
       ),

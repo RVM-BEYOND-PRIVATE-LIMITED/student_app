@@ -26,7 +26,7 @@ import '../../widgets/student_cards.dart';
 import '../../widgets/student_form.dart';
 import '../../widgets/student_list.dart';
 import '../../widgets/student_page.dart';
-import '../home/home_parts.dart';
+import '../../widgets/student_reveal.dart';
 import 'api_list_screen.dart';
 import '../join/join_screen.dart';
 import 'learning_quizzes.dart';
@@ -265,7 +265,7 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
             ),
             _ => ('complaints', _content(rows)),
           };
-          return HomeReveal(stateKey: state, child: shown);
+          return StudentReveal(stateKey: state, child: shown);
         },
       ),
     );
@@ -763,7 +763,7 @@ class _GroupPostsState extends State<_GroupPosts> {
           child: Text(tr(context, 'New post', 'नई पोस्ट')),
         ),
       ),
-      body: HomeReveal(stateKey: state, child: shown),
+      body: StudentReveal(stateKey: state, child: shown),
     );
   }
 
@@ -1358,7 +1358,7 @@ class _ModerationScreenState extends State<_ModerationScreen> {
                 ),
                 _ => ('reports', _content(postRows, commentRows)),
               };
-              return HomeReveal(stateKey: state, child: shown);
+              return StudentReveal(stateKey: state, child: shown);
             },
           ),
     );

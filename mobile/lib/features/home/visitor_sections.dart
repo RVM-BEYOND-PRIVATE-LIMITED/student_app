@@ -18,6 +18,7 @@ import '../../widgets/headline_text.dart';
 import '../../widgets/photo_block.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_reveal.dart';
 import '../visitor/visitor_actions.dart';
 import '../visitor/visitor_quiz_screen.dart';
 import 'home_copy.dart';
@@ -215,7 +216,7 @@ class _FreeLessons extends StatelessWidget {
             caption: HomeCopy.noPaymentNeeded(context),
           ),
           const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
-          HomeReveal(stateKey: key, child: body),
+          StudentReveal(stateKey: key, child: body),
         ],
       ),
     );
@@ -414,7 +415,7 @@ class _BeforeYouJoin extends StatelessWidget {
         children: [
           HomeSectionTitle(title: HomeCopy.beforeYouJoin(context)),
           const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
-          HomeReveal(stateKey: key, child: body),
+          StudentReveal(stateKey: key, child: body),
         ],
       ),
     );

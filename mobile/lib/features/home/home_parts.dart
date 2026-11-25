@@ -245,41 +245,6 @@ class HomeSectionTitle extends StatelessWidget {
   }
 }
 
-/// Fades a section from its skeleton to what it shows (200 ms, the design
-/// system's easing); with less motion it just changes. [stateKey] names the
-/// state, so the fade runs only when the state changes.
-class HomeReveal extends StatelessWidget {
-  const HomeReveal({super.key, required this.stateKey, required this.child});
-
-  final Object stateKey;
-  final Widget child;
-
-  // A plain fade with no key of its own, so the switcher keys each fade by
-  // its turn. Keyed by the state, as the switcher's own fade is, a state
-  // that came back twice while its copies were still fading out (a quick
-  // Try again, two switches flicked) gave two layers one key, a fault.
-  static Widget _fade(Widget child, Animation<double> animation) =>
-      FadeTransition(opacity: animation, child: child);
-
-  static Widget _layers(Widget? current, List<Widget> previous) => Stack(
-    alignment: AlignmentDirectional.topStart,
-    children: [...previous, ?current],
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return AnimatedSwitcher(
-      duration: still ? Duration.zero : StudentMotion.base,
-      switchInCurve: StudentMotion.easing,
-      switchOutCurve: StudentMotion.easing,
-      transitionBuilder: _fade,
-      layoutBuilder: _layers,
-      child: KeyedSubtree(key: ValueKey(stateKey), child: child),
-    );
-  }
-}
-
 /// A tab's own title, the first thing in its working area (the hand-drawn
 /// shell draws Jobs' name as the display line with a paragraph under it,
 /// and More's as h1). It is read as a heading, and it grows with the text

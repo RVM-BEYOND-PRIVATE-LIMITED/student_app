@@ -15,6 +15,7 @@ import '../../theme/student_tokens.dart';
 import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_reveal.dart';
 import '../home/home_parts.dart';
 import 'bloc/jobs_bloc.dart';
 
@@ -84,7 +85,7 @@ class _JobsView extends StatelessWidget {
         // From the skeleton to what it shows, a 200 ms fade (none with less
         // motion); a change inside one look (a request running) does not
         // fade.
-        return HomeReveal(stateKey: look, child: body);
+        return StudentReveal(stateKey: look, child: body);
       },
     );
   }

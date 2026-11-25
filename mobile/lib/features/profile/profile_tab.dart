@@ -14,6 +14,7 @@ import '../../theme/student_tokens.dart';
 import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_reveal.dart';
 import '../auth/bloc/auth_bloc.dart';
 import '../home/home_parts.dart';
 import '../jobs/campus_web_view.dart';
@@ -251,7 +252,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       ],
                     );
                   }
-                  return HomeReveal(
+                  return StudentReveal(
                     stateKey: waiting ? 0 : (failure == null ? 1 : 2),
                     child: shown,
                   );
@@ -292,7 +293,7 @@ class _ProfileTabState extends State<ProfileTab> {
                       ],
                     );
                   }
-                  return HomeReveal(
+                  return StudentReveal(
                     stateKey: waiting ? 0 : (failure == null ? 1 : 2),
                     child: shown,
                   );
@@ -633,7 +634,7 @@ class _ProfileHeader extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      HomeReveal(
+                      StudentReveal(
                         stateKey: loading,
                         child: loading
                             ? Semantics(
