@@ -35,8 +35,9 @@ import 'home_parts.dart';
 ///   (Scheduler_Backend#697);
 /// * N05 "Next batches" stays hidden until the public batches with their
 ///   badges are published (Scheduler_Backend#695);
-/// * the note "Placement is free for life for every RVM student." is a
-///   claim that waits for sign-off (student_app#102).
+/// * the design's closing note card, at the foot of the visitor's Home,
+///   carries a new claim that waits for sign-off (student_app#102; plan
+///   question Q-S10).
 
 /// The summary block for a visitor: "Where are you today?", the line under
 /// it and the two doors, "I have already paid" as the light pill (C10) and
