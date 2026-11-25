@@ -94,6 +94,30 @@ void main() {
     expect(api.readsOf(_path), 2);
   });
 
+  testWidgets('a pull that starts on the blank space under one announcement '
+      'reads them again too', (tester) async {
+    final api = await openModule(
+      tester,
+      const AnnouncementsScreen(),
+      _api(
+        const ModuleReply.ok({
+          'announcements': [
+            {
+              'id': 'a2',
+              'title': 'Lab timings',
+              'message': 'Lab 2 opens at 9 from Monday.',
+              'scope': 'batch',
+              'batch_id': 'b1',
+              'created_at': '2026-11-20T10:00:00Z',
+            },
+          ],
+        }),
+      ),
+    );
+    await pullFromUnder(tester, find.byType(StudentCard));
+    expect(api.readsOf(_path), 2);
+  });
+
   testWidgets('grey blocks while they load, never a spinner; a refusal shows '
       'the error state and Try again reads again', (tester) async {
     final hold = Completer<void>();

@@ -310,6 +310,21 @@ void main() {
     );
   }
 
+  testWidgets('a pull that starts on the blank space under a short page reads '
+      'the fees and the receipts again', (tester) async {
+    final api = await openModule(
+      tester,
+      const FeesScreen(),
+      _api(
+        fees: ModuleReply.ok(_fees(withPlan: false)),
+        receipts: const ModuleReply.ok({'receipts': <Object>[]}),
+      ),
+    );
+    await pullFromUnder(tester, find.byType(StudentSectionEmpty));
+    expect(api.readsOf(_feesPath), 2);
+    expect(api.readsOf(_receiptsPath), 2);
+  });
+
   testWidgets('not linked yet (404): the empty state; Try again reads again', (
     tester,
   ) async {

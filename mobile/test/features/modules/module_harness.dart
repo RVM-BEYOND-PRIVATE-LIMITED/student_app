@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
+import 'package:rvm_student/widgets/student_page.dart';
 
 import '../../support/page_looks.dart';
 
@@ -121,3 +122,18 @@ StudentPillTone pillTone(WidgetTester tester, String label) => tester
 /// The top of [finder]'s first match, to compare the order of parts.
 double topOf(WidgetTester tester, Finder finder) =>
     tester.getRect(finder.first).top;
+
+/// Pulls a short page down from the blank space under [lastPart] (the
+/// page's last part), as a student pulls under a short list to read it
+/// again. The pull starts 40 under the part, on the page itself: above the
+/// screen's bottom or its held main action, with room left below.
+Future<void> pullFromUnder(WidgetTester tester, Finder lastPart) async {
+  final start = tester.getRect(lastPart.last).bottomCenter.translate(0, 40);
+  final action = find.byType(StudentBottomAction);
+  final pageBottom = action.evaluate().isEmpty
+      ? tester.view.physicalSize.height / tester.view.devicePixelRatio
+      : tester.getRect(action).top;
+  expect(start.dy, lessThan(pageBottom - 40), reason: 'blank page there');
+  await tester.flingFrom(start, const Offset(0, 300), 1000);
+  await tester.pumpAndSettle();
+}

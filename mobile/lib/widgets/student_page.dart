@@ -20,7 +20,11 @@ import 'headline_text.dart';
 /// as an empty box, so it leaves no gap behind.
 ///
 /// Under a RefreshIndicator pass `AlwaysScrollableScrollPhysics` as
-/// [physics], so a pull refreshes a page shorter than the screen too.
+/// [physics], so a pull refreshes a page shorter than the screen too. With
+/// [physics] given the scroll takes all the height it is given, so a pull
+/// that starts on the blank space under short content refreshes as well: a
+/// scroll view is otherwise only as tall as its content wherever its parent
+/// lets it be smaller (the Scaffold's body, a fade's layers).
 class StudentPageBody extends StatelessWidget {
   const StudentPageBody({super.key, required this.children, this.physics});
 
@@ -49,7 +53,7 @@ class StudentPageBody extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final sides = sidesFor(constraints.maxWidth);
-          return SingleChildScrollView(
+          final scroll = SingleChildScrollView(
             physics: physics,
             padding: EdgeInsets.symmetric(horizontal: sides, vertical: side),
             child: Column(
@@ -62,6 +66,8 @@ class StudentPageBody extends StatelessWidget {
               ],
             ),
           );
+          if (physics == null || !constraints.hasBoundedHeight) return scroll;
+          return SizedBox(height: constraints.maxHeight, child: scroll);
         },
       ),
     );

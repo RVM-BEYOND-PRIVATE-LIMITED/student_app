@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_student/features/modules/api_list_screen.dart';
 import 'package:rvm_student/features/modules/module_dialog.dart';
 import 'package:rvm_student/features/modules/other_modules_screens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
@@ -375,6 +376,45 @@ void main() {
     expect(find.text('2 · spam, rude'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Hide'), findsNWidgets(2));
     expect(find.widgetWithText(TextButton, 'Warn'), findsOneWidget);
+  });
+
+  testWidgets('a pull that starts on the blank space under one group reads '
+      'the groups again', (tester) async {
+    final api = _api()
+      ..replies[_groupsPath] = const ModuleReply.ok({
+        'groups': [
+          {'id': 'g1', 'kind': 'course', 'name': 'AutoCAD'},
+        ],
+      });
+    await openModule(tester, const CommunityScreen(), api);
+    await pullFromUnder(tester, find.byType(StudentListCard));
+    expect(api.readsOf(_groupsPath), 2);
+  });
+
+  testWidgets('a pull that starts on the blank space under one post reads '
+      'the posts again', (tester) async {
+    final api = _api()
+      ..replies[_postsPath] = const ModuleReply.ok({
+        'posts': [
+          {
+            'id': 'p2',
+            'group_id': 'g1',
+            'author': 'Ravi · AutoCAD · Faridabad',
+            'mine': true,
+            'body': 'Thanks for the notes!',
+            'created_at': '2026-11-24T10:00:00Z',
+            'comment_count': 0,
+            'reaction_count': 1,
+            'reacted': false,
+            'hidden': false,
+            'poll': null,
+          },
+        ],
+        'next': null,
+      });
+    await _openGroup(tester, api: api);
+    await pullFromUnder(tester, find.byType(ModuleCard));
+    expect(api.readsOf(_postsPath), 2);
   });
 
   testWidgets('no groups: the empty state', (tester) async {

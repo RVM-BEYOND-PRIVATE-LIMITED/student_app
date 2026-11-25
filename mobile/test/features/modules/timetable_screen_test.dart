@@ -110,6 +110,31 @@ void main() {
     expect(calls, ['tel:0000000001']);
   });
 
+  testWidgets('a pull that starts on the blank space under one class reads '
+      'the timetable again', (tester) async {
+    final api = await openModule(
+      tester,
+      const TimetableScreen(),
+      _api(
+        timetable: const ModuleReply.ok({
+          'classes': [
+            {
+              'date': '2026-12-02',
+              'batch_id': 'b1',
+              'start_time': '10:00',
+              'end_time': '12:00',
+              'faculty_name': null,
+              'courses': ['AutoCAD'],
+            },
+          ],
+        }),
+        practice: const ModuleReply.ok({'slots': <Object>[]}),
+      ),
+    );
+    await pullFromUnder(tester, find.byType(StudentListCard));
+    expect(api.readsOf(_timetablePath), 2);
+  });
+
   testWidgets('no classes and no timings: the empty state', (tester) async {
     await openModule(
       tester,
