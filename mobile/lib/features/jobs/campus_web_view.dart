@@ -321,11 +321,14 @@ class _CampusWebViewState extends State<CampusWebView> {
 /// * when the page could not load ([failed]), the error with Try again
 ///   (C02, the outline pill, full width);
 /// * while a later page loads over one already drawn, a thin line at the
-///   top, the page still in view;
+///   top, the page still in view; with less motion the line stands still,
+///   drawn whole;
 /// * otherwise nothing, and every touch reaches the page.
 ///
 /// A change between them fades (200 ms, the design system's easing); with
-/// less motion it just changes.
+/// less motion it just changes. The look fading out takes no touches and
+/// is not read out, and it stays the same look while it fades (its shimmer
+/// runs on, its "Loading" is not announced again).
 class CampusLoadCover extends StatelessWidget {
   const CampusLoadCover({
     super.key,
@@ -366,9 +369,15 @@ class CampusLoadCover extends StatelessWidget {
         : loading
         ? (
             'next',
-            const Align(
+            Align(
               alignment: Alignment.topCenter,
-              child: LinearProgressIndicator(minHeight: 2),
+              // A cue over a page already in view: not read out.
+              child: ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  minHeight: 2,
+                  value: still ? 1 : null,
+                ),
+              ),
             ),
           )
         : ('none', const SizedBox.shrink());
@@ -376,15 +385,43 @@ class CampusLoadCover extends StatelessWidget {
       duration: still ? Duration.zero : StudentMotion.base,
       switchInCurve: StudentMotion.easing,
       switchOutCurve: StudentMotion.easing,
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.expand,
-        children: [
-          // What is fading out takes no touches.
-          for (final old in previous) IgnorePointer(child: old),
-          ?current,
-        ],
-      ),
+      transitionBuilder: _fade,
+      layoutBuilder: _layers,
       child: KeyedSubtree(key: ValueKey(look), child: cover),
     );
   }
+
+  // A plain fade with no key of its own, so the switcher keys each look's
+  // fade by its turn: no two layers ever share a key, even when a look
+  // comes back while its last copy is still fading out.
+  static Widget _fade(Widget child, Animation<double> animation) =>
+      FadeTransition(opacity: animation, child: child);
+
+  // Each layer carries its fade's key, so the look that starts to fade out
+  // keeps its place in the tree: wrapped anew, it would be built again
+  // from scratch.
+  static Widget _layers(Widget? current, List<Widget> previous) => Stack(
+    fit: StackFit.expand,
+    children: [
+      for (final old in previous)
+        _CoverLayer(key: old.key, leaving: true, child: old),
+      if (current != null)
+        _CoverLayer(key: current.key, leaving: false, child: current),
+    ],
+  );
+}
+
+/// One look of [CampusLoadCover]: while it fades out ([leaving]) it takes
+/// no touches, which reach the page, and says nothing to the screen reader.
+class _CoverLayer extends StatelessWidget {
+  const _CoverLayer({super.key, required this.leaving, required this.child});
+
+  final bool leaving;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: leaving,
+    child: ExcludeSemantics(excluding: leaving, child: child),
+  );
 }

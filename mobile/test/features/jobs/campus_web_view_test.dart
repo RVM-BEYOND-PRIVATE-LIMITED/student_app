@@ -153,6 +153,94 @@ void main() {
     expect(find.byType(TabSkeleton), findsNothing);
   });
 
+  testWidgets('as the page draws, the skeleton fades out as the same look: '
+      'its shimmer runs on, it takes no touches and is not read out', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    var pageTaps = 0;
+    Widget onPage({required bool drawn}) => localized(
+      Scaffold(
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => pageTaps++,
+              ),
+            ),
+            Positioned.fill(
+              child: CampusLoadCover(
+                drawn: drawn,
+                loading: !drawn,
+                failed: false,
+                onRetry: () {},
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(onPage(drawn: false));
+    await tester.pump(const Duration(milliseconds: 300));
+    final shimmer = tester.state(find.byType(ShimmerBox).first);
+    final skeleton = tester.element(find.byType(TabSkeleton));
+    expect(find.semantics.byLabel('Loading'), findsOne);
+    // While it covers the page, a touch stays on the cover.
+    await tester.tapAt(const Offset(400, 300));
+    expect(pageTaps, 0);
+
+    await tester.pumpWidget(onPage(drawn: true));
+    await tester.pump(const Duration(milliseconds: 100));
+    // Halfway out: the same skeleton, not one built again.
+    expect(find.byType(TabSkeleton), findsOneWidget);
+    expect(tester.element(find.byType(TabSkeleton)), same(skeleton));
+    expect(tester.state(find.byType(ShimmerBox).first), same(shimmer));
+    expect(find.semantics.byLabel('Loading'), findsNothing);
+    await tester.tapAt(const Offset(400, 300));
+    expect(pageTaps, 1);
+
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byType(TabSkeleton), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('pages that start and finish quickly, one after another: '
+      'the looks cross-fade without a fault', (tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pumpWidget(
+        localized(cover(drawn: true, loading: i.isOdd, failed: false)),
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.byType(LinearProgressIndicator), findsWidgets);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tester.takeException(), isNull);
+    // The last page is still loading: its line alone is left.
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
+  for (final (still, how) in [
+    (false, 'runs with the motion on'),
+    (true, 'stands still, drawn whole, with less motion'),
+  ]) {
+    testWidgets('a later page\'s line $how', (tester) async {
+      if (still) lessMotion(tester);
+      await tester.pumpWidget(
+        localized(cover(drawn: true, loading: true, failed: false)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final line = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(line.value, still ? 1 : isNull);
+      expect(line.minHeight, 2);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, still ? isFalse : isTrue);
+    });
+  }
+
   testWidgets('no link: the shell app bar with "Jobs", the back button on '
       'the shell, and the empty state in Hindi when Hindi', (tester) async {
     await tester.pumpWidget(

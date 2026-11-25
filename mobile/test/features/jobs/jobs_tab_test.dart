@@ -35,7 +35,10 @@ void main() {
   const accessPath = StudentApi.jobsAccessPath;
   const handoffPath = StudentApi.campusHandoffPath;
 
-  Map<String, Object?> config({String? subtitle}) => {
+  Map<String, Object?> config({
+    String? subtitle,
+    List<Object> logos = const [],
+  }) => {
     'min_supported_version': '0.1.0',
     'latest_version': '0.1.0',
     'store_url': null,
@@ -43,9 +46,15 @@ void main() {
     'jobs_header': {
       'title': 'Jobs on BadaBhai Campus',
       'subtitle': subtitle,
-      'logos': <Object>[],
+      'logos': logos,
     },
   };
+
+  // The contract's two logos (Config.jobs_header.logos).
+  const twoLogos = <Object>[
+    {'key': 'rvm', 'url': 'https://cdn.example.org/logos/rvm.png'},
+    {'key': 'campus', 'url': 'https://cdn.example.org/logos/campus.png'},
+  ];
 
   const open = Reply.ok({
     'allowed': true,
@@ -62,8 +71,12 @@ void main() {
     'checked_at': '2026-11-25T10:00:00Z',
   });
 
-  Map<String, Reply> replies({Reply access = open, String? subtitle}) => {
-    configPath: Reply.ok(config(subtitle: subtitle)),
+  Map<String, Reply> replies({
+    Reply access = open,
+    String? subtitle,
+    List<Object> logos = const [],
+  }) => {
+    configPath: Reply.ok(config(subtitle: subtitle, logos: logos)),
     accessPath: access,
   };
 
@@ -282,6 +295,17 @@ void main() {
       ),
       findsOneWidget,
     );
+    // A block, a line at 70 %, a block and a line at 45 %, every line from
+    // the blocks' start edge (the design's lines are not centred).
+    final grey = inJobs(find.byType(ShimmerBox));
+    expect(grey, findsNWidgets(4));
+    final block = tester.getRect(grey.at(0));
+    expect(block.width, 390 - 2 * HomeLayout.side);
+    for (final (i, share) in [(1, 0.7), (2, 1.0), (3, 0.45)]) {
+      final box = tester.getRect(grey.at(i));
+      expect(box.left, block.left, reason: 'line $i');
+      expect(box.width, closeTo(block.width * share, 0.5), reason: 'line $i');
+    }
     hold.complete();
     await tester.pumpAndSettle();
     expect(inJobs(find.byType(TabSkeleton)), findsNothing);
@@ -332,6 +356,102 @@ void main() {
     await tester.pumpAndSettle();
     expect(callsTo(adapter, accessPath), asked + 1);
   });
+
+  testWidgets('the strip with the server\'s two logos: "Powered by '
+      'BadaBhai" beside them on a phone, under them at three times text on '
+      'a 320 phone, nothing overflowing', (tester) async {
+    await launchSignedIn(
+      tester,
+      account: accountJson(stage: 'fully_paid', feeFullyPaid: true),
+      replies: replies(logos: twoLogos),
+    );
+    await openJobs(tester);
+    expect(tester.takeException(), isNull);
+    final logos = inJobs(find.byType(Image));
+    final powered = inJobs(find.text('Powered by BadaBhai'));
+    final title = inJobs(find.text('Jobs on BadaBhai Campus'));
+    expect(logos, findsNWidgets(2));
+    expect(powered, findsOneWidget);
+    expect(title, findsOneWidget);
+    // Side by side, then the words beside them, as one line of the strip.
+    final first = tester.getRect(logos.at(0));
+    final second = tester.getRect(logos.at(1));
+    expect(second.left, greaterThan(first.right));
+    expect(second.top, first.top);
+    expect(tester.getRect(title).left, greaterThan(second.right));
+    expect(tester.getRect(powered).top, greaterThan(tester.getRect(title).top));
+  });
+
+  for (final (name, language) in [('English', 'en'), ('Hindi', 'hi')]) {
+    testWidgets('$name, the two logos at 320 x 568 and three times text: '
+        'the words go under the logos, whole, and nothing overflows', (
+      tester,
+    ) async {
+      await launchSignedIn(
+        tester,
+        account: accountJson(
+          stage: 'fully_paid',
+          feeFullyPaid: true,
+          language: language,
+        ),
+        replies: replies(logos: twoLogos),
+        language: language,
+        size: const Size(320, 568),
+        textScale: 3,
+      );
+      final l10n = await l10nFor(Locale(language));
+      await openJobs(tester, label: l10n.tabJobs);
+      final powered = inJobs(
+        find.text(language == 'en' ? 'Powered by BadaBhai' : 'BadaBhai द्वारा'),
+      );
+      await tester.ensureVisible(powered);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final logos = inJobs(find.byType(Image));
+      expect(logos, findsNWidgets(2));
+      final title = inJobs(find.text('Jobs on BadaBhai Campus'));
+      final logoBottom = tester.getRect(logos.at(0)).bottom;
+      expect(tester.getRect(title).top, greaterThan(logoBottom));
+      expect(
+        tester.getRect(powered).top,
+        greaterThan(tester.getRect(title).top),
+      );
+      // The strip's card keeps to the working area.
+      final card = tester.getRect(
+        find.ancestor(of: title, matching: find.byType(StudentCard)),
+      );
+      expect(card.left, HomeLayout.side);
+      expect(card.right, 320 - HomeLayout.side);
+      for (final text in [title, powered]) {
+        expect(tester.getRect(text).right, lessThanOrEqualTo(card.right));
+      }
+      expect(wordsSplitOnScreen(tester, within: find.byType(JobsTab)), isEmpty);
+    });
+  }
+
+  for (final (name, language) in [('English', 'en'), ('Hindi', 'hi')]) {
+    for (final (state, access) in [('open', open), ('closed', closed)]) {
+      testWidgets('$name, $state, three times text on a 320 phone: no word '
+          'is split across lines', (tester) async {
+        // Tall, so every part of the tab is built at once.
+        await launchSignedIn(
+          tester,
+          account: accountJson(language: language),
+          replies: replies(access: access),
+          language: language,
+          size: const Size(320, 2600),
+          textScale: 3,
+        );
+        final l10n = await l10nFor(Locale(language));
+        await openJobs(tester, label: l10n.tabJobs);
+        expect(tester.takeException(), isNull);
+        expect(
+          wordsSplitOnScreen(tester, within: find.byType(JobsTab)),
+          isEmpty,
+        );
+      });
+    }
+  }
 
   for (final (name, language, dark) in [
     ('English', 'en', false),

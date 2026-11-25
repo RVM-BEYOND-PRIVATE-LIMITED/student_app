@@ -26,9 +26,9 @@ import 'bloc/jobs_bloc.dart';
 /// the in-app web view; the link is never stored, logged or shown.
 ///
 /// Loading is the shell's skeleton and a failed gate the shell's error with
-/// Try again (C01). The kit's "How it works" steps and its "Placement is
-/// free for life" card are not drawn: they are new claims that wait for
-/// sign-off. Today's "What you can do" takes the steps' place.
+/// Try again (C01). The design's steps list and its card under them are not
+/// drawn: they carry new claims that wait for sign-off (plan question
+/// Q-S10). Today's "What you can do" takes the steps' place.
 class JobsTab extends StatelessWidget {
   const JobsTab({super.key});
 

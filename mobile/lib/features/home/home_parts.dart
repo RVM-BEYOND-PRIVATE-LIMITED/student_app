@@ -288,8 +288,9 @@ class TabHeading extends StatelessWidget {
 
 /// A tab while it loads (the hand-drawn shell's loading state): a
 /// card-sized block, a line at 70 %, a block and a line at 45 %, grey on
-/// the page at the working area's sides, read out as "Loading". It has
-/// nothing to scroll, so a short screen (the keyboard open) clips it.
+/// the page at the working area's sides, each line from the start edge as
+/// the blocks are, read out as "Loading". It has nothing to scroll, so a
+/// short screen (the keyboard open) clips it.
 class TabSkeleton extends StatelessWidget {
   const TabSkeleton({super.key});
 
@@ -312,6 +313,9 @@ class TabSkeleton extends StatelessWidget {
           children: [
             HomeWidth(
               child: Column(
+                // A line is as wide as its share: the column must not
+                // centre it.
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [block, gap, line(0.7), gap, block, gap, line(0.45)],
               ),
             ),
