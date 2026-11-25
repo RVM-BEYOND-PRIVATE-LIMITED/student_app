@@ -26,9 +26,11 @@ abstract final class HomeCopy {
 
   // ── Visitor (#103, step 16) ────────────────────────────────────────────
 
-  /// N02's heading. Hindi: draft, for review.
+  /// N02's heading. Hindi: draft, for review; "लेक्चर" as in today's
+  /// "विज़िट और मुफ़्त लेक्चर" (Explore, More) and the Visits screen's
+  /// "मुफ़्त लेक्चर", so one thing has one word.
   static String freeLessons(BuildContext context) =>
-      tr(context, 'Free lessons', 'मुफ़्त लेसन');
+      tr(context, 'Free lessons', 'मुफ़्त लेक्चर');
 
   /// N02's caption. Hindi: draft, for review.
   static String noPaymentNeeded(BuildContext context) =>
@@ -38,7 +40,7 @@ abstract final class HomeCopy {
   static String noFreeLessons(BuildContext context) => tr(
     context,
     'No free lessons yet. Check back soon.',
-    'अभी कोई मुफ़्त लेसन नहीं है। जल्द फिर देखें।',
+    'अभी कोई मुफ़्त लेक्चर नहीं है। जल्द फिर देखें।',
   );
 
   /// A lecture's length, as the server gives it. Hindi: draft, for review.

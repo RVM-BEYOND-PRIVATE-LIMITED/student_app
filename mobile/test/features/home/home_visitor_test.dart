@@ -685,6 +685,13 @@ void main() {
         expect(rect.top, lessThan(barTop));
       }
       if (language == 'hi') {
+        // One word for one thing: the heading says "लेक्चर", as Explore's
+        // "विज़िट और मुफ़्त लेक्चर" does.
+        expect(
+          find.descendant(of: lessons, matching: find.text('मुफ़्त लेक्चर')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('लेसन'), findsNothing);
         // The server's own titles stay as sent.
         expect(
           englishOnScreen(
