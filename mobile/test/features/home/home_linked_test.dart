@@ -198,10 +198,12 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(StudentFadeButton),
-        matching: find.text('Upload your proof'),
+        matching: find.text('Upload proof'),
       ),
       findsOneWidget,
     );
+    // The spec's one copy change: the long text is the heading now.
+    expect(find.text('Upload your proof'), findsNothing);
     final yes = find.ancestor(
       of: find.text('Yes'),
       matching: find.byType(FilledButton),
@@ -456,6 +458,14 @@ void main() {
         expect(rect.top, lessThan(barTop));
       }
       if (language == 'hi') {
+        // C13's button, the draft Hindi for "Upload proof" (Q-S10).
+        expect(
+          find.descendant(
+            of: find.byType(StudentFadeButton),
+            matching: find.text('प्रमाण अपलोड करें'),
+          ),
+          findsOneWidget,
+        );
         expect(
           englishOnScreen(
             tester,

@@ -605,7 +605,7 @@ class _HeroNumber extends StatelessWidget {
 
 /* ── The cards the server sends (C12-C16) ──────────────────────────────── */
 
-/// The two in-app cards of Stage 1A: "You were selected: upload your proof"
+/// The two in-app cards of Stage 1A: "You were selected" with Upload proof
 /// (C13, C14) and a company's consent question (C15, C16). While they load
 /// a skeleton holds their place; when they cannot be read, the error with
 /// Try again (C12), which reads the whole summary again.
@@ -668,7 +668,9 @@ class _Cards extends StatelessWidget {
 }
 
 /// C13, C14: the highlight card (the orange tint) with "You were selected"
-/// as its heading, the line, Upload your proof and Dismiss.
+/// as its heading, the line, Upload proof and Dismiss (the spec's one copy
+/// change: the long button text became the heading, the button "Upload
+/// proof").
 class _PromptCard extends StatelessWidget {
   const _PromptCard({required this.prompt, required this.fade});
 

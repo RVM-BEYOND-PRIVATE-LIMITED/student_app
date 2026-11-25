@@ -190,7 +190,7 @@
   "proofPromptTitle": "आपका चयन हुआ है",
   "proofPromptBody": "{company} ने {job} के लिए आपका चयन बताया है। अपने सेंटर को बताने के लिए प्रमाण अपलोड करें।",
   "@proofPromptBody": {"placeholders": {"company": {"type": "String"}, "job": {"type": "String"}}},
-  "proofUpload": "अपना प्रमाण अपलोड करें",
+  "proofUpload": "प्रमाण अपलोड करें",
   "proofFormLater": "प्रमाण का फ़ॉर्म अगले अपडेट में खुलेगा। तब तक आपका सेंटर मदद कर सकता है।",
   "dismiss": "हटाएँ",
   "close": "बंद करें",
