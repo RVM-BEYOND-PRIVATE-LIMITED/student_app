@@ -14,6 +14,9 @@ import 'headline_text.dart';
 /// [tint] gives the highlight (`note`, the orange tint) or good-news (the
 /// yellow tint) card. [borderColor] draws a hairline only where a screen
 /// still asks for one; the design system's cards have none.
+///
+/// The card carries an ink layer above its fill, so the rows in it (list
+/// rows, check rows, a ListTile) show their press and their keyboard focus.
 class StudentCard extends StatelessWidget {
   const StudentCard({
     super.key,
@@ -30,6 +33,7 @@ class StudentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final around = DefaultTextStyle.of(context);
     return Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -37,7 +41,24 @@ class StudentCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(StudentRadii.card),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
-      child: child,
+      // An InkWell draws its press, its highlight and its focus on the
+      // nearest Material. Without this one that is the page's, under the
+      // card's fill, where none of them shows.
+      child: Material(
+        type: MaterialType.transparency,
+        // A Material sets its own text look; the card keeps the one it
+        // sits in.
+        child: DefaultTextStyle(
+          style: around.style,
+          textAlign: around.textAlign,
+          softWrap: around.softWrap,
+          overflow: around.overflow,
+          maxLines: around.maxLines,
+          textWidthBasis: around.textWidthBasis,
+          textHeightBehavior: around.textHeightBehavior,
+          child: child,
+        ),
+      ),
     );
   }
 }

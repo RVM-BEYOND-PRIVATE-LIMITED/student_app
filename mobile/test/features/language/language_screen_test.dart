@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/features/language/bloc/language_bloc.dart';
@@ -13,6 +15,7 @@ import '../../support/bundled_fonts.dart';
 import '../../support/contrast.dart';
 import '../../support/fakes.dart';
 import '../../support/page_looks.dart';
+import '../../support/screen.dart';
 
 /// student_app #102, the language screen's rvm-ds@1 template pass: the
 /// dark app bar, the heading and its line, the two languages as check rows
@@ -150,6 +153,42 @@ void main() {
       ),
     );
     semantics.dispose();
+  });
+
+  testWidgets('Tab onto a language shows its focus, and a press shows', (
+    tester,
+  ) async {
+    await open(tester);
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    final card = find.byType(StudentCard);
+    final rest = await pixelsOf(tester, card);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final focused = FocusManager.instance.primaryFocus!.context!;
+    expect(
+      focused.findAncestorWidgetOfExactType<LanguageOption>()?.language,
+      AppLanguage.en,
+    );
+    expect(pixelsChanged(rest, await pixelsOf(tester, card)), greaterThan(100));
+
+    // Away from the row again, then a press on the other one.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(pixelsChanged(rest, await pixelsOf(tester, card)), 0);
+    final press = await tester.startGesture(
+      tester.getCenter(find.text('हिन्दी')),
+    );
+    await tester.pump(kPressTimeout);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(pixelsChanged(rest, await pixelsOf(tester, card)), greaterThan(100));
+    await press.up();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('on a tablet the content keeps to 640, centred', (tester) async {

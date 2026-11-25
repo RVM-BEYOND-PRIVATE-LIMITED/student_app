@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,33 @@ import 'package:rvm_student/widgets/data_text.dart';
 
 const english = Locale('en');
 const hindi = Locale('hi');
+
+/// What the repaint boundary at or above [finder] draws now, as RGBA bytes,
+/// to tell whether a press or a keyboard focus changed anything on screen.
+Future<List<int>> pixelsOf(WidgetTester tester, Finder finder) async {
+  final bytes = await tester.runAsync(() async {
+    final image = await captureImage(finder.evaluate().single);
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    return data!.buffer.asUint8List().toList();
+  });
+  return bytes!;
+}
+
+/// How many pixels differ between two [pixelsOf] captures of one place.
+int pixelsChanged(List<int> before, List<int> after) {
+  expect(after.length, before.length, reason: 'the same place, the same size');
+  var changed = 0;
+  for (var i = 0; i < before.length; i += 4) {
+    if (before[i] != after[i] ||
+        before[i + 1] != after[i + 1] ||
+        before[i + 2] != after[i + 2] ||
+        before[i + 3] != after[i + 3]) {
+      changed++;
+    }
+  }
+  return changed;
+}
 
 /// A small phone, so a widget that overflows on cheap hardware fails here.
 const smallPhone = Size(320, 640);
