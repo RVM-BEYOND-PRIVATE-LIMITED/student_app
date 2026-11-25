@@ -195,6 +195,7 @@ void main() {
   ) async {
     final deps = await _pumpProfile(tester, open: false);
     await tester.scrollUntilVisible(find.text('Sign out'), 200);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
 
