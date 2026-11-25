@@ -511,8 +511,8 @@ class _FeeLine extends StatelessWidget {
 /// Attendance in the template look: the share of classes attended in the
 /// heading's size and the count under it, in a card; every class as a row
 /// with its state as a pill (present on the yellow tint, absent in
-/// crimson), and Ask at its end for a class not marked present; then the
-/// correction requests as rows, each with its state.
+/// crimson), and Ask at its end for a class marked absent or not marked;
+/// then the correction requests as rows, each with its state.
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({super.key});
   @override
@@ -626,44 +626,52 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final dates = [
       for (final session in sessions) dateText(session['date']?.toString()),
     ];
-    return StudentPageBody(
-      children: [
-        StudentCard(
-          child: MergeSemantics(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                HeadlineText(
-                  '${overall['percent'] ?? 0}%',
-                  style: text.headlineSmall,
-                ),
-                const SizedBox(height: RvmSpacing.xs),
-                StudentParagraph(
-                  '${tr(context, 'Present', 'उपस्थित')}: ${overall['present'] ?? 0}/${overall['marked'] ?? 0}',
-                ),
-              ],
+    // The correction requests come on their own; their part joins the page
+    // only once it has something to show, so it leaves no gap before then.
+    return FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+      future: _corrections,
+      builder: (context, corrections) => StudentPageBody(
+        children: [
+          StudentCard(
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HeadlineText(
+                    '${overall['percent'] ?? 0}%',
+                    style: text.headlineSmall,
+                  ),
+                  const SizedBox(height: RvmSpacing.xs),
+                  StudentParagraph(
+                    '${tr(context, 'Present', 'उपस्थित')}: ${overall['present'] ?? 0}/${overall['marked'] ?? 0}',
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        if (sessions.isNotEmpty)
-          StudentListCard(
-            children: [
-              for (final (i, session) in sessions.indexed)
-                _sessionRow(
-                  session,
-                  showDivider: i < sessions.length - 1,
-                  dates: dates,
-                ),
-            ],
-          ),
-        _correctionsPart(),
-      ],
+          if (sessions.isNotEmpty)
+            StudentListCard(
+              children: [
+                for (final (i, session) in sessions.indexed)
+                  _sessionRow(
+                    session,
+                    showDivider: i < sessions.length - 1,
+                    dates: dates,
+                  ),
+              ],
+            ),
+          ?_correctionsPart(corrections),
+        ],
+      ),
     );
   }
 
   /// One class: its date, its state as the pill (the contract's `state`:
   /// present, absent, not_marked or not_counted), and Ask at the end for a
-  /// class not marked present.
+  /// class marked absent or not marked: the classes the server takes a
+  /// correction for (`POST /v1/me/attendance-corrections`). Its 7-day
+  /// window is the server's to apply (plan question Q-S26): an older class
+  /// keeps Ask, and the server's refusal says why.
   Widget _sessionRow(
     Map<String, dynamic> session, {
     required bool showDivider,
@@ -673,7 +681,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return StudentListRow(
       title: dateText(session['date']?.toString()),
       pill: state.isEmpty ? null : StudentStatusPill(state),
-      end: state != 'present'
+      end: state == 'absent' || state == 'not_marked'
           ? TextButton(
               onPressed: () => _askCorrection(session),
               child: Text(tr(context, 'Ask', 'पूछें')),
@@ -686,57 +694,55 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   /// The correction requests, once there are any: each as a row (its date,
   /// the reason and the centre's note, its state as the pill). A failed
-  /// read shows its own error with Try again.
-  Widget _correctionsPart() => FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-    future: _corrections,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState == ConnectionState.waiting) {
-        return const SizedBox.shrink();
-      }
-      final (data, failure) = snapshot.data ?? (null, null);
-      final title = StudentSectionTitle(
-        tr(context, 'My correction requests', 'मेरे सुधार अनुरोध'),
-      );
-      if (failure != null) {
-        return StudentStack(
-          children: [
-            title,
-            StudentSectionError(failure: failure, onRetry: _reloadCorrections),
-          ],
-        );
-      }
-      final rows = (data?['requests'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      if (rows.isEmpty) return const SizedBox.shrink();
-      List<String> lines(Map<String, dynamic> row) => [
-        if (row['reason'] != null) '${row['reason']}',
-        if (row['note'] != null) '${row['note']}',
-      ];
-      final dates = [for (final row in rows) dateText(row['date']?.toString())];
-      final allLines = [for (final row in rows) ...lines(row)];
+  /// read shows its own error with Try again. Nothing (null) while they
+  /// load or when there are none, so the page leaves no gap for them.
+  Widget? _correctionsPart(
+    AsyncSnapshot<(Map<String, dynamic>?, Failure?)> snapshot,
+  ) {
+    if (snapshot.connectionState == ConnectionState.waiting) return null;
+    final (data, failure) = snapshot.data ?? (null, null);
+    final title = StudentSectionTitle(
+      tr(context, 'My correction requests', 'मेरे सुधार अनुरोध'),
+    );
+    if (failure != null) {
       return StudentStack(
         children: [
           title,
-          StudentListCard(
-            children: [
-              for (final (i, row) in rows.indexed)
-                StudentListRow(
-                  title: dateText(row['date']?.toString()),
-                  lines: lines(row),
-                  pill: '${row['status'] ?? ''}'.isEmpty
-                      ? null
-                      : StudentStatusPill('${row['status']}'),
-                  showDivider: i < rows.length - 1,
-                  fitTitlesWith: dates,
-                  fitLinesWith: allLines,
-                ),
-            ],
-          ),
+          StudentSectionError(failure: failure, onRetry: _reloadCorrections),
         ],
       );
-    },
-  );
+    }
+    final rows = (data?['requests'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    if (rows.isEmpty) return null;
+    List<String> lines(Map<String, dynamic> row) => [
+      if (row['reason'] != null) '${row['reason']}',
+      if (row['note'] != null) '${row['note']}',
+    ];
+    final dates = [for (final row in rows) dateText(row['date']?.toString())];
+    final allLines = [for (final row in rows) ...lines(row)];
+    return StudentStack(
+      children: [
+        title,
+        StudentListCard(
+          children: [
+            for (final (i, row) in rows.indexed)
+              StudentListRow(
+                title: dateText(row['date']?.toString()),
+                lines: lines(row),
+                pill: '${row['status'] ?? ''}'.isEmpty
+                    ? null
+                    : StudentStatusPill('${row['status']}'),
+                showDivider: i < rows.length - 1,
+                fitTitlesWith: dates,
+                fitLinesWith: allLines,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /* ── Timetable (#4) ─────────────────────────────────────────────────────── */

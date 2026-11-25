@@ -8,6 +8,7 @@ import 'package:rvm_student/features/modules/module_dialog.dart';
 import 'package:rvm_student/widgets/states.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 import 'package:rvm_student/widgets/student_list.dart';
+import 'package:rvm_student/widgets/student_page.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
@@ -27,6 +28,8 @@ const _attendance = {
     {'date': '2026-12-01', 'batch_id': 'b1', 'state': 'present'},
     {'date': '2026-11-30', 'batch_id': 'b1', 'state': 'absent'},
     {'date': '2026-11-29', 'batch_id': 'b1', 'state': 'not_marked'},
+    // Before joining or on hold: not a class the centre can correct.
+    {'date': '2026-11-28', 'batch_id': 'b1', 'state': 'not_counted'},
   ],
 };
 
@@ -61,11 +64,24 @@ ModuleApi _api({ModuleReply? attendance, ModuleReply? corrections}) =>
       _correctionsPath: corrections ?? const ModuleReply.ok(_corrections),
     });
 
+/// Where the page's parts end: the bottom of its column of parts.
+double _partsEnd(WidgetTester tester) => tester
+    .getRect(
+      find
+          .descendant(
+            of: find.byType(StudentPageBody),
+            matching: find.byType(Column),
+          )
+          .first,
+    )
+    .bottom;
+
 /// student_app #102, Attendance's rvm-ds@1 template pass: the share of
 /// classes attended in the heading's size with the count, in a card; every
 /// class as a row with its state as a pill (present on the yellow tint,
-/// absent in crimson) and Ask at its end when it was not marked present;
-/// then the correction requests as rows, each with its state.
+/// absent in crimson) and Ask at its end when it was marked absent or not
+/// marked (the classes the contract takes a correction for); then the
+/// correction requests as rows, each with its state.
 void main() {
   setUpAll(loadBundledFonts);
 
@@ -99,24 +115,30 @@ void main() {
   });
 
   testWidgets('each class\'s state is its pill, and Ask is only on a class '
-      'not marked present', (tester) async {
+      'marked absent or not marked', (tester) async {
     await openModule(tester, const AttendanceScreen(), _api());
 
     expect(pillTone(tester, 'Present'), StudentPillTone.good);
     expect(pillTone(tester, 'Absent'), StudentPillTone.bad);
     expect(pillTone(tester, 'Not marked'), StudentPillTone.neutral);
+    await tester.scrollUntilVisible(find.text('Not counted'), 200);
+    expect(pillTone(tester, 'Not counted'), StudentPillTone.neutral);
     final rows = tester
         .widgetList<StudentListRow>(find.byType(StudentListRow))
-        .take(3)
+        .take(4)
         .toList();
     expect(rows.map((row) => row.title), [
       '01/12/2026',
       '30/11/2026',
       '29/11/2026',
+      '28/11/2026',
     ]);
     expect(rows.first.end, isNull);
     expect(rows[1].end, isA<TextButton>());
     expect(rows[2].end, isA<TextButton>());
+    // Not counted (before joining or on hold): the server takes no
+    // correction for it, so no Ask.
+    expect(rows[3].end, isNull);
     expect(find.text('Ask'), findsNWidgets(2));
   });
 
@@ -182,13 +204,38 @@ void main() {
     expect(find.byType(StudentSectionError), findsNothing);
   });
 
-  testWidgets('no requests: no requests part', (tester) async {
+  testWidgets('no requests: no requests part, and no gap left for it', (
+    tester,
+  ) async {
     await openModule(
       tester,
       const AttendanceScreen(),
       _api(corrections: const ModuleReply.ok({'requests': <Object>[]})),
     );
     expect(find.text('My correction requests'), findsNothing);
+    expect(
+      _partsEnd(tester),
+      tester.getRect(find.byType(StudentListCard)).bottom,
+    );
+  });
+
+  testWidgets('while the requests load the page ends at the classes; then '
+      'they come 16 under them', (tester) async {
+    final hold = Completer<void>();
+    await openModule(
+      tester,
+      const AttendanceScreen(),
+      _api(corrections: ModuleReply.ok(_corrections, hold: hold)),
+    );
+    final classes = find.byType(StudentListCard);
+    expect(_partsEnd(tester), tester.getRect(classes).bottom);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(
+      topOf(tester, find.text('My correction requests')) -
+          tester.getRect(classes.first).bottom,
+      StudentPageBody.gap,
+    );
   });
 
   testWidgets('grey blocks while it loads, never a spinner; a refusal shows '
