@@ -118,45 +118,58 @@ class _ApiListScreenState extends State<ApiListScreen> {
   }
 }
 
-/// The card every module list uses (rvm-ds@1 `list`, rows in a card): the
-/// card grey at radius 18, no border, 16 inside. A card that opens
-/// something ends in a chevron, as a list row does.
+/// A module's item on its own card (rvm-ds@1 `ModuleCard`: a list row in
+/// a card, `.card.tight` with its `.row`): the card grey at radius 18 with
+/// no border, 16 around its content (the tight card's 8 and the row's 8
+/// above and below), at least 72 high (the row's 56 in the card), the
+/// content centred on that height. A card that opens something ends in a
+/// chevron, as a list row does, and shows its press and focus on the card.
 class ModuleCard extends StatelessWidget {
   const ModuleCard({super.key, required this.child, this.onTap});
 
   final Widget child;
   final VoidCallback? onTap;
 
+  /// The card's least height: a list row (56) in the tight card.
+  static const minHeight = 56.0 + 2 * RvmSpacing.sm;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final radius = BorderRadius.circular(StudentRadii.card);
-    if (onTap == null) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        decoration: BoxDecoration(color: palette.surface, borderRadius: radius),
-        child: child,
-      );
-    }
-    // The Material carries the colour, so the tap's ripple shows on it.
-    return Material(
-      color: palette.surface,
-      borderRadius: radius,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(RvmSpacing.md),
-          child: Row(
-            children: [
-              Expanded(child: child),
-              const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
-              Icon(Icons.chevron_right_rounded, size: 18, color: palette.fg2),
-            ],
-          ),
+    Widget content = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.md),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: minHeight - 2 * RvmSpacing.md,
+        ),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          child: onTap == null
+              ? child
+              : Row(
+                  children: [
+                    Expanded(child: child),
+                    const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: palette.fg2,
+                    ),
+                  ],
+                ),
         ),
       ),
+    );
+    if (onTap != null) {
+      content = InkWell(onTap: onTap, borderRadius: radius, child: content);
+    }
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(color: palette.surface, borderRadius: radius),
+      // The press and the focus show on this Material, over the fill.
+      child: Material(type: MaterialType.transparency, child: content),
     );
   }
 }

@@ -68,7 +68,6 @@ class _JobsView extends StatelessWidget {
             StudentErrorState(
               failure: failure,
               onRetry: () => context.read<JobsBloc>().add(const JobsRetried()),
-              shellTab: true,
             ),
           ),
           JobsState(access: null) => (_Look.none, const SizedBox.shrink()),

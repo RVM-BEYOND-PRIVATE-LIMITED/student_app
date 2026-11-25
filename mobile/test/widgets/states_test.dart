@@ -39,16 +39,15 @@ void main() {
       localized(Scaffold(body: body), locale: locale);
 
   group('error state (item 7)', () {
-    testWidgets('in a shell tab (#102): the icon in a 64 round on the card '
-        'grey, the h2 title, the muted line, the reference and Try again '
-        'as the dark pill at 44', (tester) async {
+    testWidgets('rvm-ds@1 (#102): the icon in a 64 round on the card grey, '
+        'the h2 title, the muted line, the reference and Try again as the '
+        'dark pill at 44, on every screen', (tester) async {
       var retries = 0;
       await tester.pumpWidget(
         scaffold(
           StudentErrorState(
             failure: const ServerFailure.status(503, requestId: 'req-tab-01'),
             onRetry: () => retries++,
-            shellTab: true,
           ),
         ),
       );
@@ -135,7 +134,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.byTooltip(hi.copyRequestId));
+      await tester.tap(find.text(hi.copyRequestId));
       await tester.pump();
 
       expect(copied, ['req-test-02']);

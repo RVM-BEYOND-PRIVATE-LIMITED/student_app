@@ -328,7 +328,6 @@ void main() {
 
     final error = inJobs(find.byType(StudentErrorState));
     expect(error, findsOneWidget);
-    expect(tester.widget<StudentErrorState>(error).shellTab, isTrue);
     expect(inJobs(find.text('req-jobs-1')), findsOneWidget);
     final retry = find.ancestor(
       of: inJobs(find.text(l10n.retry)),

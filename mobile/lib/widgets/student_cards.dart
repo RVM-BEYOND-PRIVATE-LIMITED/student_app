@@ -103,7 +103,7 @@ class StudentHero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (showMark) ...[
-                  RvmMark(size: 54),
+                  const RvmMark(size: RvmMark.minWidth),
                   const SizedBox(width: RvmSpacing.md),
                 ],
                 Expanded(

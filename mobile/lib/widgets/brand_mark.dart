@@ -3,17 +3,23 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import '../theme/student_tokens.dart';
 
-/// The RVM logo (September 2026 rebrand): the lowercase blocky "rvm"
-/// wordmark, drawn from the vector of the brand guidelines (the Team RVM
-/// design system, assets › Logos), in the logo orange (`palette.accent`). It is
-/// never retyped, stretched or recoloured. The launcher icon
+/// The RVM logo (rvm-ds@1, student_app #102): the lowercase blocky "rvm"
+/// wordmark, drawn from the brand's vector, in the logo orange #FE7300
+/// (`palette.accent`, the design system's `primary`), on the dark shell and
+/// on white alike. It is never retyped, stretched, outlined or given the
+/// fade, and it is at least [minWidth] wide. The launcher icon
 /// (android/app/src/main/res/drawable/ic_launcher_foreground.xml) draws the
-/// same shape on Ironwood.
+/// same shape. It is a picture: the screen reader hears the name beside it
+/// (the app bar's title, StudentWordmark).
 class RvmMark extends StatelessWidget {
-  const RvmMark({super.key, this.size = 160});
+  const RvmMark({super.key, this.size = 160})
+    : assert(size >= minWidth, 'the logo is at least 56 wide in the apps');
 
   /// The mark's width; its height follows the 495.83 × 123.41 drawing.
   final double size;
+
+  /// The design system's smallest logo in the apps.
+  static const minWidth = 56.0;
 
   @override
   Widget build(BuildContext context) {
@@ -90,9 +96,11 @@ class _RvmMarkPainter extends CustomPainter {
   bool shouldRepaint(_RvmMarkPainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// The product name beside or under the rvm mark (the House of RVM lockup:
-/// rvm · Student), in white on the shell band and splash. It is read out
-/// as the app's whole name.
+/// The product name beside or under the rvm mark (the lockup "rvm
+/// Student"), drawn as the design system draws it beside the logo: the
+/// strong body text (`.strong`, Inter at 700 on the body's line, no
+/// letter spacing) at [size], in the shell's cream (`on-shell`) unless
+/// [color] says otherwise. It is read out as the app's whole name.
 class StudentWordmark extends StatelessWidget {
   const StudentWordmark({super.key, this.size = 30, this.color});
 
@@ -101,20 +109,20 @@ class StudentWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strong = Theme.of(context).textTheme.titleMedium;
+    final body = strong?.fontSize ?? 15;
     return Semantics(
       label: context.l10n.appTitle,
       excludeSemantics: true,
       child: Text(
         context.l10n.brandStudent,
         textAlign: TextAlign.center,
-        style: TextStyle(
-          fontFamily: StudentFonts.sans,
-          fontFamilyFallback: StudentFonts.fallback,
+        style: (strong ?? const TextStyle()).copyWith(
           fontSize: size,
-          height: 1.3,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.5,
-          color: color ?? context.palette.white,
+          // The body's line, in step with the size (taller in Hindi).
+          height: strong?.height,
+          letterSpacing: (strong?.letterSpacing ?? 0) * size / body,
+          color: color ?? context.palette.onShell,
         ),
       ),
     );

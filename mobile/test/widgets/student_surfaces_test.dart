@@ -144,12 +144,25 @@ void main() {
           of: find.text('Opens'),
           matching: find.byType(ModuleCard),
         );
-        // The colour is on the Material, so the ripple shows on it.
+        // The fill is the card's own; a clear Material lies over it, so the
+        // press and the keyboard focus show on the card (not under it).
+        final fill = boxOf(tester, opens);
+        expect(fill.color, p.surface);
+        expect(fill.borderRadius, BorderRadius.circular(StudentRadii.card));
         final material = tester.widget<Material>(
           find.descendant(of: opens, matching: find.byType(Material)).first,
         );
-        expect(material.color, p.surface);
-        expect(material.borderRadius, BorderRadius.circular(StudentRadii.card));
+        expect(material.type, MaterialType.transparency);
+        final ink = tester.widget<InkWell>(
+          find.descendant(of: opens, matching: find.byType(InkWell)),
+        );
+        expect(ink.borderRadius, BorderRadius.circular(StudentRadii.card));
+        // At least a list row (56) in the tight card (8 above and below).
+        expect(
+          tester.getSize(opens).height,
+          greaterThanOrEqualTo(ModuleCard.minHeight),
+        );
+        expect(ModuleCard.minHeight, 72);
         final chevron = find.descendant(
           of: opens,
           matching: find.byIcon(Icons.chevron_right_rounded),
@@ -410,22 +423,25 @@ void main() {
           expect(box.color, p.surface2);
           expect(box.gradient, isNull);
         }
-        // Blocks sit 12 apart (the design system's stack gap).
+        // Blocks sit 16 apart, as the design system's loading state lays
+        // them in the working area.
         expect(
           tester.getTopLeft(boxes.at(1)).dy -
               tester.getBottomLeft(boxes.at(0)).dy,
-          12,
+          16,
         );
       });
     }
 
-    Alignment bandOf(WidgetTester tester) =>
-        ((boxOf(tester, find.byType(ShimmerBox).at(1)).gradient!
-                    as LinearGradient)
-                .begin
-            as Alignment);
+    double opacityOf(WidgetTester tester, Finder box) => tester
+        .widget<FadeTransition>(
+          find.descendant(of: box, matching: find.byType(FadeTransition)),
+        )
+        .opacity
+        .value;
 
-    testWidgets('the shimmer sweeps a lighter band across the grey', (
+    testWidgets('the grey blocks pulse (rvm-ds@1 "grey blocks pulse while '
+        'data arrives"): to half strength and back, every 1.6 s, together', (
       tester,
     ) async {
       final p = StudentPalette.light;
@@ -434,13 +450,22 @@ void main() {
         const SkeletonCard(),
         theme: StudentTheme.light(),
       );
-      final gradient =
-          boxOf(tester, find.byType(ShimmerBox).at(1)).gradient!
-              as LinearGradient;
-      expect(gradient.colors, [p.surface2, p.surface, p.surface2]);
-      final first = bandOf(tester);
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(bandOf(tester), isNot(first));
+      final block = find.byType(ShimmerBox).at(1);
+      // One flat grey block, no band.
+      expect(boxOf(tester, block).color, p.surface2);
+      expect(boxOf(tester, block).gradient, isNull);
+      expect(opacityOf(tester, block), 1);
+      await tester.pump(ShimmerBox.halfPulse);
+      expect(opacityOf(tester, block), closeTo(ShimmerBox.dimmest, 0.01));
+      // Every block of the card is at the same point of the pulse.
+      for (var i = 0; i < 3; i++) {
+        expect(
+          opacityOf(tester, find.byType(ShimmerBox).at(i)),
+          closeTo(ShimmerBox.dimmest, 0.01),
+        );
+      }
+      await tester.pump(ShimmerBox.halfPulse);
+      expect(opacityOf(tester, block), closeTo(1, 0.01));
       expect(tester.binding.hasScheduledFrame, isTrue);
     });
 
@@ -453,9 +478,14 @@ void main() {
       );
       await tester.pump();
       expect(tester.binding.hasScheduledFrame, isFalse);
-      for (final box in find.byType(ShimmerBox).evaluate()) {
-        expect(boxOf(tester, find.byWidget(box.widget)).gradient, isNull);
-      }
+      // The plain grey blocks, at full strength: no fade over them.
+      expect(
+        find.descendant(
+          of: find.byType(SkeletonCard),
+          matching: find.byType(FadeTransition),
+        ),
+        findsNothing,
+      );
     });
   });
 }

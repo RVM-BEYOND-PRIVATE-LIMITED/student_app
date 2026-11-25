@@ -90,8 +90,8 @@ abstract final class StudentType {
   ///
   /// The line height (16/12, the caption's) is a local choice: the kit's
   /// `.mono` sets only the family, the caption size and 700, and takes its
-  /// line from the text around it. It stays until the component pass
-  /// settles DataText's size (DataText still asks for 13).
+  /// line from the text around it; a DataText stands alone, so it takes
+  /// the caption's line, at the caption's size (DataText's 12).
   static TextStyle data({
     double size = 12,
     Color? color,

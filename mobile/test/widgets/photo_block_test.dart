@@ -363,7 +363,13 @@ void main() {
         expect(rect.left, greaterThanOrEqualTo(0), reason: line);
         expect(rect.right, lessThanOrEqualTo(320), reason: line);
       }
-      expect(find.byTooltip(long.copyRequestId), findsOneWidget);
+      // Copy reference ID, the outline pill under the reference.
+      final copy = find.ancestor(
+        of: find.text(long.copyRequestId),
+        matching: find.bySubtype<OutlinedButton>(),
+      );
+      expect(copy, findsOneWidget);
+      expect(tester.getRect(copy).right, lessThanOrEqualTo(320 - 20));
       final retry = find.ancestor(
         of: find.text(long.retry),
         matching: find.bySubtype<FilledButton>(),
