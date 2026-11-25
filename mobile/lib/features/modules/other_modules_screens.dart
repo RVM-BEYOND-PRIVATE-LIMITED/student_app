@@ -1602,8 +1602,8 @@ class _VisitorScreenState extends State<VisitorScreen> {
     required List<Map<String, dynamic>> visits,
     required List<Map<String, dynamic>> branches,
   }) {
-    // Book (C01), the outline pill with its calendar; it waits for a
-    // centre to book at.
+    // Book, the outline pill with its calendar; it waits for a centre to
+    // book at.
     final book = OutlinedButton.icon(
       onPressed: branches.isEmpty ? null : () => _book(branches),
       icon: const Icon(Icons.event_available_rounded),
