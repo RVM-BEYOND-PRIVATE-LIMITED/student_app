@@ -254,6 +254,18 @@ class HomeReveal extends StatelessWidget {
   final Object stateKey;
   final Widget child;
 
+  // A plain fade with no key of its own, so the switcher keys each fade by
+  // its turn. Keyed by the state, as the switcher's own fade is, a state
+  // that came back twice while its copies were still fading out (a quick
+  // Try again, two switches flicked) gave two layers one key, a fault.
+  static Widget _fade(Widget child, Animation<double> animation) =>
+      FadeTransition(opacity: animation, child: child);
+
+  static Widget _layers(Widget? current, List<Widget> previous) => Stack(
+    alignment: AlignmentDirectional.topStart,
+    children: [...previous, ?current],
+  );
+
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -261,10 +273,8 @@ class HomeReveal extends StatelessWidget {
       duration: still ? Duration.zero : StudentMotion.base,
       switchInCurve: StudentMotion.easing,
       switchOutCurve: StudentMotion.easing,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: AlignmentDirectional.topStart,
-        children: [...previous, ?current],
-      ),
+      transitionBuilder: _fade,
+      layoutBuilder: _layers,
       child: KeyedSubtree(key: ValueKey(stateKey), child: child),
     );
   }
