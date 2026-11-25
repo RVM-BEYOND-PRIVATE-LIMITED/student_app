@@ -176,6 +176,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      // Every row is laid out (the list is one block): no title or line
+      // has a word split across lines ("Timeta|ble" before).
+      expect(wordsSplitOnScreen(tester), isEmpty);
       final last = find.byType(StudentModuleTile).last;
       await tester.ensureVisible(last);
       await tester.pumpAndSettle();
@@ -186,16 +189,35 @@ void main() {
     });
   }
 
-  testWidgets('the long-text locale at 320 x 568 and three times text: '
-      'nothing overflows', (tester) async {
-    useSurface(tester, const Size(320, 568));
-    tester.platformDispatcher.textScaleFactorTestValue = 3;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(longLocalized(const Scaffold(body: MoreTab())));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text(LongTabsLocalizations().tabMore), findsOneWidget);
-  });
+  // The long-text locale lengthens the tab's name; its rows are the tab's
+  // own words, in Hindi.
+  for (final dark in [false, true]) {
+    testWidgets('the long-text locale${dark ? ', dark' : ''} at 320 x 568 '
+        'and three times text: nothing overflows and the last row can be '
+        'reached', (tester) async {
+      useSurface(tester, const Size(320, 568));
+      tester.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        longLocalized(
+          const Scaffold(body: MoreTab()),
+          theme: dark ? StudentTheme.dark(devanagari: true) : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(LongTabsLocalizations().tabMore), findsOneWidget);
+      expect(
+        Theme.of(tester.element(find.byType(MoreTab))).brightness,
+        dark ? Brightness.dark : Brightness.light,
+      );
+      final last = find.byType(StudentModuleTile).last;
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(last).bottom, lessThanOrEqualTo(568));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a tablet: the list keeps to the working area\'s width, '
       'centred', (tester) async {
