@@ -307,6 +307,117 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('with the motion on, the skeleton fades into the lessons in '
+        '200 ms on the kit easing; with less motion it just changes', (
+      tester,
+    ) async {
+      final answers = replies(lectures: refusal(500, 'SERVER_ERROR'));
+      await launchSignedIn(tester, account: visitor, replies: answers);
+      // The harness asks for less motion; this test wants the motion. A
+      // state keeps the timing it came in with, so the skeleton is brought
+      // back with the motion on: Try again after a failure.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures();
+      await tester.pump();
+
+      final reveal = find.descendant(
+        of: lessons,
+        matching: find.byType(AnimatedSwitcher),
+      );
+      final switcher = tester.widget<AnimatedSwitcher>(reveal);
+      expect(switcher.duration, StudentMotion.base);
+      expect(switcher.switchInCurve, StudentMotion.easing);
+      expect(switcher.switchOutCurve, StudentMotion.easing);
+      final skeleton = find.descendant(
+        of: lessons,
+        matching: find.byType(ShimmerBox),
+      );
+      final title = find.text('First day on the VMC');
+
+      final hold = Completer<void>();
+      answers[lecturesPath] = Reply(
+        200,
+        replies()[lecturesPath]!.body,
+        hold: hold,
+      );
+      await tester.tap(
+        find.descendant(of: lessons, matching: find.text('Try again')),
+      );
+      await tester.pump();
+      await tester.pump(StudentMotion.base * 2);
+      expect(skeleton, findsWidgets);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      hold.complete();
+      for (var i = 0; i < 20 && title.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(title, findsOneWidget);
+      // The fade starts in the frame the lessons arrive. Halfway: the
+      // skeleton going and the lessons coming, one over the other, each at
+      // the eased opacity.
+      await tester.pump(StudentMotion.base ~/ 2);
+      expect(skeleton, findsWidgets);
+      double opacityOf(Finder child) => tester
+          .widget<FadeTransition>(
+            find
+                .descendant(
+                  of: reveal,
+                  matching: find.ancestor(
+                    of: child,
+                    matching: find.byType(FadeTransition),
+                  ),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+      final half = StudentMotion.easing.transform(0.5);
+      expect(opacityOf(title), closeTo(half, 0.01));
+      expect(opacityOf(skeleton.first), closeTo(half, 0.01));
+      await tester.pump(StudentMotion.base);
+      expect(skeleton, findsNothing);
+      expect(opacityOf(title), 1);
+
+      // Less motion: no fade at all.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await tester.pump();
+      expect(tester.widget<AnimatedSwitcher>(reveal).duration, Duration.zero);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with less motion a part changes from its skeleton to its '
+        'lessons in one frame', (tester) async {
+      final hold = Completer<void>();
+      await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: replies(
+          lectures: Reply(200, replies()[lecturesPath]!.body, hold: hold),
+        ),
+      );
+      final reveal = find.descendant(
+        of: lessons,
+        matching: find.byType(AnimatedSwitcher),
+      );
+      expect(tester.widget<AnimatedSwitcher>(reveal).duration, Duration.zero);
+      final skeleton = find.descendant(
+        of: lessons,
+        matching: find.byType(ShimmerBox),
+      );
+      final title = find.text('First day on the VMC');
+      expect(skeleton, findsWidgets);
+      hold.complete();
+      for (var i = 0; i < 20 && title.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(title, findsOneWidget);
+      await tester.pump();
+      expect(skeleton, findsNothing);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a failure shows its cause and Try again, which reads them '
         'again; the other parts stay', (tester) async {
       final answers = replies(
