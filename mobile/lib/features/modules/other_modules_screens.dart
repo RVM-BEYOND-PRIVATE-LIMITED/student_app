@@ -516,7 +516,10 @@ class CommunityScreen extends StatelessWidget {
 /// One group's posts: each post a card that opens its comments (the
 /// author, the post, its poll, the counts with React and Report), older
 /// posts on request, and New post, the group's one fade, held under the
-/// posts (it was a floating button; rvm-ds@1 has none).
+/// posts (it was a floating button; rvm-ds@1 has none). Grey blocks only
+/// while there are no posts yet: a read after a reaction, a vote, a
+/// report, a new post or a pull keeps the posts on screen, where the
+/// student had scrolled, until the new ones come (as the sheets do).
 class _GroupPosts extends StatefulWidget {
   const _GroupPosts({required this.groupId, required this.name});
   final String groupId;
@@ -532,6 +535,10 @@ class _GroupPostsState extends State<_GroupPosts> {
   bool _loadingMore = false;
   Failure? _failure;
 
+  /// Counts the reads of the first page. An answer overtaken by a newer
+  /// read is dropped, so two quick reactions never end on the older one.
+  int _turn = 0;
+
   @override
   void initState() {
     super.initState();
@@ -542,12 +549,13 @@ class _GroupPostsState extends State<_GroupPosts> {
     if (older) {
       if (_loadingMore || _next == null) return;
       setState(() => _loadingMore = true);
-    } else {
+    } else if (_posts.isEmpty) {
       setState(() {
         _loading = true;
         _failure = null;
       });
     }
+    final turn = older ? _turn : ++_turn;
     var path = '/v1/community/groups/${widget.groupId}/posts';
     if (older && _next != null) {
       path += '?before=${Uri.encodeQueryComponent(_next!)}';
@@ -556,13 +564,21 @@ class _GroupPostsState extends State<_GroupPosts> {
         .tryGetJsonResult(path)
         .observed();
     if (!mounted) return;
+    if (turn != _turn) {
+      // A newer read of the first page started meanwhile; it brings the
+      // posts (an older page would hang under the wrong ones).
+      if (older) setState(() => _loadingMore = false);
+      return;
+    }
     if (failure != null) {
+      final kept = _posts.isNotEmpty;
       setState(() {
         if (!older) _failure = failure;
         _loading = false;
         _loadingMore = false;
       });
-      if (older) showFailureSnackBar(context, failure);
+      // With posts on screen the error state does not show: say why here.
+      if (older || kept) showFailureSnackBar(context, failure);
       return;
     }
     final data = json ?? const <String, dynamic>{};
@@ -574,6 +590,7 @@ class _GroupPostsState extends State<_GroupPosts> {
         _posts = [..._posts, ...rows];
       } else {
         _posts = rows;
+        _failure = null;
       }
       _next = data['next']?.toString();
       _loading = false;
@@ -867,7 +884,9 @@ class _PostCard extends StatelessWidget {
 
 /// A post's poll: each answer as a row at least 48 high (the design
 /// system's round mark, `.check.radio`, its words and its count), a tap
-/// voting while the student has not voted; then the number of votes.
+/// voting while the student has not voted; then the number of votes. At
+/// large text the answers share one size, the largest at which the
+/// longest word of any of them fits.
 class _Poll extends StatelessWidget {
   const _Poll({required this.post, required this.onVote});
 
@@ -882,6 +901,7 @@ class _Poll extends StatelessWidget {
     final options = (poll['options'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();
+    final labels = [for (final option in options) '${option['label'] ?? ''}'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -893,6 +913,7 @@ class _Poll extends StatelessWidget {
             onTap: myVote.isEmpty
                 ? () => onVote(post, '${option['id'] ?? ''}')
                 : null,
+            fitWith: labels,
           ),
         const SizedBox(height: RvmSpacing.xs),
         WholeWordsText(
@@ -910,6 +931,7 @@ class _PollOption extends StatelessWidget {
     required this.count,
     required this.chosen,
     required this.onTap,
+    required this.fitWith,
   });
 
   final String label;
@@ -918,6 +940,9 @@ class _PollOption extends StatelessWidget {
 
   /// Null once the student has voted.
   final VoidCallback? onTap;
+
+  /// Every answer's words, so the answers of one poll share one size.
+  final Iterable<String> fitWith;
 
   @override
   Widget build(BuildContext context) {
@@ -952,7 +977,11 @@ class _PollOption extends StatelessWidget {
                   ),
                   const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
                   Expanded(
-                    child: WholeWordsText(label, style: text.bodyMedium),
+                    child: WholeWordsText(
+                      label,
+                      style: text.bodyMedium,
+                      fitWith: fitWith,
+                    ),
                   ),
                   const SizedBox(width: RvmSpacing.sm),
                   Text(count, style: text.bodySmall),
@@ -1065,6 +1094,9 @@ class _PostCommentsState extends State<_PostComments> {
           final comments = (data?['comments'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
+          final bodies = [
+            for (final comment in comments) '${comment['body'] ?? ''}',
+          ];
           // Every part built at once, so the comment box is there at any
           // text size, under the comments.
           return SingleChildScrollView(
@@ -1082,6 +1114,7 @@ class _PostCommentsState extends State<_PostComments> {
                               ? null
                               : () => _report(comment),
                           showDivider: i < comments.length - 1,
+                          fitWith: bodies,
                         ),
                     ],
                   ),
@@ -1102,17 +1135,23 @@ class _PostCommentsState extends State<_PostComments> {
 }
 
 /// One comment as a row: its words, and Report at the end (none on the
-/// student's own comment, greyed out as before).
+/// student's own comment, greyed out as before). At large text the
+/// comments of a post share one size, the largest at which the longest
+/// word of any of them fits.
 class _CommentRow extends StatelessWidget {
   const _CommentRow({
     required this.body,
     required this.onReport,
     required this.showDivider,
+    required this.fitWith,
   });
 
   final String body;
   final VoidCallback? onReport;
   final bool showDivider;
+
+  /// Every comment's words, so the comments of one post share one size.
+  final Iterable<String> fitWith;
 
   @override
   Widget build(BuildContext context) {
@@ -1124,6 +1163,7 @@ class _CommentRow extends StatelessWidget {
             child: WholeWordsText(
               body,
               style: Theme.of(context).textTheme.bodyMedium,
+              fitWith: fitWith,
             ),
           ),
           const SizedBox(width: RvmSpacing.xs),
@@ -1184,7 +1224,9 @@ class _ModerationScreenState extends State<_ModerationScreen> {
     _future = _load().observed();
   });
 
-  Future<String?> _reason(String title) async {
+  /// The moderator's words for [title], trimmed (empty when they wrote
+  /// none), or null when they cancel.
+  Future<String?> _words(String title) async {
     final text = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -1195,8 +1237,14 @@ class _ModerationScreenState extends State<_ModerationScreen> {
         children: [TextField(controller: text, autofocus: true)],
       ),
     );
-    final value = text.text.trim();
-    return ok == true && value.length >= 3 ? value : null;
+    return ok == true ? text.text.trim() : null;
+  }
+
+  /// A reason the server needs (hiding, a warning): at least 3 letters;
+  /// null when the moderator cancels or writes less.
+  Future<String?> _reason(String title) async {
+    final value = await _words(title);
+    return value != null && value.length >= 3 ? value : null;
   }
 
   Future<bool> _confirm(String title) async {
@@ -1257,12 +1305,15 @@ class _ModerationScreenState extends State<_ModerationScreen> {
     });
   }
 
+  /// Cancel restores nothing; Send restores the comment, with the note when
+  /// one is written (the server takes a restore without one).
   Future<void> _restoreComment(Map<String, dynamic> row) async {
-    final note = await _reason(
+    final note = await _words(
       tr(context, 'Restore comment', 'टिप्पणी बहाल करें'),
     );
+    if (note == null) return;
     await _act('/v1/community/mod/comments/${row['comment_id']}/restore', {
-      if (note != null) 'note': note,
+      if (note.isNotEmpty) 'note': note,
     });
   }
 

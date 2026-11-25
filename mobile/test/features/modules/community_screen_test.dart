@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/features/modules/api_list_screen.dart';
 import 'package:rvm_student/features/modules/module_dialog.dart';
@@ -11,6 +12,7 @@ import 'package:rvm_student/widgets/states.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 import 'package:rvm_student/widgets/student_form.dart';
 import 'package:rvm_student/widgets/student_list.dart';
+import 'package:rvm_student/widgets/student_page.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
@@ -20,6 +22,7 @@ import 'module_harness.dart';
 const _groupsPath = '/v1/community/groups';
 const _postsPath = '/v1/community/groups/g1/posts';
 const _commentsPath = '/v1/community/posts/p1/comments';
+const _restoreCommentPath = '/v1/community/mod/comments/k9/restore';
 
 const _groups = {
   'groups': [
@@ -98,6 +101,31 @@ const _commentReports = {
     },
   ],
 };
+
+/// [count] posts with no poll, the newest first; the last one's reactions
+/// are [lastReactions] (1, or 2 once the student has reacted).
+Map<String, dynamic> _manyPosts(int count, {int lastReactions = 1}) => {
+  'posts': [
+    for (var i = 1; i <= count; i++)
+      {
+        'id': 'p$i',
+        'group_id': 'g1',
+        'author': 'Asha · AutoCAD · Faridabad',
+        'mine': false,
+        'body': 'Post number $i, with a few words in it.',
+        'comment_count': 0,
+        'reaction_count': i == count ? lastReactions : 1,
+        'reacted': i == count && lastReactions == 2,
+        'poll': null,
+      },
+  ],
+  'next': null,
+};
+
+/// The text size the words [text] are drawn at, as a share of normal.
+double _scaleOf(WidgetTester tester, String text) =>
+    tester.renderObject<RenderParagraph>(find.text(text)).textScaler.scale(10) /
+    10;
 
 ModuleApi _api({ModuleReply? comments}) => ModuleApi({
   _groupsPath: const ModuleReply.ok(_groups),
@@ -388,6 +416,186 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.bodiesTo(_commentsPath), [
       {'body': 'शनिवार ठीक है।'},
+    ]);
+  });
+
+  testWidgets('a reaction keeps the posts on screen where the student was '
+      'while they are read again: no grey blocks', (tester) async {
+    final api = _api()..replies[_postsPath] = ModuleReply.ok(_manyPosts(6));
+    await _openGroup(tester, api: api);
+    final react = find.byTooltip('React').last;
+    await tester.ensureVisible(react);
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(StudentPageBody),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    final kept = position.pixels;
+    expect(kept, greaterThan(0));
+    final hold = Completer<void>();
+    api.replies[_postsPath] = ModuleReply.ok(
+      _manyPosts(6, lastReactions: 2),
+      hold: hold,
+    );
+    await tester.tap(react);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(SkeletonList), findsNothing);
+    expect(find.text('Post number 6, with a few words in it.'), findsOneWidget);
+    expect(position.pixels, kept);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(api.readsOf(_postsPath), 2);
+    expect(find.text('0 · 2'), findsOneWidget);
+    expect(position.pixels, kept);
+  });
+
+  testWidgets('a read after a reaction that fails keeps the posts and says '
+      'why', (tester) async {
+    final api = await _openGroup(tester);
+    api.replies[_postsPath] = const ModuleReply.refused(NoConnectionFailure());
+    final react = find.byTooltip('React').first;
+    await tester.ensureVisible(react);
+    await tester.pumpAndSettle();
+    await tester.tap(react);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Which day suits everyone for the revision class?'),
+      findsOneWidget,
+    );
+    expect(find.byType(StudentErrorState), findsNothing);
+    expect(find.byType(SnackBar), findsOneWidget);
+  });
+
+  testWidgets('two quick reactions end on the newer read, whichever comes '
+      'back first', (tester) async {
+    final api = _api()..replies[_postsPath] = ModuleReply.ok(_manyPosts(2));
+    await _openGroup(tester, api: api);
+    final first = Completer<void>();
+    api.replies[_postsPath] = ModuleReply.ok(_manyPosts(2), hold: first);
+    await tester.tap(find.byTooltip('React').first);
+    await tester.pump();
+    final second = Completer<void>();
+    api.replies[_postsPath] = ModuleReply.ok(
+      _manyPosts(2, lastReactions: 2),
+      hold: second,
+    );
+    await tester.tap(find.byTooltip('React').last);
+    await tester.pump();
+    expect(api.readsOf(_postsPath), 3);
+
+    second.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('0 · 2'), findsOneWidget);
+    // The older read's answer comes last and is dropped.
+    first.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('0 · 2'), findsOneWidget);
+  });
+
+  testWidgets('at three times text the answers of a poll share one size', (
+    tester,
+  ) async {
+    await _openGroup(
+      tester,
+      look: PageLook.englishLarge,
+      api: _api()
+        ..replies[_postsPath] = const ModuleReply.ok({
+          'posts': [
+            {
+              'id': 'p1',
+              'group_id': 'g1',
+              'author': 'Asha',
+              'mine': false,
+              'body': 'Which day?',
+              'comment_count': 0,
+              'reaction_count': 0,
+              'reacted': false,
+              'poll': {
+                'vote_count': 0,
+                'my_vote': null,
+                'options': [
+                  {'id': 'o1', 'label': 'Sat', 'vote_count': 0},
+                  {'id': 'o2', 'label': 'Wednesday', 'vote_count': 0},
+                ],
+              },
+            },
+          ],
+          'next': null,
+        }),
+    );
+    await tester.ensureVisible(find.text('Wednesday'));
+    await tester.pumpAndSettle();
+    // The longer word sets the size for both: under 3x, the same for each.
+    expect(_scaleOf(tester, 'Sat'), _scaleOf(tester, 'Wednesday'));
+    expect(_scaleOf(tester, 'Sat'), lessThan(3));
+    expect(wordsSplitOnScreen(tester), isEmpty);
+  });
+
+  testWidgets('at three times text the comments of a post share one size', (
+    tester,
+  ) async {
+    await _openGroup(
+      tester,
+      look: PageLook.englishLarge,
+      api: _api(
+        comments: const ModuleReply.ok({
+          'comments': [
+            {'id': 'k1', 'body': 'Congratulations, everyone!', 'mine': false},
+            {'id': 'k2', 'body': 'Me too.', 'mine': true},
+          ],
+        }),
+      ),
+    );
+    await _openComments(tester, look: PageLook.englishLarge);
+    expect(
+      _scaleOf(tester, 'Me too.'),
+      _scaleOf(tester, 'Congratulations, everyone!'),
+    );
+    expect(_scaleOf(tester, 'Me too.'), lessThan(3));
+    expect(
+      wordsSplitOnScreen(tester, within: find.byType(BottomSheet)),
+      isEmpty,
+    );
+  });
+
+  testWidgets('moderation: Cancel on a comment\'s Restore restores nothing; '
+      'Send restores it, with the note when one is written', (tester) async {
+    final api = await openModule(tester, const CommunityScreen(), _api());
+    await tester.tap(find.byTooltip('Moderation'));
+    await tester.pumpAndSettle();
+    Future<void> openRestore() async {
+      // The comment's card is the last; its Restore is the last too.
+      final restore = find.widgetWithText(TextButton, 'Restore').last;
+      await tester.ensureVisible(restore);
+      await tester.pumpAndSettle();
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(find.byType(ModuleDialog), findsOneWidget);
+    }
+
+    await openRestore();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(api.bodiesTo(_restoreCommentPath), isEmpty);
+
+    await openRestore();
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(api.bodiesTo(_restoreCommentPath), [<String, dynamic>{}]);
+
+    await openRestore();
+    await tester.enterText(find.byType(TextField), 'Fine to keep.');
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(api.bodiesTo(_restoreCommentPath), [
+      <String, dynamic>{},
+      {'note': 'Fine to keep.'},
     ]);
   });
 
