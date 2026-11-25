@@ -33,8 +33,53 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell>
+    with SingleTickerProviderStateMixin {
   int _index = 0;
+
+  /// The last tab with a summary block: while the block folds away on the
+  /// way to Home it keeps that tab's words.
+  int _summaryIndex = 1;
+
+  /// How open the summary block is: 1 on Jobs, More and Profile, 0 on Home
+  /// (which draws its own). It runs 200 ms on the design system's easing,
+  /// and jumps when the phone asks for less motion. The block is built
+  /// while it is open or moving and dropped once it has folded away, so
+  /// Home has nothing of it left (hence the rebuild on each status).
+  late final AnimationController _fold = AnimationController(
+    vsync: this,
+    duration: StudentMotion.base,
+  )..addStatusListener((_) => setState(() {}));
+
+  late final CurvedAnimation _foldCurve = CurvedAnimation(
+    parent: _fold,
+    curve: StudentMotion.easing,
+  );
+
+  void _select(int index) {
+    if (index == _index) return;
+    setState(() {
+      _index = index;
+      if (index != 0) _summaryIndex = index;
+    });
+    final open = index != 0;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _fold.value = open ? 1 : 0;
+    } else if (open) {
+      _fold.forward();
+    } else {
+      // reverse(), not animateTo(0): only a reverse run ends dismissed, so
+      // the block is dropped once it has folded away.
+      _fold.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _foldCurve.dispose();
+    _fold.dispose();
+    super.dispose();
+  }
 
   static const _eyebrows = <String>[
     'Your campus',
@@ -106,33 +151,39 @@ class _HomeShellState extends State<HomeShell> {
         builder: (context, constraints) {
           // Home draws its own summary block, the first thing in its
           // scroll (the hand-drawn Home), so the shell's block shows on the
-          // other tabs only.
-          final Widget summary = _index == 0
-              ? const SizedBox(width: double.infinity)
-              : _ShellSummary(
-                  key: HomeShell.summaryKey,
-                  eyebrow: tr(context, _eyebrows[_index], _hiEyebrows[_index]),
-                  title: titles[_index],
-                  subtitle: subtitles[_index],
-                );
-          final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+          // other tabs only. On the way to Home it keeps the last tab's
+          // words while it folds away.
+          final shown = _summaryIndex;
           return Column(
             children: [
               // At most 40 % of the space, so large text or an open keyboard
               // still leaves room for the tab; past that it scrolls. It
-              // grows and folds away with the tab change (200 ms); with less
+              // slides out from under the app bar and back up into it with
+              // the tab change, its rounded foot leading (200 ms); with less
               // motion it just changes.
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: constraints.maxHeight * _summaryShare,
                 ),
-                child: still
-                    ? summary
-                    : AnimatedSize(
-                        duration: StudentMotion.base,
-                        curve: StudentMotion.easing,
-                        alignment: Alignment.topCenter,
-                        child: summary,
+                child: _fold.isDismissed
+                    ? const SizedBox(width: double.infinity)
+                    : ExcludeSemantics(
+                        // Folding away on the way to Home, it is not read.
+                        excluding: _index == 0,
+                        child: SizeTransition(
+                          sizeFactor: _foldCurve,
+                          axisAlignment: 1,
+                          child: _ShellSummary(
+                            key: HomeShell.summaryKey,
+                            eyebrow: tr(
+                              context,
+                              _eyebrows[shown],
+                              _hiEyebrows[shown],
+                            ),
+                            title: titles[shown],
+                            subtitle: subtitles[shown],
+                          ),
+                        ),
                       ),
               ),
               Expanded(child: _TabBody(index: _index)),
@@ -142,9 +193,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       bottomNavigationBar: StudentTabBar(
         selectedIndex: _index,
-        onSelected: (index) {
-          if (index != _index) setState(() => _index = index);
-        },
+        onSelected: _select,
         destinations: [
           StudentTabDestination(icon: Icons.home_outlined, label: l10n.tabHome),
           StudentTabDestination(

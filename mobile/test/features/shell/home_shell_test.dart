@@ -209,6 +209,141 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('on the way to Home the summary block folds up into the app '
+      'bar in 200 ms, painted all the way, and comes back down', (
+    tester,
+  ) async {
+    await _signIn(tester);
+    // The harness asks for less motion; this test wants the motion.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pump();
+
+    final summary = find.byKey(HomeShell.summaryKey);
+    final fold = find.ancestor(
+      of: summary,
+      matching: find.byType(SizeTransition),
+    );
+    final appBarBottom = tester.getRect(find.byType(AppBar)).bottom;
+    final easing = StudentMotion.easing;
+    // Where the open tab is laid out (its own rise as it fades in aside).
+    Rect slotOf(Type tab) => tester.getRect(
+      find
+          .ancestor(of: find.byType(tab), matching: find.byType(Expanded))
+          .first,
+    );
+
+    // Home to Jobs: the block slides down from under the app bar.
+    await tester.tap(_tabLabel('Jobs'));
+    await tester.pump();
+    final opening = tester.widget<SizeTransition>(fold);
+    final curve = opening.sizeFactor as CurvedAnimation;
+    expect(curve.curve, easing);
+    expect((curve.parent as AnimationController).duration, StudentMotion.base);
+    // Its rounded foot leads: the bottom of the block shows first.
+    expect(opening.axisAlignment, 1);
+    await tester.pump(StudentMotion.base ~/ 2);
+    expect(curve.value, closeTo(easing.transform(0.5), 0.01));
+    expect(tester.getRect(fold).top, appBarBottom);
+    await tester.pump(StudentMotion.base);
+    await tester.pump(StudentMotion.base);
+    final full = tester.getRect(fold).height;
+    expect(full, greaterThan(0));
+    expect(slotOf(JobsTab).top, appBarBottom + full);
+
+    // Jobs to Home: the block keeps Jobs' words and the shell colour while
+    // it folds, so no band of the page shows between the app bar and
+    // Home's own block.
+    await tester.tap(_tabLabel('Home'));
+    await tester.pump();
+    final closing = tester.widget<SizeTransition>(fold).sizeFactor;
+    var last = full;
+    const step = Duration(milliseconds: 40);
+    for (var at = step; at < StudentMotion.base; at += step) {
+      await tester.pump(step);
+      final reason = '${at.inMilliseconds} ms';
+      expect(summary, findsOneWidget, reason: reason);
+      // On the kit's easing, back the way it came.
+      expect(
+        closing.value,
+        closeTo(
+          easing.transform(
+            1 - at.inMicroseconds / StudentMotion.base.inMicroseconds,
+          ),
+          0.01,
+        ),
+        reason: reason,
+      );
+      expect(
+        find.descendant(of: summary, matching: find.text('Jobs')),
+        findsOneWidget,
+        reason: reason,
+      );
+      final colour =
+          (tester
+                      .widget<DecoratedBox>(
+                        find
+                            .descendant(
+                              of: summary,
+                              matching: find.byType(DecoratedBox),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .color;
+      expect(colour, StudentPalette.light.shell, reason: reason);
+      final band = tester.getRect(fold);
+      expect(band.top, appBarBottom, reason: reason);
+      expect(band.height, greaterThan(0), reason: reason);
+      expect(band.height, lessThan(last), reason: reason);
+      last = band.height;
+      // Home starts right where the block ends: no band of the page.
+      expect(slotOf(HomeTab).top, band.bottom, reason: reason);
+    }
+    await tester.pump(StudentMotion.base);
+    await tester.pump(StudentMotion.base);
+    // Folded away, the block is dropped, not kept at no height.
+    expect(summary, findsNothing);
+    expect(slotOf(HomeTab).top, appBarBottom);
+    expect(tester.getRect(find.byType(HomeTab)).top, appBarBottom);
+
+    // The skeleton's shimmer never settles with the motion on.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('with less motion the summary block comes and goes at once', (
+    tester,
+  ) async {
+    await _signIn(tester);
+    final summary = find.byKey(HomeShell.summaryKey);
+    final appBarBottom = tester.getRect(find.byType(AppBar)).bottom;
+
+    await tester.tap(_tabLabel('Jobs'));
+    await tester.pump();
+    final fold = find.ancestor(
+      of: summary,
+      matching: find.byType(SizeTransition),
+    );
+    expect(tester.widget<SizeTransition>(fold).sizeFactor.value, 1);
+    final full = tester.getRect(fold).height;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(fold).height, full);
+    // No easing of its height anywhere in the shell above the tab.
+    expect(
+      find.descendant(of: summary, matching: find.byType(AnimatedSize)),
+      findsNothing,
+    );
+
+    await tester.tap(_tabLabel('Home'));
+    await tester.pump();
+    expect(summary, findsNothing);
+    expect(tester.getRect(find.byType(HomeTab)).top, appBarBottom);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('no content sits under the tab bar', (tester) async {
     await _signIn(tester);
 
