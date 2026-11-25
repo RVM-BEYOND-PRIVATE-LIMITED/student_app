@@ -81,25 +81,19 @@ class _HomeShellState extends State<HomeShell>
     super.dispose();
   }
 
-  static const _eyebrows = <String>[
-    'Your campus',
-    'Placement',
-    'Explore',
-    'Account',
-  ];
-  static const _hiEyebrows = <String>[
-    'आपका कैंपस',
-    'प्लेसमेंट',
-    'खोजें',
-    'खाता',
-  ];
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final alumni = context.select(
       (AuthBloc bloc) => bloc.state.account?.isAlumni ?? false,
     );
+    // Each written out beside its tr(), so the out-of-scope guard reads it.
+    final eyebrows = [
+      tr(context, 'Your campus', 'आपका कैंपस'),
+      tr(context, 'Placement', 'प्लेसमेंट'),
+      tr(context, 'Explore', 'खोजें'),
+      tr(context, 'Account', 'खाता'),
+    ];
     final titles = [l10n.tabHome, l10n.tabJobs, l10n.tabMore, l10n.tabProfile];
     final subtitles = [
       tr(
@@ -175,11 +169,7 @@ class _HomeShellState extends State<HomeShell>
                           axisAlignment: 1,
                           child: _ShellSummary(
                             key: HomeShell.summaryKey,
-                            eyebrow: tr(
-                              context,
-                              _eyebrows[shown],
-                              _hiEyebrows[shown],
-                            ),
+                            eyebrow: eyebrows[shown],
                             title: titles[shown],
                             subtitle: subtitles[shown],
                           ),
