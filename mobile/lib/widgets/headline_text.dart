@@ -12,6 +12,8 @@ import 'package:flutter/material.dart';
 ///
 /// [style] is merged over the surrounding [DefaultTextStyle], as [Text]
 /// does. A word ends at a space or after a hyphen, where a line may break.
+/// Pass the words of every text that should share one size (the rows of a
+/// list) so they all get the same answer.
 TextScaler wholeWordsScaler(
   BuildContext context, {
   required Iterable<String> texts,
@@ -26,33 +28,58 @@ TextScaler wholeWordsScaler(
   final size = effective.fontSize ?? 14;
   final factor = scaler.scale(size) / size;
   if (factor <= 1 || !width.isFinite || width <= 0) return scaler;
+  final direction = Directionality.of(context);
+  final locale = Localizations.maybeLocaleOf(context);
+  // The widest word at the normal size; text grows in step with its size.
   var widest = 0.0;
   for (final text in texts) {
     for (final word in text.split(_wordEnd)) {
       if (word.isEmpty) continue;
-      final painter = TextPainter(
-        text: TextSpan(text: word, style: effective),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-        locale: Localizations.maybeLocaleOf(context),
-        maxLines: 1,
-      )..layout();
-      widest = math.max(widest, painter.width);
-      painter.dispose();
+      widest = math.max(widest, _wordWidth(word, effective, direction, locale));
     }
   }
-  if (widest <= width) return scaler;
-  return TextScaler.linear(math.max(1, factor * width / widest * 0.98));
+  if (widest * factor <= width) return scaler;
+  return TextScaler.linear(math.max(1, width / widest * 0.98));
 }
+
+/// The smaller of two text sizes, for texts that must keep their order of
+/// size (a row's line never larger than its title).
+TextScaler smallerTextScaler(TextScaler a, TextScaler b) =>
+    a.scale(14) <= b.scale(14) ? a : b;
 
 /// Where a line may break between words: a space, or after a hyphen.
 final _wordEnd = RegExp(r'\s+|(?<=-)');
 
+/// Each word's width at the normal size, measured once: a list of rows asks
+/// for the same words again for every row and on every layout.
+final _widths = <(String, TextStyle, TextDirection, Locale?), double>{};
+
+double _wordWidth(
+  String word,
+  TextStyle style,
+  TextDirection direction,
+  Locale? locale,
+) {
+  final key = (word, style, direction, locale);
+  final known = _widths[key];
+  if (known != null) return known;
+  if (_widths.length >= 2048) _widths.clear();
+  final painter = TextPainter(
+    text: TextSpan(text: word, style: style),
+    textDirection: direction,
+    locale: locale,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return _widths[key] = width;
+}
+
 /// A text whose words are never split across lines: it grows with the
 /// phone's text size until its longest word would no longer fit the line,
-/// and then stops growing ([wholeWordsScaler]). Used for a row's title and
-/// line, a switch's label, a pill and a section heading, where three times
-/// text on a 320 phone would otherwise cut "Appear|ance" in two.
+/// and then stops growing ([wholeWordsScaler]). With [fitWith], it takes
+/// the size at which the longest word of all those texts fits, so texts
+/// that belong together (a list's labels) keep one size.
 ///
 /// It measures the width it is given, so it cannot sit where a parent asks
 /// for its intrinsic size first (a segmented button's segment, an
@@ -66,6 +93,7 @@ class WholeWordsText extends StatelessWidget {
     this.maxLines,
     this.overflow,
     this.textAlign,
+    this.fitWith,
   });
 
   final String text;
@@ -73,6 +101,9 @@ class WholeWordsText extends StatelessWidget {
   final int? maxLines;
   final TextOverflow? overflow;
   final TextAlign? textAlign;
+
+  /// The texts this one shares its size with (it may be among them).
+  final Iterable<String>? fitWith;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +116,7 @@ class WholeWordsText extends StatelessWidget {
         textAlign: textAlign,
         textScaler: wholeWordsScaler(
           context,
-          texts: [text],
+          texts: [text, ...?fitWith],
           style: style,
           width: constraints.maxWidth,
         ),

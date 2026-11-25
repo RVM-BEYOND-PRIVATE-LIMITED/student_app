@@ -953,6 +953,9 @@ class _Explore extends StatelessWidget {
                     tone: tone,
                     onTap: () => context.push(route),
                     showDivider: index < items.length - 1,
+                    // At large text every row takes one size.
+                    fitTitlesWith: [for (final item in items) item.$2],
+                    fitDetailsWith: [for (final item in items) item.$3],
                   ),
               ],
             ),

@@ -216,27 +216,34 @@ class _ProfileTabState extends State<ProfileTab> {
                       onRetry: _reloadProfile,
                     );
                   } else {
-                    // A switch's label keeps its words whole at large
-                    // text ("WhatsA|pp" otherwise).
+                    // The switches' labels keep their words whole at large
+                    // text ("WhatsA|pp" otherwise), all three at one size.
+                    final labels = [
+                      l10n.profileContactWhatsapp,
+                      l10n.profileContactSms,
+                      l10n.profileContactPush,
+                    ];
+                    Widget label(String text) =>
+                        WholeWordsText(text, fitWith: labels);
                     shown = _RowsCard(
                       children: [
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: WholeWordsText(l10n.profileContactWhatsapp),
+                          title: label(l10n.profileContactWhatsapp),
                           value: on('whatsapp'),
                           onChanged: (value) =>
                               _setContactPreference('whatsapp', value),
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: WholeWordsText(l10n.profileContactSms),
+                          title: label(l10n.profileContactSms),
                           value: on('sms'),
                           onChanged: (value) =>
                               _setContactPreference('sms', value),
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: WholeWordsText(l10n.profileContactPush),
+                          title: label(l10n.profileContactPush),
                           value: on('push'),
                           onChanged: (value) =>
                               _setContactPreference('push', value),

@@ -132,6 +132,9 @@ class MoreTab extends StatelessWidget {
         route: Routes.visitor,
       ),
     ];
+    // At large text every row takes one size (StudentModuleTile).
+    final titles = [for (final row in rows) row.title];
+    final notes = [for (final row in rows) row.note];
     return ListView(
       children: [
         HomeBody(
@@ -151,6 +154,8 @@ class MoreTab extends StatelessWidget {
                         detail: row.note,
                         onTap: () => context.push(row.route),
                         showDivider: i < rows.length - 1,
+                        fitTitlesWith: titles,
+                        fitDetailsWith: notes,
                       ),
                   ],
                 ),

@@ -468,6 +468,23 @@ void main() {
         wordsSplitOnScreen(tester, within: find.byType(ProfileTab)),
         isEmpty,
       );
+      // The three switches' labels share one size.
+      final switchSizes = {
+        for (final label in [
+          l10n.profileContactWhatsapp,
+          l10n.profileContactSms,
+          l10n.profileContactPush,
+        ])
+          tester
+              .widget<RichText>(
+                find.descendant(
+                  of: inProfile(find.text(label)),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .textScaler,
+      };
+      expect(switchSizes, hasLength(1));
       for (final pill in tester.widgetList<StudentPill>(
         inProfile(find.byType(StudentPill)),
       )) {

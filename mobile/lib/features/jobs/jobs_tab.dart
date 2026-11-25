@@ -217,6 +217,8 @@ class _Allowed extends StatelessWidget {
                         detail: benefit.body,
                         detailMaxLines: null,
                         showDivider: i < benefits.length - 1,
+                        fitTitlesWith: [for (final b in benefits) b.title],
+                        fitDetailsWith: [for (final b in benefits) b.body],
                       ),
                   ],
                 ),

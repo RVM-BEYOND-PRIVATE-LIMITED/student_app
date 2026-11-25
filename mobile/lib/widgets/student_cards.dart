@@ -442,9 +442,14 @@ class StudentActionTile extends StatelessWidget {
 
 /// A list row (`.row`): at least 56 high, the icon in its box, a 700 title,
 /// a muted detail and, when it opens something, a chevron. Rows in one card
-/// are split by a hairline: [showDivider] on every row but the last. At
-/// large text on a narrow phone the words wrap between them, never through
-/// one ([WholeWordsText]).
+/// are split by a hairline: [showDivider] on every row but the last.
+///
+/// At large text on a narrow phone the words wrap between them, never
+/// through one ([wholeWordsScaler]): the title and the detail take one
+/// size, the largest at which the widest word of each fits, so the detail
+/// never outgrows the title. Rows of one list pass the list's titles and
+/// details ([fitTitlesWith], [fitDetailsWith]) so that every row has the
+/// same size.
 class StudentModuleTile extends StatelessWidget {
   const StudentModuleTile({
     super.key,
@@ -455,6 +460,8 @@ class StudentModuleTile extends StatelessWidget {
     this.tone,
     this.showDivider = false,
     this.detailMaxLines = 2,
+    this.fitTitlesWith,
+    this.fitDetailsWith,
   });
 
   final IconData icon;
@@ -472,10 +479,16 @@ class StudentModuleTile extends StatelessWidget {
   /// A hairline under the row, for every row but the last in a card.
   final bool showDivider;
 
+  /// The titles and the details of the rows this one shares a list with.
+  final Iterable<String>? fitTitlesWith;
+  final Iterable<String>? fitDetailsWith;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
+    final titleStyle = text.titleSmall;
+    final detailStyle = text.bodySmall?.copyWith(color: palette.fg2);
     Widget row = Padding(
       padding: const EdgeInsets.all(RvmSpacing.sm),
       child: ConstrainedBox(
@@ -486,21 +499,43 @@ class StudentModuleTile extends StatelessWidget {
             StudentIconBox(icon: icon, color: tone),
             const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  WholeWordsText(title, style: text.titleSmall),
-                  if (detail != null)
-                    WholeWordsText(
-                      detail!,
-                      maxLines: detailMaxLines,
-                      overflow: detailMaxLines == null
-                          ? null
-                          : TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(color: palette.fg2),
-                    ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  var scaler = wholeWordsScaler(
+                    context,
+                    texts: [title, ...?fitTitlesWith],
+                    style: titleStyle,
+                    width: constraints.maxWidth,
+                  );
+                  if (detail != null || fitDetailsWith != null) {
+                    scaler = smallerTextScaler(
+                      scaler,
+                      wholeWordsScaler(
+                        context,
+                        texts: [?detail, ...?fitDetailsWith],
+                        style: detailStyle,
+                        width: constraints.maxWidth,
+                      ),
+                    );
+                  }
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: titleStyle, textScaler: scaler),
+                      if (detail != null)
+                        Text(
+                          detail!,
+                          maxLines: detailMaxLines,
+                          overflow: detailMaxLines == null
+                              ? null
+                              : TextOverflow.ellipsis,
+                          style: detailStyle,
+                          textScaler: scaler,
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
             if (onTap != null) ...[

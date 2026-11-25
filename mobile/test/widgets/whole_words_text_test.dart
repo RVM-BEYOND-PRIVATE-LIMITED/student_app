@@ -162,6 +162,62 @@ void main() {
     expect(scalerOf(tester, 'Appearance').scale(10), greaterThanOrEqualTo(10));
   });
 
+  testWidgets('the rows of one list share one size at large text, and a '
+      'row\'s line never outgrows its title', (tester) async {
+    // The test font's letters are as wide as the text size: a row's 150
+    // takes "Notices" (7 x 15) at the normal size, not at three times.
+    const titles = ['Fee', 'Notices'];
+    const lines = ['Pay', 'Records'];
+    await pump(
+      tester,
+      Column(
+        children: [
+          StudentCard(
+            child: Column(
+              children: [
+                for (final (i, title) in titles.indexed)
+                  StudentModuleTile(
+                    icon: Icons.payments_outlined,
+                    title: title,
+                    detail: lines[i],
+                    onTap: () {},
+                    fitTitlesWith: titles,
+                    fitDetailsWith: lines,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Alone: a short title over a long line.
+          StudentCard(
+            child: StudentModuleTile(
+              icon: Icons.schedule_rounded,
+              title: 'Due',
+              detail: 'corrections',
+              onTap: () {},
+            ),
+          ),
+          const SizedBox(height: 16),
+          const HomeSectionTitle(title: 'Notifications', caption: 'Seen'),
+        ],
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(wordsSplitOnScreen(tester), isEmpty);
+    // "Fee" alone would keep 3x; in the list it takes the list's size.
+    final listSize = scalerOf(tester, 'Notices');
+    expect(listSize.scale(10), lessThan(30));
+    for (final text in [...titles, ...lines]) {
+      expect(scalerOf(tester, text), listSize, reason: text);
+    }
+    // The lone row: its title takes its line's smaller size.
+    expect(scalerOf(tester, 'Due'), scalerOf(tester, 'corrections'));
+    expect(scalerOf(tester, 'Due').scale(10), lessThan(30));
+    // A heading and its caption: one size.
+    expect(scalerOf(tester, 'Seen'), scalerOf(tester, 'Notifications'));
+    expect(scalerOf(tester, 'Notifications').scale(10), lessThan(30));
+  });
+
   testWidgets('a pill that does not fit one line wraps between words and '
       'shows its whole label; its ends are as round as one line is high', (
     tester,

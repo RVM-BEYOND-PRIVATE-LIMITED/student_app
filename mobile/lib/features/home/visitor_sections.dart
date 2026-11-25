@@ -259,6 +259,11 @@ class _Lessons extends StatelessWidget {
                     detail: _caption(context, lecture),
                     onTap: () => open(lecture),
                     showDivider: i < rest.length - 1,
+                    // At large text every row takes one size.
+                    fitTitlesWith: [for (final l in rest) l.title],
+                    fitDetailsWith: [
+                      for (final l in rest) ?_caption(context, l),
+                    ],
                   ),
               ],
             ),
@@ -423,26 +428,41 @@ class _JoinRows extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    String quizLine(VisitorQuiz quiz) =>
+        (quiz.description?.trim().isNotEmpty ?? false)
+        ? quiz.description!.trim()
+        : HomeCopy.questions(context, quiz.questions);
+    // At large text every row takes one size.
+    final titles = [
+      for (final quiz in help.quizzes) quiz.title,
+      if (help.branches.isNotEmpty) HomeCopy.visitACentre(context),
+    ];
+    final lines = [
+      for (final quiz in help.quizzes) quizLine(quiz),
+      if (help.branches.isNotEmpty) HomeCopy.demoOrCall(context),
+    ];
     final rows = <Widget Function(bool last)>[
       for (final quiz in help.quizzes)
         (last) => StudentModuleTile(
           icon: Icons.quiz_outlined,
           title: quiz.title,
-          detail: (quiz.description?.trim().isNotEmpty ?? false)
-              ? quiz.description!.trim()
-              : HomeCopy.questions(context, quiz.questions),
+          detail: quizLine(quiz),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => VisitorQuizScreen(id: quiz.id, title: quiz.title),
             ),
           ),
           showDivider: !last,
+          fitTitlesWith: titles,
+          fitDetailsWith: lines,
         ),
       if (help.branches.isNotEmpty)
         (last) => StudentModuleTile(
           icon: Icons.storefront_outlined,
           title: HomeCopy.visitACentre(context),
           detail: HomeCopy.demoOrCall(context),
+          fitTitlesWith: titles,
+          fitDetailsWith: lines,
           onTap: () async {
             final booked = await bookVisit(context, help.branches);
             if (!booked || !context.mounted) return;

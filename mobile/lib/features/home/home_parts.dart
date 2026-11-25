@@ -196,7 +196,8 @@ class HomeEndOrBelow extends StatelessWidget {
 /// A section's heading in the working area (`.sect`): the h3 title and, on
 /// the far side, a muted caption. When both do not fit one line the
 /// caption goes under the title. At large text on a narrow phone their
-/// words wrap between them, never through one ([HeadlineText]).
+/// words wrap between them, never through one ([wholeWordsScaler]); both
+/// take one size, so the caption never outgrows the title.
 class HomeSectionTitle extends StatelessWidget {
   const HomeSectionTitle({super.key, required this.title, this.caption});
 
@@ -206,18 +207,40 @@ class HomeSectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.end,
-      spacing: RvmSpacing.sm + RvmSpacing.xs,
-      runSpacing: 2,
-      children: [
-        Semantics(
-          header: true,
-          child: HeadlineText(title, style: text.titleLarge),
-        ),
-        if (caption != null) WholeWordsText(caption!, style: text.labelSmall),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        var scaler = wholeWordsScaler(
+          context,
+          texts: [title],
+          style: text.titleLarge,
+          width: constraints.maxWidth,
+        );
+        if (caption != null) {
+          scaler = smallerTextScaler(
+            scaler,
+            wholeWordsScaler(
+              context,
+              texts: [caption!],
+              style: text.labelSmall,
+              width: constraints.maxWidth,
+            ),
+          );
+        }
+        return Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: RvmSpacing.sm + RvmSpacing.xs,
+          runSpacing: 2,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(title, style: text.titleLarge, textScaler: scaler),
+            ),
+            if (caption != null)
+              Text(caption!, style: text.labelSmall, textScaler: scaler),
+          ],
+        );
+      },
     );
   }
 }

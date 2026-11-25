@@ -177,8 +177,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       // Every row is laid out (the list is one block): no title or line
-      // has a word split across lines ("Timeta|ble" before).
+      // has a word split across lines ("Timeta|ble" before), and every
+      // row's title and line share one size, so the list stays even.
       expect(wordsSplitOnScreen(tester), isEmpty);
+      final sizes = {
+        for (final row in tester.widgetList<StudentModuleTile>(
+          find.byType(StudentModuleTile),
+        ))
+          for (final text in [row.title, row.detail!])
+            tester
+                .widget<RichText>(
+                  find.descendant(
+                    of: find.text(text),
+                    matching: find.byType(RichText),
+                  ),
+                )
+                .textScaler,
+      };
+      expect(sizes, hasLength(1));
       final last = find.byType(StudentModuleTile).last;
       await tester.ensureVisible(last);
       await tester.pumpAndSettle();
