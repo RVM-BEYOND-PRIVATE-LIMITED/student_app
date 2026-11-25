@@ -7,10 +7,18 @@ import '../../core/async/observed_future.dart';
 import '../../injection.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_page.dart';
+import '../home/home_parts.dart';
 
 /// A small list screen over one JSON list in the Student API contract. It
 /// shares the transport, the palette, the error copy and the request id with
-/// every other screen. Modules add their own item cards and actions.
+/// every other screen. Modules add their own items and actions.
+///
+/// The rvm-ds@1 template look (#102): under the dark app bar, grey blocks
+/// while the list loads, then the working area (StudentPageBody) with the
+/// parts [listBuilder] makes of the items (the rows in one card, or a card
+/// for each), or the empty state in the middle of the screen, each faded in
+/// as it comes; a pull reads the list again.
 class ApiListScreen extends StatefulWidget {
   const ApiListScreen({
     super.key,
@@ -18,9 +26,8 @@ class ApiListScreen extends StatefulWidget {
     required this.path,
     required this.listKey,
     required this.emptyText,
-    required this.itemBuilder,
-    this.header,
-    this.refreshPath,
+    required this.listBuilder,
+    this.emptyIcon = Icons.inbox_outlined,
     this.actions,
   });
 
@@ -28,9 +35,15 @@ class ApiListScreen extends StatefulWidget {
   final String path;
   final String listKey;
   final String emptyText;
-  final Widget Function(BuildContext, Map<String, dynamic>) itemBuilder;
-  final Widget? header;
-  final String? refreshPath;
+  final IconData emptyIcon;
+
+  /// The working area's parts for the list's items, which are never empty.
+  final List<Widget> Function(
+    BuildContext context,
+    List<Map<String, dynamic>> items,
+  )
+  listBuilder;
+
   final List<Widget>? actions;
 
   @override
@@ -47,6 +60,15 @@ class _ApiListScreenState extends State<ApiListScreen> {
     _future = _load().observed();
   });
 
+  Future<void> _refresh() async {
+    _reload();
+    // The FutureBuilder shows a failed reload; consuming the error here
+    // keeps it from escaping as an uncaught failure.
+    try {
+      await _future;
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -54,47 +76,42 @@ class _ApiListScreenState extends State<ApiListScreen> {
       body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SkeletonList(count: 4);
-          }
           final (data, failure) = snapshot.data ?? (null, null);
-          if (failure != null) {
-            return StudentErrorState(failure: failure, onRetry: _reload);
-          }
           final json = data ?? const <String, dynamic>{};
           final items = (json[widget.listKey] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
-          return RefreshIndicator(
-            onRefresh: () async {
-              _reload();
-              // The FutureBuilder shows a failed reload; consuming the error
-              // here keeps it from escaping as an uncaught failure.
-              try {
-                await _future;
-              } catch (_) {}
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(RvmSpacing.lg),
-              children: [
-                if (widget.header != null) ...[
-                  widget.header!,
-                  const SizedBox(height: RvmSpacing.md),
-                ],
-                if (items.isEmpty)
-                  StudentEmptyState(
-                    icon: Icons.inbox_outlined,
-                    title: widget.emptyText,
-                  )
-                else
-                  for (final item in items)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RvmSpacing.sm + 2),
-                      child: widget.itemBuilder(context, item),
-                    ),
-              ],
+          final (String state, Widget shown) = switch (snapshot) {
+            _ when snapshot.connectionState == ConnectionState.waiting => (
+              'loading',
+              const SkeletonList(count: 4),
             ),
-          );
+            _ when failure != null => (
+              'failure',
+              StudentErrorState(failure: failure, onRetry: _reload),
+            ),
+            _ when items.isEmpty => (
+              'empty',
+              RefreshIndicator(
+                onRefresh: _refresh,
+                child: StudentEmptyState(
+                  icon: widget.emptyIcon,
+                  title: widget.emptyText,
+                ),
+              ),
+            ),
+            _ => (
+              'list',
+              RefreshIndicator(
+                onRefresh: _refresh,
+                child: StudentPageBody(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: widget.listBuilder(context, items),
+                ),
+              ),
+            ),
+          };
+          return HomeReveal(stateKey: state, child: shown);
         },
       ),
     );

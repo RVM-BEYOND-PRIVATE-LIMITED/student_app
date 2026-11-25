@@ -77,7 +77,7 @@ void main() {
       await tester.scrollUntilVisible(find.text('CMP-8 · Classes'), 200);
       await tester.pumpAndSettle();
       final button = tester.getRect(find.byType(StudentFadeButton));
-      final list = tester.getRect(find.byType(ListView));
+      final list = tester.getRect(find.byType(SingleChildScrollView));
       expect(list.bottom, lessThanOrEqualTo(button.top));
       expect(
         tester.getRect(find.text('CMP-8 · Classes')).bottom,

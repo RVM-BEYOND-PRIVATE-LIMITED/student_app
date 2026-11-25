@@ -140,6 +140,21 @@ void main() {
       );
       expect(scaler, const TextScaler.linear(3));
     });
+
+    testWidgets('a hyphen with a digit after it does not end a word', (
+      tester,
+    ) async {
+      // The line breaker keeps "C-2612-00012" whole (a hyphen before a
+      // number is no break), so it is one 12-letter word: 360 at 30 px,
+      // where its pieces would each have fitted 180.
+      final scaler = await scalerFor(
+        tester,
+        texts: ['C-2612-00012'],
+        width: 180,
+      );
+      expect(scaler.scale(10) * 12, lessThanOrEqualTo(180));
+      expect(scaler.scale(10) / 10, closeTo(1.47, 0.01));
+    });
   });
 
   testWidgets('a row\'s title and line, a pill and a section heading at '

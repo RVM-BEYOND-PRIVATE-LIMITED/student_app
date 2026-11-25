@@ -11,7 +11,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
-import '../../core/format/server_text.dart';
 import '../../core/async/observed_future.dart';
 import '../../core/payments/payment_refusals.dart';
 import '../../core/payments/razorpay_checkout.dart';
@@ -19,12 +18,34 @@ import '../../core/push/notification_routes.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
+import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
+import '../../widgets/student_form.dart';
+import '../../widgets/student_list.dart';
+import '../../widgets/student_page.dart';
+import '../home/home_parts.dart';
 import 'api_list_screen.dart';
+import 'module_dialog.dart';
+
+// The module screens' rvm-ds@1 template pass (#102): the dark app bar, the
+// white working area 20 around and 16 between its parts (StudentPageBody),
+// lists as rows in one grey card, a state as its pill (good news on the
+// yellow tint, bad news in crimson), grey blocks while a read runs and the
+// shared empty and error states, each faded in as it comes (HomeReveal:
+// 200 ms on the design system's easing, at once with less motion). Today's
+// words, data and handlers stay; nothing new is called.
 
 /* ── Fees, receipts and payments (#4) ──────────────────────────────────── */
 
+/// Fees in the template look: the course fee and what is paid and due in a
+/// card (a state of hold as its crimson pill), the plan as rows (the due
+/// date, the amount still due, the instalment's state as its pill, and Pay
+/// at the end as the dark pill: rvm-ds@1's Fees has no fade, plan question
+/// Q-S16), then the receipts as rows with their share button (the tonal
+/// icon button), which load, fail and come back on their own.
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
   @override
@@ -47,39 +68,37 @@ class _FeesScreenState extends State<FeesScreen> {
     _receipts = _loadReceipts().observed();
   });
 
+  /// The receipts alone, after their own read failed.
+  void _reloadReceipts() => setState(() {
+    _receipts = _loadReceipts().observed();
+  });
+
   void _toast(String text) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   /// The non-refundable tick beside the server's payment terms
-  /// (`GET /v1/me/payment-terms`, contract 0.35.0). The text can be long, so
-  /// the dialog scrolls.
+  /// (`GET /v1/me/payment-terms`, contract 0.35.0): the terms as a check
+  /// row in a card (the box at the end, the whole row one tap), as on
+  /// Join. The text can be long, so the dialog scrolls.
   Future<bool> _confirmPayment(BuildContext context, PaymentTerms terms) async {
     var accepted = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => AlertDialog(
-          scrollable: true,
-          title: Text(tr(context, 'Before you pay', 'भुगतान से पहले')),
-          content: CheckboxListTile(
-            value: accepted,
-            onChanged: (value) => setDialog(() => accepted = value ?? false),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(
-              terms.text,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr(context, 'Cancel', 'रद्द')),
-            ),
-            FilledButton(
-              onPressed: accepted ? () => Navigator.pop(context, true) : null,
-              child: Text(tr(context, 'Continue', 'आगे बढ़ें')),
+        builder: (context, setDialog) => ModuleDialog(
+          title: tr(context, 'Before you pay', 'भुगतान से पहले'),
+          cancel: tr(context, 'Cancel', 'रद्द'),
+          confirm: tr(context, 'Continue', 'आगे बढ़ें'),
+          canConfirm: accepted,
+          children: [
+            StudentCard(
+              padding: const EdgeInsets.all(RvmSpacing.sm),
+              child: StudentCheckRow(
+                value: accepted,
+                onChanged: (value) => setDialog(() => accepted = value),
+                title: terms.text,
+              ),
             ),
           ],
         ),
@@ -240,15 +259,18 @@ class _FeesScreenState extends State<FeesScreen> {
       body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _fees,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SkeletonList(count: 4);
-          }
           final (feesJson, failure) = snapshot.data ?? (null, null);
-          if (failure != null) {
-            // A 404 on fees means this account is not linked to an admission
-            // yet. That is the normal state for a visitor, not a crash.
-            if (failure.statusCode == 404) {
-              return StudentEmptyState(
+          final (String state, Widget shown) = switch (snapshot) {
+            _ when snapshot.connectionState == ConnectionState.waiting => (
+              'loading',
+              const SkeletonList(count: 4),
+            ),
+            // A 404 on fees means this account is not linked to an
+            // admission yet. That is the normal state for a visitor, not a
+            // crash.
+            _ when failure?.statusCode == 404 => (
+              'not-linked',
+              StudentEmptyState(
                 icon: Icons.link_off_rounded,
                 title: context.l10n.errorNotLinkedTitle,
                 message: context.l10n.errorNotLinkedBody,
@@ -256,194 +278,241 @@ class _FeesScreenState extends State<FeesScreen> {
                   onPressed: _reload,
                   child: Text(context.l10n.retry),
                 ),
-              );
-            }
-            return StudentErrorState(failure: failure, onRetry: _reload);
-          }
-          final fees = feesJson ?? const <String, dynamic>{};
-          final plan = (fees['plan'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          return RefreshIndicator(
-            onRefresh: () async {
-              _reload();
-              // The FutureBuilder shows a failed reload; consuming the error
-              // here keeps it from escaping as an uncaught failure.
-              try {
-                await _fees;
-              } catch (_) {}
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(RvmSpacing.lg),
-              children: [
-                ModuleCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        money((fees['total_paise'] as num?)?.toInt() ?? 0),
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(tr(context, 'Course fee', 'कोर्स फीस')),
-                      const SizedBox(height: RvmSpacing.sm),
-                      _kv(
-                        context,
-                        tr(context, 'Paid', 'चुकाया'),
-                        money((fees['paid_paise'] as num?)?.toInt() ?? 0),
-                      ),
-                      _kv(
-                        context,
-                        tr(context, 'Due', 'बाकी'),
-                        money((fees['due_paise'] as num?)?.toInt() ?? 0),
-                      ),
-                      if (fees['next_due_date'] != null)
-                        _kv(
-                          context,
-                          tr(context, 'Next due', 'अगली तारीख'),
-                          dateText('${fees['next_due_date']}'),
-                        ),
-                      if (fees['on_hold'] == true)
-                        Text(
-                          tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
-                          style: TextStyle(color: context.palette.danger),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: RvmSpacing.md),
-                Text(
-                  tr(context, 'Plan', 'प्लान'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: RvmSpacing.sm),
-                if (fees['plan_pending'] == true)
-                  Text(
-                    tr(
-                      context,
-                      'Your centre is setting your fee plan.',
-                      'आपका सेंटर आपकी फीस योजना बना रहा है।',
-                    ),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: context.palette.fg2,
-                    ),
-                  ),
-                for (final row in plan)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                    child: ModuleCard(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('${row['due_date'] ?? ''}'),
-                                Text(
-                                  '${tr(context, 'Due', 'बाकी')}: ${money((row['balance_due_paise'] as num?)?.toInt() ?? 0)} · ${serverText(context, '${row['status'] ?? ''}')}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          // Each instalment's Pay is the dark pill:
-                          // rvm-ds@1's Fees has no fade button.
-                          if ((row['balance_due_paise'] as num?)?.toInt() != 0)
-                            FilledButton(
-                              onPressed: _paying ? null : () => _pay(row),
-                              // The button theme sets an infinite minimum
-                              // width; beside the Expanded row that is invalid.
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 52),
-                              ),
-                              child: Text(tr(context, 'Pay', 'भुगतान')),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: RvmSpacing.md),
-                Text(
-                  tr(context, 'Receipts', 'रसीदें'),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: RvmSpacing.sm),
-                FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-                  future: _receipts,
-                  builder: (context, receipts) {
-                    final rows =
-                        (receipts.data?.$1?['receipts'] as List<dynamic>? ??
-                                const [])
-                            .whereType<Map<String, dynamic>>()
-                            .toList();
-                    if (rows.isEmpty) {
-                      return Text(
-                        tr(context, 'No receipts yet.', 'अभी कोई रसीद नहीं।'),
-                      );
-                    }
-                    return Column(
-                      children: [
-                        for (final row in rows)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: RvmSpacing.sm,
-                            ),
-                            child: ModuleCard(
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text('${row['receipt_number'] ?? ''}'),
-                                        Text(
-                                          '${dateText(row['payment_date']?.toString())} · ${money((row['amount_paise'] as num?)?.toInt() ?? 0)}',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodySmall,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: tr(
-                                      context,
-                                      'Share PDF',
-                                      'PDF साझा करें',
-                                    ),
-                                    onPressed: () => _shareReceipt(row),
-                                    icon: const Icon(Icons.ios_share_rounded),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ],
+              ),
             ),
-          );
+            _ when failure != null => (
+              'failure',
+              StudentErrorState(failure: failure, onRetry: _reload),
+            ),
+            _ => ('fees', _content(feesJson ?? const <String, dynamic>{})),
+          };
+          return HomeReveal(stateKey: state, child: shown);
         },
       ),
     );
   }
 
-  Widget _kv(BuildContext context, String label, String value) => Padding(
-    padding: const EdgeInsets.only(top: 2),
-    child: Row(
-      children: [
-        Expanded(child: Text(label)),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
-      ],
-    ),
+  Widget _content(Map<String, dynamic> fees) {
+    final plan = (fees['plan'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    String dueLine(Map<String, dynamic> row) =>
+        '${tr(context, 'Due', 'बाकी')}: ${money((row['balance_due_paise'] as num?)?.toInt() ?? 0)}';
+    // The due date as every other date here (it was the server's raw
+    // yyyy-mm-dd beside the summary's dd/mm/yyyy).
+    String dueDate(Map<String, dynamic> row) =>
+        row['due_date'] == null ? '' : dateText('${row['due_date']}');
+    final dates = [for (final row in plan) dueDate(row)];
+    final dues = [for (final row in plan) dueLine(row)];
+    return RefreshIndicator(
+      onRefresh: () async {
+        _reload();
+        // The FutureBuilder shows a failed reload; consuming the error
+        // here keeps it from escaping as an uncaught failure.
+        try {
+          await _fees;
+        } catch (_) {}
+      },
+      child: StudentPageBody(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          _FeeSummary(fees: fees),
+          StudentStack(
+            children: [
+              StudentSectionTitle(tr(context, 'Plan', 'प्लान')),
+              if (fees['plan_pending'] == true)
+                StudentParagraph(
+                  tr(
+                    context,
+                    'Your centre is setting your fee plan.',
+                    'आपका सेंटर आपकी फीस योजना बना रहा है।',
+                  ),
+                ),
+              if (plan.isNotEmpty)
+                StudentListCard(
+                  children: [
+                    for (final (i, row) in plan.indexed)
+                      StudentListRow(
+                        title: dueDate(row),
+                        lines: [dueLine(row)],
+                        pill: '${row['status'] ?? ''}'.isEmpty
+                            ? null
+                            : StudentStatusPill('${row['status']}'),
+                        // Each instalment's Pay is the dark pill:
+                        // rvm-ds@1's Fees has no fade button.
+                        end: (row['balance_due_paise'] as num?)?.toInt() != 0
+                            ? FilledButton(
+                                onPressed: _paying ? null : () => _pay(row),
+                                style: StudentButtonStyles.dark(
+                                  context,
+                                  size: StudentButtonSize.md,
+                                  expand: false,
+                                ),
+                                child: Text(tr(context, 'Pay', 'भुगतान')),
+                              )
+                            : null,
+                        showDivider: i < plan.length - 1,
+                        fitTitlesWith: dates,
+                        fitLinesWith: dues,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          StudentStack(
+            children: [
+              StudentSectionTitle(tr(context, 'Receipts', 'रसीदें')),
+              _receiptsPart(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The receipts: a grey block while they load, their own error with Try
+  /// again, the empty line, or the rows with their share buttons.
+  Widget _receiptsPart() => FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+    future: _receipts,
+    builder: (context, receipts) {
+      if (receipts.connectionState == ConnectionState.waiting) {
+        return Semantics(
+          label: context.l10n.loading,
+          child: const ExcludeSemantics(
+            child: ShimmerBox(height: 88, radius: StudentRadii.card),
+          ),
+        );
+      }
+      final (json, failure) = receipts.data ?? (null, null);
+      if (failure != null) {
+        return StudentSectionError(failure: failure, onRetry: _reloadReceipts);
+      }
+      final rows = (json?['receipts'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      if (rows.isEmpty) {
+        return StudentSectionEmpty(
+          icon: Icons.receipt_long_outlined,
+          message: tr(context, 'No receipts yet.', 'अभी कोई रसीद नहीं।'),
+        );
+      }
+      String line(Map<String, dynamic> row) =>
+          '${dateText(row['payment_date']?.toString())} · ${money((row['amount_paise'] as num?)?.toInt() ?? 0)}';
+      final numbers = [
+        for (final row in rows) '${row['receipt_number'] ?? ''}',
+      ];
+      final lines = [for (final row in rows) line(row)];
+      return StudentListCard(
+        children: [
+          for (final (i, row) in rows.indexed)
+            StudentListRow(
+              title: '${row['receipt_number'] ?? ''}',
+              lines: [line(row)],
+              // rvm-ds@1's tonal icon button.
+              end: IconButton.filledTonal(
+                tooltip: tr(context, 'Share PDF', 'PDF साझा करें'),
+                onPressed: () => _shareReceipt(row),
+                icon: const Icon(Icons.ios_share_rounded),
+              ),
+              showDivider: i < rows.length - 1,
+              fitTitlesWith: numbers,
+              fitLinesWith: lines,
+            ),
+        ],
+      );
+    },
   );
+}
+
+/// The course fee in the heading's size with its name under it, then what
+/// is paid, what is due and when the next instalment falls, each its muted
+/// name with the amount at the end (under it at large text, so neither is
+/// squeezed: at three times text the amount had pushed its name into
+/// broken words). A fee hold is the crimson pill.
+class _FeeSummary extends StatelessWidget {
+  const _FeeSummary({required this.fees});
+
+  final Map<String, dynamic> fees;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    // The contract's `fee_hold.on_hold`: classes are closed until the
+    // overdue instalment is paid.
+    final onHold = asMap(fees['fee_hold'])['on_hold'] == true;
+    return StudentCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          HeadlineText(
+            money((fees['total_paise'] as num?)?.toInt() ?? 0),
+            style: text.headlineSmall,
+          ),
+          const SizedBox(height: RvmSpacing.xs),
+          StudentParagraph(tr(context, 'Course fee', 'कोर्स फीस')),
+          const SizedBox(height: RvmSpacing.sm),
+          _FeeLine(
+            label: tr(context, 'Paid', 'चुकाया'),
+            value: money((fees['paid_paise'] as num?)?.toInt() ?? 0),
+          ),
+          _FeeLine(
+            label: tr(context, 'Due', 'बाकी'),
+            value: money((fees['due_paise'] as num?)?.toInt() ?? 0),
+          ),
+          if (fees['next_due_date'] != null)
+            _FeeLine(
+              label: tr(context, 'Next due', 'अगली तारीख'),
+              value: dateText('${fees['next_due_date']}'),
+            ),
+          if (onHold) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: StudentPill(
+                label: tr(context, 'Fees are on hold.', 'फीस होल्ड पर है।'),
+                tone: StudentPillTone.bad,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One line of the fee summary: its muted name, the value at the end at
+/// 700, or under the name on a narrow card or at large text.
+class _FeeLine extends StatelessWidget {
+  const _FeeLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: RvmSpacing.xs),
+      child: MergeSemantics(
+        child: StudentEndOrBelow(
+          main: WholeWordsText(
+            label,
+            style: text.bodyLarge?.copyWith(color: context.palette.fg2),
+          ),
+          end: WholeWordsText(value, style: text.titleSmall),
+        ),
+      ),
+    );
+  }
 }
 
 /* ── Attendance (#4) ────────────────────────────────────────────────────── */
 
+/// Attendance in the template look: the share of classes attended in the
+/// heading's size and the count under it, in a card; every class as a row
+/// with its state as a pill (present on the yellow tint, absent in
+/// crimson), and Ask at its end for a class not marked present; then the
+/// correction requests as rows, each with its state.
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({super.key});
   @override
@@ -468,32 +537,29 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         .observed();
   });
 
+  /// The correction requests alone, after their own read failed.
+  void _reloadCorrections() => setState(() {
+    _corrections = getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/attendance-corrections')
+        .observed();
+  });
+
   Future<void> _askCorrection(Map<String, dynamic> session) async {
     final reason = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr(context, 'Ask for a correction', 'सुधार के लिए कहें')),
-        content: TextField(
-          controller: reason,
-          minLines: 2,
-          maxLines: 4,
-          decoration: InputDecoration(
-            labelText: tr(
+      builder: (context) => ModuleDialog(
+        title: tr(context, 'Ask for a correction', 'सुधार के लिए कहें'),
+        cancel: tr(context, 'Cancel', 'रद्द'),
+        confirm: tr(context, 'Send', 'भेजें'),
+        children: [
+          StudentField(
+            label: tr(
               context,
               'Why were you in this class?',
               'आप इस क्लास में क्यों थे?',
             ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr(context, 'Cancel', 'रद्द')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(tr(context, 'Send', 'भेजें')),
+            child: TextField(controller: reason, minLines: 2, maxLines: 4),
           ),
         ],
       ),
@@ -530,126 +596,155 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SkeletonList(count: 4);
-          }
           final (data, failure) = snapshot.data ?? (null, null);
-          if (failure != null) {
-            // 403 STAGE_REQUIRED / 404 NOT_FOUND are the normal answers for a
-            // Visitor, not a crash.
-            return StudentErrorState(failure: failure, onRetry: _reload);
-          }
-          final json = data ?? const <String, dynamic>{};
-          final overall =
-              (json['overall'] as Map<String, dynamic>?) ??
-              const <String, dynamic>{};
-          final sessions = (json['sessions'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.lg),
-            children: [
-              ModuleCard(
-                child: Row(
-                  children: [
-                    Text(
-                      '${overall['percent'] ?? 0}%',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(width: RvmSpacing.md),
-                    Expanded(
-                      child: Text(
-                        '${tr(context, 'Present', 'उपस्थित')}: ${overall['present'] ?? 0}/${overall['marked'] ?? 0}',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: RvmSpacing.md),
-              for (final session in sessions)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                  child: ModuleCard(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${dateText(session['date']?.toString())} · ${serverText(context, '${session['status'] ?? ''}')}',
-                          ),
-                        ),
-                        if (session['status'] != 'present')
-                          TextButton(
-                            onPressed: () => _askCorrection(session),
-                            child: Text(tr(context, 'Ask', 'पूछें')),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-                future: _corrections,
-                builder: (context, snapshot) {
-                  final rows =
-                      (snapshot.data?.$1?['requests'] as List<dynamic>? ??
-                              const [])
-                          .whereType<Map<String, dynamic>>()
-                          .toList();
-                  if (rows.isEmpty) return const SizedBox.shrink();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: RvmSpacing.md),
-                      Text(
-                        tr(
-                          context,
-                          'My correction requests',
-                          'मेरे सुधार अनुरोध',
-                        ),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: RvmSpacing.sm),
-                      for (final row in rows)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                          child: ModuleCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${dateText(row['date']?.toString())} · ${serverText(context, '${row['status'] ?? ''}')}',
-                                ),
-                                if (row['reason'] != null)
-                                  Text(
-                                    '${row['reason']}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                if (row['note'] != null)
-                                  Text(
-                                    '${row['note']}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          );
+          final (String state, Widget shown) = switch (snapshot) {
+            _ when snapshot.connectionState == ConnectionState.waiting => (
+              'loading',
+              const SkeletonList(count: 4),
+            ),
+            // 403 STAGE_REQUIRED / 404 NOT_FOUND are the normal answers
+            // for a Visitor, not a crash.
+            _ when failure != null => (
+              'failure',
+              StudentErrorState(failure: failure, onRetry: _reload),
+            ),
+            _ => ('attendance', _content(data ?? const <String, dynamic>{})),
+          };
+          return HomeReveal(stateKey: state, child: shown);
         },
       ),
     );
   }
+
+  Widget _content(Map<String, dynamic> json) {
+    final text = Theme.of(context).textTheme;
+    final overall =
+        (json['overall'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
+    final sessions = (json['sessions'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final dates = [
+      for (final session in sessions) dateText(session['date']?.toString()),
+    ];
+    return StudentPageBody(
+      children: [
+        StudentCard(
+          child: MergeSemantics(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HeadlineText(
+                  '${overall['percent'] ?? 0}%',
+                  style: text.headlineSmall,
+                ),
+                const SizedBox(height: RvmSpacing.xs),
+                StudentParagraph(
+                  '${tr(context, 'Present', 'उपस्थित')}: ${overall['present'] ?? 0}/${overall['marked'] ?? 0}',
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (sessions.isNotEmpty)
+          StudentListCard(
+            children: [
+              for (final (i, session) in sessions.indexed)
+                _sessionRow(
+                  session,
+                  showDivider: i < sessions.length - 1,
+                  dates: dates,
+                ),
+            ],
+          ),
+        _correctionsPart(),
+      ],
+    );
+  }
+
+  /// One class: its date, its state as the pill (the contract's `state`:
+  /// present, absent, not_marked or not_counted), and Ask at the end for a
+  /// class not marked present.
+  Widget _sessionRow(
+    Map<String, dynamic> session, {
+    required bool showDivider,
+    required List<String> dates,
+  }) {
+    final state = '${session['state'] ?? ''}';
+    return StudentListRow(
+      title: dateText(session['date']?.toString()),
+      pill: state.isEmpty ? null : StudentStatusPill(state),
+      end: state != 'present'
+          ? TextButton(
+              onPressed: () => _askCorrection(session),
+              child: Text(tr(context, 'Ask', 'पूछें')),
+            )
+          : null,
+      showDivider: showDivider,
+      fitTitlesWith: dates,
+    );
+  }
+
+  /// The correction requests, once there are any: each as a row (its date,
+  /// the reason and the centre's note, its state as the pill). A failed
+  /// read shows its own error with Try again.
+  Widget _correctionsPart() => FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+    future: _corrections,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return const SizedBox.shrink();
+      }
+      final (data, failure) = snapshot.data ?? (null, null);
+      final title = StudentSectionTitle(
+        tr(context, 'My correction requests', 'मेरे सुधार अनुरोध'),
+      );
+      if (failure != null) {
+        return StudentStack(
+          children: [
+            title,
+            StudentSectionError(failure: failure, onRetry: _reloadCorrections),
+          ],
+        );
+      }
+      final rows = (data?['requests'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      if (rows.isEmpty) return const SizedBox.shrink();
+      List<String> lines(Map<String, dynamic> row) => [
+        if (row['reason'] != null) '${row['reason']}',
+        if (row['note'] != null) '${row['note']}',
+      ];
+      final dates = [for (final row in rows) dateText(row['date']?.toString())];
+      final allLines = [for (final row in rows) ...lines(row)];
+      return StudentStack(
+        children: [
+          title,
+          StudentListCard(
+            children: [
+              for (final (i, row) in rows.indexed)
+                StudentListRow(
+                  title: dateText(row['date']?.toString()),
+                  lines: lines(row),
+                  pill: '${row['status'] ?? ''}'.isEmpty
+                      ? null
+                      : StudentStatusPill('${row['status']}'),
+                  showDivider: i < rows.length - 1,
+                  fitTitlesWith: dates,
+                  fitLinesWith: allLines,
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
 }
 
 /* ── Timetable (#4) ─────────────────────────────────────────────────────── */
 
+/// The timetable in the template look: each class as a row (its date and
+/// hours, who teaches it and the courses under), then a hybrid student's
+/// practice timings as rows with the centre and its lab, and Call at the
+/// end when the centre has a number.
 class TimetableScreen extends StatefulWidget {
   const TimetableScreen({super.key});
   @override
@@ -679,124 +774,134 @@ class _TimetableScreenState extends State<TimetableScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Timetable', 'समय-सारिणी'))),
-      body: FutureBuilder<(Map<String, dynamic>?, Map<String, dynamic>?, Failure?)>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SkeletonList(count: 4);
-          }
-          final (classes, practice, failure) =
-              snapshot.data ?? (null, null, null);
-          if (failure != null) {
-            return StudentErrorState(failure: failure, onRetry: _reload);
-          }
-          final rows = (classes?['classes'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          final slots = (practice?['slots'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          if (rows.isEmpty && slots.isEmpty) {
-            return StudentEmptyState(
-              icon: Icons.calendar_month_outlined,
-              title: tr(context, 'No classes yet.', 'अभी कोई क्लास नहीं।'),
-            );
-          }
-          return RefreshIndicator(
-            onRefresh: () async {
-              _reload();
-              // The FutureBuilder shows a failed reload; consuming the error
-              // here keeps it from escaping as an uncaught failure.
-              try {
-                await _future;
-              } catch (_) {}
+      body:
+          FutureBuilder<
+            (Map<String, dynamic>?, Map<String, dynamic>?, Failure?)
+          >(
+            future: _future,
+            builder: (context, snapshot) {
+              final (classes, practice, failure) =
+                  snapshot.data ?? (null, null, null);
+              final rows = (classes?['classes'] as List<dynamic>? ?? const [])
+                  .whereType<Map<String, dynamic>>()
+                  .toList();
+              final slots = (practice?['slots'] as List<dynamic>? ?? const [])
+                  .whereType<Map<String, dynamic>>()
+                  .toList();
+              final (String state, Widget shown) = switch (snapshot) {
+                _ when snapshot.connectionState == ConnectionState.waiting => (
+                  'loading',
+                  const SkeletonList(count: 4),
+                ),
+                _ when failure != null => (
+                  'failure',
+                  StudentErrorState(failure: failure, onRetry: _reload),
+                ),
+                _ when rows.isEmpty && slots.isEmpty => (
+                  'empty',
+                  StudentEmptyState(
+                    icon: Icons.calendar_month_outlined,
+                    title: tr(
+                      context,
+                      'No classes yet.',
+                      'अभी कोई क्लास नहीं।',
+                    ),
+                  ),
+                ),
+                _ => ('timetable', _content(rows, slots)),
+              };
+              return HomeReveal(stateKey: state, child: shown);
             },
-            child: ListView(
-              padding: const EdgeInsets.all(RvmSpacing.lg),
+          ),
+    );
+  }
+
+  Widget _content(
+    List<Map<String, dynamic>> rows,
+    List<Map<String, dynamic>> slots,
+  ) {
+    String classTitle(Map<String, dynamic> item) =>
+        '${dateText(item['date']?.toString())} · ${item['start_time'] ?? ''}–${item['end_time'] ?? ''}';
+    List<String> classLines(Map<String, dynamic> item) => [
+      if (item['faculty_name'] != null) '${item['faculty_name']}',
+      if (item['courses'] is List) (item['courses'] as List).join(', '),
+    ];
+    String slotTitle(Map<String, dynamic> slot) =>
+        '${dateText(slot['date']?.toString())} · ${slot['start_time'] ?? ''}–${slot['end_time'] ?? ''}';
+    String slotLine(Map<String, dynamic> slot) =>
+        '${asMap(slot['branch'])['name'] ?? ''}'
+        '${slot['lab_note'] == null ? '' : ' · ${slot['lab_note']}'}';
+    final classTitles = [for (final item in rows) classTitle(item)];
+    final classLineList = [for (final item in rows) ...classLines(item)];
+    final slotTitles = [for (final slot in slots) slotTitle(slot)];
+    final slotLines = [for (final slot in slots) slotLine(slot)];
+    return RefreshIndicator(
+      onRefresh: () async {
+        _reload();
+        // The FutureBuilder shows a failed reload; consuming the error
+        // here keeps it from escaping as an uncaught failure.
+        try {
+          await _future;
+        } catch (_) {}
+      },
+      child: StudentPageBody(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (rows.isNotEmpty)
+            StudentListCard(
               children: [
-                for (final item in rows)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                    child: ModuleCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${dateText(item['date']?.toString())} · ${item['start_time'] ?? ''}–${item['end_time'] ?? ''}',
-                          ),
-                          if (item['faculty_name'] != null)
-                            Text(
-                              '${item['faculty_name']}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          if (item['courses'] is List)
-                            Text(
-                              (item['courses'] as List).join(', '),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                        ],
-                      ),
-                    ),
+                for (final (i, item) in rows.indexed)
+                  StudentListRow(
+                    title: classTitle(item),
+                    lines: classLines(item),
+                    showDivider: i < rows.length - 1,
+                    fitTitlesWith: classTitles,
+                    fitLinesWith: classLineList,
                   ),
-                if (slots.isNotEmpty) ...[
-                  const SizedBox(height: RvmSpacing.md),
-                  Text(
-                    tr(context, 'Practice timings', 'अभ्यास का समय'),
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: RvmSpacing.sm),
-                  for (final slot in slots)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                      child: ModuleCard(
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${dateText(slot['date']?.toString())} · ${slot['start_time'] ?? ''}–${slot['end_time'] ?? ''}',
-                                  ),
-                                  Text(
-                                    '${asMap(slot['branch'])['name'] ?? ''}'
-                                    '${slot['lab_note'] == null ? '' : ' · ${slot['lab_note']}'}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (Branch.fromJson(
-                                  asMap(slot['branch']),
-                                ).phoneUri !=
-                                null)
-                              TextButton.icon(
-                                onPressed: () => launchUrl(
-                                  Branch.fromJson(
-                                    asMap(slot['branch']),
-                                  ).phoneUri!,
-                                ),
-                                icon: const Icon(Icons.call_rounded, size: 18),
-                                label: Text(tr(context, 'Call', 'कॉल')),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
               ],
             ),
-          );
-        },
+          if (slots.isNotEmpty)
+            StudentStack(
+              children: [
+                StudentSectionTitle(
+                  tr(context, 'Practice timings', 'अभ्यास का समय'),
+                ),
+                StudentListCard(
+                  children: [
+                    for (final (i, slot) in slots.indexed)
+                      StudentListRow(
+                        title: slotTitle(slot),
+                        lines: [slotLine(slot)],
+                        end: _call(slot),
+                        showDivider: i < slots.length - 1,
+                        fitTitlesWith: slotTitles,
+                        fitLinesWith: slotLines,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+        ],
       ),
+    );
+  }
+
+  /// Call, when the slot's centre has a number to call.
+  Widget? _call(Map<String, dynamic> slot) {
+    final phone = Branch.fromJson(asMap(slot['branch'])).phoneUri;
+    if (phone == null) return null;
+    return TextButton.icon(
+      onPressed: () => launchUrl(phone),
+      icon: const Icon(Icons.call_rounded, size: 18),
+      label: Text(tr(context, 'Call', 'कॉल')),
     );
   }
 }
 
 /* ── Announcements (#4) ─────────────────────────────────────────────────── */
 
+/// Announcements in the template look: each one a card, its title at 700,
+/// the message and its date under it.
 class AnnouncementsScreen extends StatelessWidget {
   const AnnouncementsScreen({super.key});
   @override
@@ -806,21 +911,42 @@ class AnnouncementsScreen extends StatelessWidget {
       path: '/v1/me/announcements',
       listKey: 'announcements',
       emptyText: tr(context, 'No announcements.', 'कोई घोषणा नहीं।'),
-      itemBuilder: (context, item) => ModuleCard(
+      emptyIcon: Icons.campaign_outlined,
+      listBuilder: (context, items) => [
+        StudentStack(
+          children: [for (final item in items) _AnnouncementCard(item: item)],
+        ),
+      ],
+    );
+  }
+}
+
+/// One announcement: its title, the message and the date, read as one.
+class _AnnouncementCard extends StatelessWidget {
+  const _AnnouncementCard({required this.item});
+
+  final Map<String, dynamic> item;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final title = '${item['title'] ?? ''}';
+    final message = '${item['message'] ?? ''}';
+    final date = dateText(item['created_at']?.toString());
+    return StudentCard(
+      child: MergeSemantics(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '${item['title'] ?? ''}',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 4),
-            Text('${item['message'] ?? ''}'),
-            const SizedBox(height: 4),
-            Text(
-              dateText(item['created_at']?.toString()),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            if (title.isNotEmpty) WholeWordsText(title, style: text.titleSmall),
+            if (message.isNotEmpty) ...[
+              const SizedBox(height: RvmSpacing.xs),
+              WholeWordsText(message, style: text.bodyLarge),
+            ],
+            if (date.isNotEmpty) ...[
+              const SizedBox(height: RvmSpacing.xs),
+              WholeWordsText(date, style: text.labelSmall),
+            ],
           ],
         ),
       ),
@@ -830,6 +956,10 @@ class AnnouncementsScreen extends StatelessWidget {
 
 /* ── Notifications (#4) ─────────────────────────────────────────────────── */
 
+/// Notifications in the template look: every notification as a row in one
+/// card (its title, the message and its date, a chevron: a tap marks it
+/// read and opens the screen it names), then "Read all" as the text
+/// button, where rvm-ds@1 puts it, after the list.
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
   @override
@@ -880,75 +1010,77 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(tr(context, 'Notifications', 'सूचनाएँ')),
-        actions: [
-          TextButton(
-            onPressed: _markRead,
-            // On the shell app bar the text button takes the shell's text.
-            style: TextButton.styleFrom(
-              foregroundColor: context.palette.onShell,
-            ),
-            child: Text(tr(context, 'Read all', 'सभी पढ़ें')),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(tr(context, 'Notifications', 'सूचनाएँ'))),
       body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SkeletonList(count: 4);
-          }
           final (data, failure) = snapshot.data ?? (null, null);
-          if (failure != null) {
-            return StudentErrorState(
-              failure: failure,
-              onRetry: () => setState(() {
-                _future = getIt<StudentApi>()
-                    .tryGetJsonResult('/v1/me/notifications')
-                    .observed();
-              }),
-            );
-          }
           final rows = (data?['notifications'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()
               .toList();
-          if (rows.isEmpty) {
-            return StudentEmptyState(
-              icon: Icons.notifications_none_rounded,
-              title: tr(context, 'No notifications.', 'कोई सूचना नहीं।'),
-            );
-          }
-          return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.lg),
-            children: [
-              for (final row in rows)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                  child: ModuleCard(
-                    onTap: () => _open(row),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${row['title'] ?? ''}',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text('${row['body'] ?? ''}'),
-                        const SizedBox(height: 4),
-                        Text(
-                          dateText(row['created_at']?.toString()),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          );
+          final (String state, Widget shown) = switch (snapshot) {
+            _ when snapshot.connectionState == ConnectionState.waiting => (
+              'loading',
+              const SkeletonList(count: 4),
+            ),
+            _ when failure != null => (
+              'failure',
+              StudentErrorState(
+                failure: failure,
+                onRetry: () => setState(() {
+                  _future = getIt<StudentApi>()
+                      .tryGetJsonResult('/v1/me/notifications')
+                      .observed();
+                }),
+              ),
+            ),
+            _ when rows.isEmpty => (
+              'empty',
+              StudentEmptyState(
+                icon: Icons.notifications_none_rounded,
+                title: tr(context, 'No notifications.', 'कोई सूचना नहीं।'),
+              ),
+            ),
+            _ => ('notifications', _content(rows)),
+          };
+          return HomeReveal(stateKey: state, child: shown);
         },
       ),
+    );
+  }
+
+  Widget _content(List<Map<String, dynamic>> rows) {
+    List<String> lines(Map<String, dynamic> row) => [
+      '${row['body'] ?? ''}',
+      dateText(row['created_at']?.toString()),
+    ];
+    final titles = [for (final row in rows) '${row['title'] ?? ''}'];
+    final allLines = [for (final row in rows) ...lines(row)];
+    return StudentPageBody(
+      children: [
+        StudentListCard(
+          children: [
+            for (final (i, row) in rows.indexed)
+              StudentListRow(
+                title: '${row['title'] ?? ''}',
+                lines: lines(row),
+                onTap: () => _open(row),
+                showDivider: i < rows.length - 1,
+                fitTitlesWith: titles,
+                fitLinesWith: allLines,
+              ),
+          ],
+        ),
+        Center(
+          child: TextButton(
+            onPressed: _markRead,
+            child: Text(
+              tr(context, 'Read all', 'सभी पढ़ें'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/student_tokens.dart';
@@ -17,8 +18,11 @@ import 'headline_text.dart';
 ///
 /// A part with nothing to show is left out of [children] rather than given
 /// as an empty box, so it leaves no gap behind.
+///
+/// Under a RefreshIndicator pass `AlwaysScrollableScrollPhysics` as
+/// [physics], so a pull refreshes a page shorter than the screen too.
 class StudentPageBody extends StatelessWidget {
-  const StudentPageBody({super.key, required this.children});
+  const StudentPageBody({super.key, required this.children, this.physics});
 
   /// The sides, top and bottom (space-5).
   static const side = 20.0;
@@ -31,13 +35,22 @@ class StudentPageBody extends StatelessWidget {
 
   final List<Widget> children;
 
+  /// The scroll's physics; the platform's when null.
+  final ScrollPhysics? physics;
+
+  /// The sides for a page [width] wide: [side], or wider on a tablet so
+  /// the parts keep to [maxWidth], centred.
+  static double sidesFor(double width) =>
+      math.max(side, (width - maxWidth) / 2);
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final sides = math.max(side, (constraints.maxWidth - maxWidth) / 2);
+          final sides = sidesFor(constraints.maxWidth);
           return SingleChildScrollView(
+            physics: physics,
             padding: EdgeInsets.symmetric(horizontal: sides, vertical: side),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -51,6 +64,37 @@ class StudentPageBody extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// A screen's one main action held under its working area (the Scaffold's
+/// bottom slot), on the page colour with the page's sides (and, on a
+/// tablet, the parts' width, centred), 8 above it and 16 or the phone's
+/// own inset below. The page scrolls above it, so no row hides under it
+/// and the action stays in reach however long the list is; an open
+/// keyboard covers it rather than lifting it over the content.
+class StudentBottomAction extends StatelessWidget {
+  const StudentBottomAction({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sides = StudentPageBody.sidesFor(constraints.maxWidth);
+        return SafeArea(
+          top: false,
+          minimum: EdgeInsets.fromLTRB(
+            sides,
+            RvmSpacing.sm,
+            sides,
+            RvmSpacing.md,
+          ),
+          child: child,
+        );
+      },
     );
   }
 }

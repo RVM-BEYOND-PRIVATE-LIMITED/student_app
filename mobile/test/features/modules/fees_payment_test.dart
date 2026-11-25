@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/modules/core_modules_screens.dart';
+import 'package:rvm_student/features/modules/module_dialog.dart';
 import 'package:rvm_student/injection.dart';
+import 'package:rvm_student/widgets/student_form.dart';
 
 import '../../support/screen.dart';
 
@@ -87,28 +89,16 @@ Map<String, dynamic> _terms(int version, String text, {String lang = 'en'}) => {
   'text': text,
 };
 
-/// [screenAtOneX] keeps the Fees screen itself at normal text size while the
-/// phone's size applies to the dialog (which takes the app's MediaQuery):
-/// the screen's own rows are a later template-pass item.
 Future<_FakeApi> _open(
   WidgetTester tester,
   _FakeApi api, {
   Locale locale = english,
-  bool screenAtOneX = false,
 }) async {
   useSurface(tester, smallPhone);
   await getIt.reset();
   addTearDown(getIt.reset);
   getIt.registerSingleton<StudentApi>(api);
-  const screen = FeesScreen();
-  await tester.pumpWidget(
-    localized(
-      screenAtOneX
-          ? MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: screen)
-          : screen,
-      locale: locale,
-    ),
-  );
+  await tester.pumpWidget(localized(const FeesScreen(), locale: locale));
   await tester.pumpAndSettle();
   return api;
 }
@@ -121,7 +111,7 @@ Future<void> _payAndAccept(
 }) async {
   await tester.tap(find.text(pay));
   await tester.pumpAndSettle();
-  await tester.tap(find.byType(CheckboxListTile));
+  await tester.tap(find.byType(StudentCheckRow));
   await tester.pumpAndSettle();
   await tester.tap(find.text(go));
   await tester.pumpAndSettle();
@@ -142,7 +132,7 @@ void main() {
       findsNothing,
     );
 
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(StudentCheckRow));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -175,7 +165,7 @@ void main() {
       find.text('Payments are not open yet. Your centre will confirm it.'),
       findsOneWidget,
     );
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(ModuleDialog), findsNothing);
     expect(api.orders, isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -191,7 +181,7 @@ void main() {
     await tester.tap(find.text('Pay'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(ModuleDialog), findsNothing);
     expect(find.byType(SnackBar), findsOneWidget);
     expect(api.orders, isEmpty);
   });
@@ -228,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.termsReads, 2);
     expect(find.text('New terms, version 5.'), findsOneWidget);
-    await tester.tap(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(StudentCheckRow));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -255,19 +245,25 @@ void main() {
         ),
       ),
       locale: hindi,
-      screenAtOneX: true,
     );
     expect(tester.takeException(), isNull);
 
+    // The screen itself is at three times text too: Pay is in the plan's
+    // row, under its words.
+    await tester.ensureVisible(find.text('भुगतान'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('भुगतान'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(ModuleDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // The long text scrolls inside the dialog; the tick is at its start.
+    // The whole dialog scrolls: the long terms with the tick at the row's
+    // end, then the two answers under them.
     await tester.ensureVisible(find.byType(Checkbox));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('आगे बढ़ें'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('आगे बढ़ें'));
     await tester.pumpAndSettle();

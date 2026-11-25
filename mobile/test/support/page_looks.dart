@@ -94,14 +94,23 @@ Widget lookApp(
 
 /// What every look must hold, at the top of the screen and again scrolled
 /// to its end: nothing overflowed, no word split across two lines, no text
-/// cut short at its line limit (but the app bar's title), and every button
-/// inside the screen's width and at least 48 high.
-Future<void> expectPageFits(WidgetTester tester, PageLook look) async {
+/// cut short at its line limit (but the app bar's title, and the texts in
+/// [previews]: a list's preview of a text shown whole one tap away), and
+/// every button inside the screen's width and at least 48 high.
+Future<void> expectPageFits(
+  WidgetTester tester,
+  PageLook look, {
+  Set<String> previews = const {},
+}) async {
   void check(String where) {
     final reason = '${look.label}, $where';
     expect(tester.takeException(), isNull, reason: reason);
     expect(wordsSplitOnScreen(tester), isEmpty, reason: reason);
-    expect(textsCutOnScreen(tester), isEmpty, reason: reason);
+    expect(
+      textsCutOnScreen(tester).where((text) => !previews.contains(text)),
+      isEmpty,
+      reason: reason,
+    );
     for (final element
         in find
             .byWidgetPredicate((widget) => widget is ButtonStyleButton)

@@ -11,9 +11,11 @@ import 'package:flutter/material.dart';
 /// split.
 ///
 /// [style] is merged over the surrounding [DefaultTextStyle], as [Text]
-/// does. A word ends at a space or after a hyphen, where a line may break.
-/// Pass the words of every text that should share one size (the rows of a
-/// list) so they all get the same answer.
+/// does. A word ends at a space or after a hyphen, where a line may break;
+/// not after a hyphen that a digit follows, where the line breaker keeps the
+/// two together (a date such as "2026-12-01", a reference such as
+/// "C-2612-00012"). Pass the words of every text that should share one size
+/// (the rows of a list) so they all get the same answer.
 TextScaler wholeWordsScaler(
   BuildContext context, {
   required Iterable<String> texts,
@@ -53,8 +55,10 @@ TextScaler wholeWordsScaler(
 TextScaler smallerTextScaler(TextScaler a, TextScaler b) =>
     a.scale(14) <= b.scale(14) ? a : b;
 
-/// Where a line may break between words: a space, or after a hyphen.
-final _wordEnd = RegExp(r'\s+|(?<=-)');
+/// Where a line may break between words: a space, or after a hyphen that
+/// no digit follows (Unicode line breaking keeps a hyphen with a number
+/// after it).
+final _wordEnd = RegExp(r'\s+|(?<=-)(?![0-9])');
 
 /// Each word's width as `perSize` x the text size + `fixed`, measured once:
 /// a list of rows asks for the same words again for every row and on every
