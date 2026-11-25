@@ -17,7 +17,7 @@ import '../../support/fakes.dart';
 import '../../support/screen.dart';
 
 /// The signed-in shell (rvm-ds@1, student_app #102): the dark app bar, the
-/// summary block, the floating tab bar and the tab change.
+/// floating tab bar and the tab change. Each tab draws its own top.
 void main() {
   testWidgets('the shell app bar: the logo and "Student" on the shell', (
     tester,
@@ -86,23 +86,32 @@ void main() {
     );
     expect((hero.decoration as BoxDecoration).color, dark.shell);
 
-    // So is the shell's summary block on the other tabs, with its words.
+    // The other tabs have no block under the app bar: their name is in the
+    // working area, in the page's ink, on the page colour.
     await tester.tap(_tabLabel('Jobs'));
     await tester.pumpAndSettle();
-    final summary = tester.widget<DecoratedBox>(
-      find
-          .descendant(
-            of: find.byKey(HomeShell.summaryKey),
-            matching: find.byType(DecoratedBox),
-          )
-          .first,
-    );
-    expect((summary.decoration as BoxDecoration).color, dark.shell);
     final title = find.descendant(
-      of: find.byKey(HomeShell.summaryKey),
+      of: find.byType(JobsTab),
       matching: find.text('Jobs'),
     );
-    expect(tester.widget<Text>(title).style?.color, dark.onShell);
+    expect(tester.widget<Text>(title).style?.color, dark.fg1);
+    expect(
+      tester
+          .widget<Scaffold>(
+            find
+                .ancestor(
+                  of: find.byType(JobsTab),
+                  matching: find.byType(Scaffold),
+                )
+                .first,
+          )
+          .backgroundColor,
+      anyOf(isNull, dark.bg),
+    );
+    expect(
+      Theme.of(tester.element(find.byType(JobsTab))).scaffoldBackgroundColor,
+      dark.bg,
+    );
   });
 
   testWidgets('the tabs follow today\'s order and build only the open one', (
@@ -126,28 +135,21 @@ void main() {
       await tester.tap(_tabLabel(label));
       await tester.pumpAndSettle();
       expect(find.byType(tab), findsOneWidget);
-      if (tab == HomeTab) {
-        // Home draws its own summary block; the shell shows none.
-        expect(find.byKey(HomeShell.summaryKey), findsNothing);
-        expect(find.byKey(HomeTab.heroKey), findsOneWidget);
-        continue;
-      }
-      // The summary block names the open tab, and only that one.
+      // Nothing of the shell between the app bar and the tab: each tab
+      // draws its own top.
       expect(
-        find.descendant(
-          of: find.byKey(HomeShell.summaryKey),
-          matching: find.text(label),
-        ),
-        findsOneWidget,
+        tester.getRect(find.byType(tab)).top,
+        tester.getRect(find.byType(AppBar)).bottom,
+        reason: label,
       );
-      for (final other in ['Home', 'Jobs', 'More', 'Profile']) {
-        if (other == label) continue;
+      if (tab == HomeTab) {
+        // Home: its summary block.
+        expect(find.byKey(HomeTab.heroKey), findsOneWidget);
+      } else if (tab != ProfileTab) {
+        // Jobs and More: their name in the working area.
         expect(
-          find.descendant(
-            of: find.byKey(HomeShell.summaryKey),
-            matching: find.text(other),
-          ),
-          findsNothing,
+          find.descendant(of: find.byType(tab), matching: find.text(label)),
+          findsOneWidget,
         );
       }
       for (final other in [HomeTab, JobsTab, MoreTab, ProfileTab]) {
@@ -209,141 +211,6 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('on the way to Home the summary block folds up into the app '
-      'bar in 200 ms, painted all the way, and comes back down', (
-    tester,
-  ) async {
-    await _signIn(tester);
-    // The harness asks for less motion; this test wants the motion.
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures();
-    await tester.pump();
-
-    final summary = find.byKey(HomeShell.summaryKey);
-    final fold = find.ancestor(
-      of: summary,
-      matching: find.byType(SizeTransition),
-    );
-    final appBarBottom = tester.getRect(find.byType(AppBar)).bottom;
-    final easing = StudentMotion.easing;
-    // Where the open tab is laid out (its own rise as it fades in aside).
-    Rect slotOf(Type tab) => tester.getRect(
-      find
-          .ancestor(of: find.byType(tab), matching: find.byType(Expanded))
-          .first,
-    );
-
-    // Home to Jobs: the block slides down from under the app bar.
-    await tester.tap(_tabLabel('Jobs'));
-    await tester.pump();
-    final opening = tester.widget<SizeTransition>(fold);
-    final curve = opening.sizeFactor as CurvedAnimation;
-    expect(curve.curve, easing);
-    expect((curve.parent as AnimationController).duration, StudentMotion.base);
-    // Its rounded foot leads: the bottom of the block shows first.
-    expect(opening.axisAlignment, 1);
-    await tester.pump(StudentMotion.base ~/ 2);
-    expect(curve.value, closeTo(easing.transform(0.5), 0.01));
-    expect(tester.getRect(fold).top, appBarBottom);
-    await tester.pump(StudentMotion.base);
-    await tester.pump(StudentMotion.base);
-    final full = tester.getRect(fold).height;
-    expect(full, greaterThan(0));
-    expect(slotOf(JobsTab).top, appBarBottom + full);
-
-    // Jobs to Home: the block keeps Jobs' words and the shell colour while
-    // it folds, so no band of the page shows between the app bar and
-    // Home's own block.
-    await tester.tap(_tabLabel('Home'));
-    await tester.pump();
-    final closing = tester.widget<SizeTransition>(fold).sizeFactor;
-    var last = full;
-    const step = Duration(milliseconds: 40);
-    for (var at = step; at < StudentMotion.base; at += step) {
-      await tester.pump(step);
-      final reason = '${at.inMilliseconds} ms';
-      expect(summary, findsOneWidget, reason: reason);
-      // On the kit's easing, back the way it came.
-      expect(
-        closing.value,
-        closeTo(
-          easing.transform(
-            1 - at.inMicroseconds / StudentMotion.base.inMicroseconds,
-          ),
-          0.01,
-        ),
-        reason: reason,
-      );
-      expect(
-        find.descendant(of: summary, matching: find.text('Jobs')),
-        findsOneWidget,
-        reason: reason,
-      );
-      final colour =
-          (tester
-                      .widget<DecoratedBox>(
-                        find
-                            .descendant(
-                              of: summary,
-                              matching: find.byType(DecoratedBox),
-                            )
-                            .first,
-                      )
-                      .decoration
-                  as BoxDecoration)
-              .color;
-      expect(colour, StudentPalette.light.shell, reason: reason);
-      final band = tester.getRect(fold);
-      expect(band.top, appBarBottom, reason: reason);
-      expect(band.height, greaterThan(0), reason: reason);
-      expect(band.height, lessThan(last), reason: reason);
-      last = band.height;
-      // Home starts right where the block ends: no band of the page.
-      expect(slotOf(HomeTab).top, band.bottom, reason: reason);
-    }
-    await tester.pump(StudentMotion.base);
-    await tester.pump(StudentMotion.base);
-    // Folded away, the block is dropped, not kept at no height.
-    expect(summary, findsNothing);
-    expect(slotOf(HomeTab).top, appBarBottom);
-    expect(tester.getRect(find.byType(HomeTab)).top, appBarBottom);
-
-    // The skeleton's shimmer never settles with the motion on.
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(disableAnimations: true);
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('with less motion the summary block comes and goes at once', (
-    tester,
-  ) async {
-    await _signIn(tester);
-    final summary = find.byKey(HomeShell.summaryKey);
-    final appBarBottom = tester.getRect(find.byType(AppBar)).bottom;
-
-    await tester.tap(_tabLabel('Jobs'));
-    await tester.pump();
-    final fold = find.ancestor(
-      of: summary,
-      matching: find.byType(SizeTransition),
-    );
-    expect(tester.widget<SizeTransition>(fold).sizeFactor.value, 1);
-    final full = tester.getRect(fold).height;
-    await tester.pumpAndSettle();
-    expect(tester.getRect(fold).height, full);
-    // No easing of its height anywhere in the shell above the tab.
-    expect(
-      find.descendant(of: summary, matching: find.byType(AnimatedSize)),
-      findsNothing,
-    );
-
-    await tester.tap(_tabLabel('Home'));
-    await tester.pump();
-    expect(summary, findsNothing);
-    expect(tester.getRect(find.byType(HomeTab)).top, appBarBottom);
-    await tester.pumpAndSettle();
-  });
-
   testWidgets('no content sits under the tab bar', (tester) async {
     await _signIn(tester);
 
@@ -371,8 +238,8 @@ void main() {
 
   // The tab change's switcher used to lay tabs out loosely and centred, so
   // a tab shorter than the space (More on a tablet) floated in the middle.
-  testWidgets('on a tablet every tab fills the space under the summary '
-      '(Home: under the app bar), top first', (tester) async {
+  testWidgets('on a tablet every tab fills the space under the app bar, top '
+      'first', (tester) async {
     await _signIn(tester);
     useSurface(tester, const Size(1024, 1366));
     await tester.pumpAndSettle();
@@ -386,10 +253,7 @@ void main() {
     ]) {
       await tester.tap(_tabLabel(label));
       await tester.pumpAndSettle();
-      // Home starts right under the app bar (its own block is in it).
-      final top = tab == HomeTab
-          ? tester.getRect(find.byType(AppBar)).bottom
-          : tester.getRect(find.byKey(HomeShell.summaryKey)).bottom;
+      final top = tester.getRect(find.byType(AppBar)).bottom;
       final body = tester.getRect(find.byType(tab));
       expect(body.top, top, reason: label);
       expect(body.bottom, barTop, reason: label);
@@ -434,7 +298,6 @@ void main() {
         await tester.tap(_tabLabel(label));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: label);
-        // The summary block keeps to its share; the tab gets the rest.
         final bar = tester.getRect(find.byType(StudentTabBar));
         expect(bar.bottom, 568);
         expect(bar.height, lessThan(568 / 4));
@@ -443,7 +306,7 @@ void main() {
   }
 }
 
-/// The label of a tab in the bar (the summary block repeats the open one).
+/// The label of a tab in the bar (Jobs and More repeat theirs as a title).
 Finder _tabLabel(String label) =>
     find.descendant(of: find.byType(StudentTabBar), matching: find.text(label));
 
@@ -482,6 +345,9 @@ Future<void> _signIn(
     if (options.path == StudentApi.consentRequestsPath) {
       return jsonReply(200, {'requests': <Object>[]});
     }
+    if (options.path == StudentApi.configPath) {
+      return jsonReply(200, _config);
+    }
     if (options.path == StudentApi.jobsAccessPath) {
       return jsonReply(200, {
         'allowed': false,
@@ -513,6 +379,18 @@ Future<void> _signIn(
   await tester.pumpAndSettle();
   expect(find.byType(HomeShell), findsOneWidget);
 }
+
+const _config = {
+  'min_supported_version': '0.1.0',
+  'latest_version': '0.1.0',
+  'store_url': null,
+  'maintenance': {'active': false, 'message': null},
+  'jobs_header': {
+    'title': 'Jobs on BadaBhai Campus',
+    'subtitle': null,
+    'logos': <Object>[],
+  },
+};
 
 const _challenge = {
   'challenge_id': '22222222-2222-4222-8222-222222222222',

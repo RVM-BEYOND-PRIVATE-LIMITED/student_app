@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
-import 'package:rvm_student/features/home/home_shell.dart';
 import 'package:rvm_student/features/home/home_tab.dart';
 import 'package:rvm_student/features/home/student_tab_bar.dart';
 import 'package:rvm_student/features/modules/core_modules_screens.dart';
@@ -112,8 +111,11 @@ void main() {
     await launchSignedIn(tester, account: accountJson(), replies: replies());
     expect(tester.takeException(), isNull);
 
-    // Home draws its own block: no shell summary on Home.
-    expect(find.byKey(HomeShell.summaryKey), findsNothing);
+    // Home draws its own block, right under the app bar.
+    expect(
+      tester.getRect(hero).top,
+      tester.getRect(find.byType(AppBar)).bottom,
+    );
     final block =
         tester
                 .widget<DecoratedBox>(

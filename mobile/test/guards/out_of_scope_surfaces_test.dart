@@ -97,7 +97,9 @@ void main() {
       containsAll([
         'en lib/features/home/home_copy.dart',
         'hi lib/features/home/home_tab.dart',
-        'en lib/features/home/home_shell.dart',
+        'en lib/features/jobs/jobs_tab.dart',
+        'hi lib/features/modules/more_tab.dart',
+        'en lib/features/profile/profile_tab.dart',
         'hi lib/features/welcome/welcome_screen.dart',
         'en lib/features/visitor/visitor_actions.dart',
       ]),
@@ -580,20 +582,25 @@ Map<String, String> messages(String file) {
   };
 }
 
-/// The redesigned Welcome and Home (student_app #102, #103), whose new
-/// words are written beside the screen rather than in the ARB files.
+/// The redesigned screens (student_app #102, #103), whose words are written
+/// beside the screen rather than in the ARB files: Welcome, Home and the
+/// visitor's parts, and the shell's other tabs (Jobs with Campus, More and
+/// Profile). A path is a folder, read whole, or one file.
 ///
 /// The rest of lib/ is not read yet: there, the reader finds four
 /// existing strings the bans would catch that are not what they ban (the
 /// join form's Hindi "पहचान पत्र" twice, for the ID proof it asks for,
 /// and the community moderation's "Nothing to review." in both
-/// languages), and three calls whose words are not written out (two in
-/// Jobs, one in the payment refusals). Those are the bans' owner's call, not this
+/// languages), and one call whose words are not written out (in the
+/// payment refusals). Those are the bans' owner's call, not this
 /// redesign's.
 const redesignedScreens = [
   'lib/features/home',
   'lib/features/welcome',
   'lib/features/visitor',
+  'lib/features/jobs',
+  'lib/features/modules/more_tab.dart',
+  'lib/features/profile',
 ];
 
 /// Every pair written beside a screen with `tr(context, english, hindi)` in
@@ -607,10 +614,13 @@ const redesignedScreens = [
   final unread = <String>[];
   final files = [
     for (final root in roots)
-      ...Directory(root)
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((file) => file.path.endsWith('.dart')),
+      if (FileSystemEntity.isFileSync(root))
+        File(root)
+      else
+        ...Directory(root)
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.dart')),
   ]..sort((a, b) => a.path.compareTo(b.path));
   for (final file in files) {
     final read = inlineStringsIn(file.path, file.readAsStringSync());
