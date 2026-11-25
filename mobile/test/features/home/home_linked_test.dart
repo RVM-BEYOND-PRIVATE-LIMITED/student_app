@@ -403,6 +403,7 @@ void main() {
     ('English', 'en', false),
     ('Hindi', 'hi', false),
     ('English, dark', 'en', true),
+    ('Hindi, dark', 'hi', true),
   ]) {
     testWidgets('$name at 320 x 568 and three times text: nothing overflows '
         'and every part scrolls into view', (tester) async {
@@ -486,6 +487,75 @@ void main() {
           isEmpty,
         );
       }
+    });
+  }
+
+  for (final (name, language) in [('English', 'en'), ('Hindi', 'hi')]) {
+    testWidgets('$name at 320 x 568 and three times text, fees on hold: the '
+        'paused card fits and Pay fees scrolls into view', (tester) async {
+      await launchSignedIn(
+        tester,
+        account: accountJson(),
+        replies: replies(
+          today: const Reply.ok({
+            'date': '2026-11-24',
+            'classes': <Object>[],
+            'fee_hold': {'on_hold': true, 'since': '2026-11-01'},
+          }),
+        ),
+        language: language,
+        size: const Size(320, 568),
+        textScale: 3,
+      );
+      expect(tester.takeException(), isNull);
+      final hindi = language == 'hi';
+      final paused = find.text(
+        hindi ? 'क्लास रुकी हुई हैं' : 'Classes are paused',
+      );
+      final pay = find.ancestor(
+        of: find.text(hindi ? 'फ़ीस जमा करें' : 'Pay fees'),
+        matching: find.byType(FilledButton),
+      );
+      final scroller = find
+          .descendant(
+            of: find.byType(HomeTab),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final barTop = tester.getRect(find.byType(StudentTabBar)).top;
+      for (final target in [paused, pay]) {
+        await tester.scrollUntilVisible(target, 120, scrollable: scroller);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final rect = tester.getRect(target);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(320));
+        expect(rect.top, lessThan(barTop));
+      }
+      // Inside the block, the light pill, at least 48 high.
+      expect(inHero(pay), findsOneWidget);
+      expect(tester.getSize(pay).height, greaterThanOrEqualTo(48));
+      if (hindi) {
+        expect(
+          englishOnScreen(
+            tester,
+            allowed: {
+              'RVM',
+              'AutoCAD',
+              'Faridabad',
+              'Asha',
+              'Verma',
+              'Tata',
+              'CNC operator',
+              'wants to see your profile. Share it?',
+            },
+          ),
+          isEmpty,
+        );
+      }
+      await tester.tap(pay);
+      await tester.pumpAndSettle();
+      expect(find.byType(FeesScreen), findsOneWidget);
     });
   }
 

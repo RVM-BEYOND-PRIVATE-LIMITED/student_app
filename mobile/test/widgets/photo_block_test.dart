@@ -1,12 +1,15 @@
 import 'package:core_network/core_network.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/photo_block.dart';
 import 'package:rvm_student/widgets/states.dart';
 
+import '../goldens/pseudo_locale.dart';
 import '../support/app_harness.dart';
 import '../support/contrast.dart';
 import '../support/screen.dart';
@@ -304,6 +307,86 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(englishOnScreen(tester), isEmpty);
+    });
+
+    testWidgets('an error with its reference ID in the long pseudo-locale at '
+        'three times text fits a 320 x 568 phone', (tester) async {
+      useSurface(tester, const Size(320, 568));
+      var retries = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: StudentTheme.light(devanagari: true),
+          locale: pseudoLocale,
+          supportedLocales: [
+            ...AppLocalizations.supportedLocales,
+            pseudoLocale,
+          ],
+          localizationsDelegates: const [
+            PseudoLongLocalizationsDelegate(),
+            ...AppLocalizations.localizationsDelegates,
+          ],
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(3)),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: StudentSectionError(
+                    failure: const ServerFailure.status(
+                      500,
+                      requestId: 'req-42',
+                    ),
+                    onRetry: () => retries++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final long = PseudoLongLocalizations();
+      // Home's error lines, lengthened: the title and line, the reference
+      // label, its copy button's hint and Try again.
+      for (final line in [
+        long.errorServerTitle,
+        long.errorServerBody,
+        long.requestIdLabel,
+        long.retry,
+      ]) {
+        final text = find.text(line);
+        expect(text, findsOneWidget, reason: line);
+        final rect = tester.getRect(text);
+        expect(rect.left, greaterThanOrEqualTo(0), reason: line);
+        expect(rect.right, lessThanOrEqualTo(320), reason: line);
+      }
+      expect(find.byTooltip(long.copyRequestId), findsOneWidget);
+      final retry = find.ancestor(
+        of: find.text(long.retry),
+        matching: find.bySubtype<FilledButton>(),
+      );
+      final button = tester.getRect(retry);
+      expect(button.right, lessThanOrEqualTo(320 - 20));
+      expect(button.height, greaterThanOrEqualTo(48));
+      // The label is not cut: it is as tall as all its lines.
+      final label = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.text(long.retry),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(label.didExceedMaxLines, isFalse);
+      expect(
+        tester.getRect(find.text(long.retry)).bottom,
+        lessThanOrEqualTo(button.bottom),
+      );
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      expect(retries, 1);
     });
 
     testWidgets('empty: the icon and one muted line', (tester) async {
