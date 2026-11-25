@@ -110,6 +110,27 @@ void main() {
       );
     });
 
+    for (final spacing in [-2.0, 3.0]) {
+      testWidgets('letter spacing ($spacing) does not grow with the text '
+          'size, and the word still fits', (tester) async {
+        await pump(
+          tester,
+          SizedBox(
+            width: 150,
+            child: WholeWordsText(
+              'Appearance',
+              style: TextStyle(fontSize: 10, letterSpacing: spacing),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(wordsSplitOnScreen(tester), isEmpty);
+        // 10 letters: 100 a size, plus 10 spacings that stay as they are.
+        final size = scalerOf(tester, 'Appearance').scale(10) / 10;
+        expect(size, closeTo((147 - 10 * spacing) / 100, 0.01));
+      });
+    }
+
     testWidgets('a word ends at a space or after a hyphen', (tester) async {
       // "class-" is the widest piece: 6 letters, 180 at 30 px.
       final scaler = await scalerFor(

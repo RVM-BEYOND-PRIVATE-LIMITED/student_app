@@ -30,16 +30,22 @@ TextScaler wholeWordsScaler(
   if (factor <= 1 || !width.isFinite || width <= 0) return scaler;
   final direction = Directionality.of(context);
   final locale = Localizations.maybeLocaleOf(context);
-  // The widest word at the normal size; text grows in step with its size.
-  var widest = 0.0;
+  // A word that does not fit at the phone's size sets the largest size at
+  // which it does, with a little room kept. A word's width grows in step
+  // with the text size, all but its letter spacing, which stays as it is:
+  // so each word is measured at two sizes.
+  final room = width * 0.98;
+  var fits = factor;
   for (final text in texts) {
     for (final word in text.split(_wordEnd)) {
       if (word.isEmpty) continue;
-      widest = math.max(widest, _wordWidth(word, effective, direction, locale));
+      final (:perSize, :fixed) = _wordWidth(word, effective, direction, locale);
+      if (perSize <= 0 || perSize * factor + fixed <= width) continue;
+      fits = math.min(fits, (room - fixed) / perSize);
     }
   }
-  if (widest * factor <= width) return scaler;
-  return TextScaler.linear(math.max(1, width / widest * 0.98));
+  if (fits >= factor) return scaler;
+  return TextScaler.linear(math.max(1, fits));
 }
 
 /// The smaller of two text sizes, for texts that must keep their order of
@@ -50,11 +56,16 @@ TextScaler smallerTextScaler(TextScaler a, TextScaler b) =>
 /// Where a line may break between words: a space, or after a hyphen.
 final _wordEnd = RegExp(r'\s+|(?<=-)');
 
-/// Each word's width at the normal size, measured once: a list of rows asks
-/// for the same words again for every row and on every layout.
-final _widths = <(String, TextStyle, TextDirection, Locale?), double>{};
+/// Each word's width as `perSize` x the text size + `fixed`, measured once:
+/// a list of rows asks for the same words again for every row and on every
+/// layout.
+final _widths =
+    <
+      (String, TextStyle, TextDirection, Locale?),
+      ({double perSize, double fixed})
+    >{};
 
-double _wordWidth(
+({double perSize, double fixed}) _wordWidth(
   String word,
   TextStyle style,
   TextDirection direction,
@@ -64,15 +75,22 @@ double _wordWidth(
   final known = _widths[key];
   if (known != null) return known;
   if (_widths.length >= 2048) _widths.clear();
-  final painter = TextPainter(
-    text: TextSpan(text: word, style: style),
-    textDirection: direction,
-    locale: locale,
-    maxLines: 1,
-  )..layout();
-  final width = painter.width;
-  painter.dispose();
-  return _widths[key] = width;
+  double at(double scale) {
+    final painter = TextPainter(
+      text: TextSpan(text: word, style: style),
+      textDirection: direction,
+      textScaler: TextScaler.linear(scale),
+      locale: locale,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  final one = at(1);
+  final two = at(2);
+  return _widths[key] = (perSize: two - one, fixed: 2 * one - two);
 }
 
 /// A text whose words are never split across lines: it grows with the

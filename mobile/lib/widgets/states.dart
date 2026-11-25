@@ -7,6 +7,7 @@ import '../l10n/l10n.dart';
 import '../theme/student_theme.dart';
 import '../theme/student_tokens.dart';
 import 'data_text.dart';
+import 'headline_text.dart';
 import 'student_cards.dart';
 
 /// Centres [child] in the space it has, and scrolls when that space is too
@@ -630,7 +631,9 @@ class RequestIdBox extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                // Whole words at large text ("Referenc|e ID" otherwise in
+                // a section's error on a narrow phone).
+                WholeWordsText(
                   l10n.requestIdLabel,
                   style: Theme.of(context).textTheme.labelMedium,
                 ),

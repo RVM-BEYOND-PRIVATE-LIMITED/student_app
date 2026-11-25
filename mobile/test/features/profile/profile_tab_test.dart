@@ -499,6 +499,31 @@ void main() {
     });
   }
 
+  testWidgets('English, three times text on a 320 phone, with both parts '
+      'and the admission unreadable: the errors and the stage line keep '
+      'their words whole', (tester) async {
+    await launchSignedIn(
+      tester,
+      account: accountJson(),
+      replies: replies(
+        admissionReply: null,
+        profileReply: refusal(503, 'UNAVAILABLE', requestId: 'req-pr'),
+        consentsReply: refusal(503, 'UNAVAILABLE', requestId: 'req-co'),
+      ),
+      dark: true,
+      size: const Size(320, 3000),
+      textScale: 3,
+    );
+    final l10n = await openProfile(tester);
+    expect(tester.takeException(), isNull);
+    expect(inProfile(find.byType(StudentSectionError)), findsNWidgets(2));
+    expect(inProfile(find.text(l10n.homeStageRegistered)), findsOneWidget);
+    expect(
+      wordsSplitOnScreen(tester, within: find.byType(ProfileTab)),
+      isEmpty,
+    );
+  });
+
   Future<Finder> openDeletion(
     WidgetTester tester,
     AppLocalizations l10n,
