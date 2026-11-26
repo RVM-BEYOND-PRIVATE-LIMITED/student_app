@@ -279,10 +279,11 @@ class _FeePill extends StatelessWidget {
       label: paid
           ? tr(context, 'Fee paid', 'फीस जमा')
           : tr(context, 'Fee balance', 'फीस बाकी'),
-      // Good news is a yellow fill with ink on it; yellow is never text. A
-      // balance is danger on its tint, which passes in both themes.
-      color: paid ? palette.onYellow : palette.danger,
-      background: paid ? palette.yellow : palette.dangerSoft,
+      // Good news is a yellow fill with ink on it; yellow is never text. On
+      // the shell a balance is the shell pill with the shell's danger text
+      // (rvm-ds@1 `.hero .pill` / `.hero .bad`).
+      color: paid ? palette.onYellow : palette.dangerOnShell,
+      background: paid ? palette.yellow : palette.shellSurface2,
     );
   }
 }

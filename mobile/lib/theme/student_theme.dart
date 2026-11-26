@@ -1018,6 +1018,25 @@ abstract final class StudentTheme {
         titleTextStyle: text.titleLarge,
         contentTextStyle: text.bodyMedium?.copyWith(color: muted),
       ),
+      // The kit draws no calendar or clock. Material's "today" label is the
+      // orange primary as small text on the page (under 4.5:1); it takes the
+      // ink here, while the chosen day keeps a fill.
+      datePickerTheme: DatePickerThemeData(
+        todayForegroundColor: WidgetStatePropertyAll(ink),
+      ),
+      // Material derives the chosen AM/PM entry from the seed's
+      // tertiaryContainer, which is not a kit colour. It takes the neutral
+      // fill and the on-surface ink instead.
+      timePickerTheme: TimePickerThemeData(
+        dayPeriodColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? palette.surface2
+              : Colors.transparent,
+        ),
+        dayPeriodTextColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? ink : muted,
+        ),
+      ),
       pageTransitionsTheme: PageTransitionsTheme(
         builders: {
           for (final platform in TargetPlatform.values)

@@ -2,7 +2,6 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/student_tokens.dart';
-import '../widgets/brand_mark.dart';
 import 'headline_text.dart';
 
 /// The shared surfaces of the student redesign. They keep the rvm-ds@1 look
@@ -57,99 +56,6 @@ class StudentCard extends StatelessWidget {
           textWidthBasis: around.textWidthBasis,
           textHeightBehavior: around.textHeightBehavior,
           child: child,
-        ),
-      ),
-    );
-  }
-}
-
-/// A band in the flat shell colour (rvm-ds@1 has no gradient and no grid),
-/// used for the first card on Home, Jobs, More, Profile and sign-in.
-class StudentHero extends StatelessWidget {
-  const StudentHero({
-    super.key,
-    this.eyebrow,
-    required this.title,
-    this.subtitle,
-    this.trailing,
-    this.footer,
-    this.padding = const EdgeInsets.all(RvmSpacing.lg),
-    this.showMark = false,
-  });
-
-  final String? eyebrow;
-  final String title;
-  final String? subtitle;
-  final Widget? trailing;
-  final Widget? footer;
-  final EdgeInsetsGeometry padding;
-  final bool showMark;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = context.palette;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.shell,
-        borderRadius: BorderRadius.circular(RvmRadii.xl),
-      ),
-      child: Padding(
-        padding: padding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (showMark) ...[
-                  const RvmMark(size: RvmMark.minWidth),
-                  const SizedBox(width: RvmSpacing.md),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (eyebrow != null)
-                        Text(
-                          eyebrow!.toUpperCase(),
-                          style: text.labelSmall?.copyWith(
-                            color: palette.white.withValues(alpha: 0.72),
-                            letterSpacing: 1.4,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      if (eyebrow != null) const SizedBox(height: 4),
-                      Text(
-                        title,
-                        style: text.headlineSmall?.copyWith(
-                          color: palette.white,
-                          height: 1.2,
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          subtitle!,
-                          style: text.bodyMedium?.copyWith(
-                            color: palette.white.withValues(alpha: 0.82),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: RvmSpacing.sm),
-                  trailing!,
-                ],
-              ],
-            ),
-            if (footer != null) ...[
-              const SizedBox(height: RvmSpacing.md),
-              footer!,
-            ],
-          ],
         ),
       ),
     );

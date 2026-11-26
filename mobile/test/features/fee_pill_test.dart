@@ -24,10 +24,11 @@ import '../support/fakes.dart';
 import '../support/screen.dart';
 
 /// student_app #102: the fee pill on the Home status card and the Profile
-/// hero. A balance is the design system's bad-news pill, danger on the
-/// danger tint; good news is the yellow pill with onYellow ink. In Dark the
-/// danger colour is light pink, which was 2.38:1 on the white pill it used to
-/// sit on, so this holds both screens to 4.5:1 in both themes.
+/// hero. On the shell a balance is the shell pill with the shell's danger
+/// text (rvm-ds@1 `.hero .pill` / `.hero .bad`); in the body it is danger on
+/// the danger tint. Good news is the yellow pill with onYellow ink. In Dark
+/// the danger colour is light pink, which was 2.38:1 on the white pill it
+/// used to sit on, so this holds both screens to 4.5:1 in both themes.
 class _FakeApi extends StudentApi {
   _FakeApi(this.account) : super(Dio());
 
@@ -180,7 +181,7 @@ void main() {
         _expectPill(
           tester,
           'Fee balance',
-          background: p.dangerSoft,
+          background: where == 'Home' ? p.shellSurface2 : p.dangerSoft,
           where: '$name $where',
         );
       });
