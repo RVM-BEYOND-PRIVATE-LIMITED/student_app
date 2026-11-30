@@ -36,7 +36,18 @@ async function call(path, { method = 'GET', body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message || data?.message || `HTTP ${res.status}`);
+  if (!res.ok) {
+    let message = data?.message || data?.error?.message || `HTTP ${res.status}`;
+    const details = data?.details;
+    const wait = Number(details?.retry_after);
+    // #766: the API says how long the tester must wait; show it instead of only "Try again later".
+    if (res.status === 429 && data?.code === 'RATE_LIMITED' && String(path).includes('/auth/otp/') && Number.isFinite(wait) && wait > 0) {
+      const minutes = Math.ceil(wait / 60);
+      const which = details?.limit === 'phone' ? ' for this number' : details?.limit === 'network' ? ' from this network' : '';
+      message = `Too many codes${which}. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+    }
+    throw new Error(message);
+  }
   return data?.data ?? data;
 }
 
