@@ -1,13 +1,30 @@
 openapi: 3.1.0
 info:
   title: RVM Student API
-  version: 0.38.0
-  # Copied unchanged from Scheduler_Backend docs/api/student-api.openapi.yaml at this commit.
-  x-source-commit: 4266db6c9b7a516eac69ba51b35abef45c2be318
+  version: 0.42.0
+  x-source-commit: 712aa8791421216243659b9996adedec6768b9c2
   summary: What the RVM student app and its web version call.
   description: |
     The `/v1` surface of Stage 1A: sign-in, linking a student to their admission, consents and
     the age tick, Jobs access, the Campus hand-off and the prompts that come back from Campus.
+
+    Changes in 0.42.0 (#784, Pack 03): new `GET /v1/me/coins` (balance, level, day streak and the
+    ledger) and `GET /v1/me/leaderboard` (the week in my batch). `ClassItem` gains `batch_name`,
+    `mode`, `can_join`, `join_reason`, `join_link` and `starts_in_min`; `VideoLibrary` gains
+    `access_ends_on`; `TestScores` gains `tests_taken`, `tests_planned` and `upcoming`;
+    `MockRoles` gains `question_count`, `minutes`, `attempts` and `last_attempt`, with
+    `GET /v1/quizzes/mock/attempts/{id}` for the result and `GET /v1/interview-packs/{id}/download`
+    for an offline copy. `Course` and `PublicCourseList` gain `family`, `family_name` and
+    `short_name`; `Admission` gains `date_of_admission`, `email` and `batch`. The community
+    gains a photo upload, `media` on a post, a share link that still needs a signed-in member,
+    `my_report`/`can_moderate`, undo report and `GET /v1/community/posts/{id}`. Additive: older
+    replies and older apps are unchanged.
+
+    Changes in 0.41.0 (#696): `EnquiryCreate` gains `seat_request`, `demo_class` and `centre_visit`
+    form types and the optional `batch_id`, `preferred_slot`, `start_when`, `qualification` and
+    `preferred_date`. They are stored on the enquiry and carried into the Sales CRM lead
+    (centre, batch, slot, "can start this week", qualification, hot tag). Additive: the five
+    original forms and their replies are unchanged.
 
     Changes in 0.38.0 (#698, "Continue watching"): every `VideoLibrary` item gains `last_position_s` (the second
     the student last stopped at; null when the video was never started) and `last_watched_at`. New
@@ -992,7 +1009,7 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Course' }
               examples:
-                two: { value: { courses: [{ id: 3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a, name: AutoCAD, price_paise: 1500000 }, { id: 4d3c2b1a-9f8e-4e7d-8c6b-5a4f3e2d1c0b, name: SolidWorks, price_paise: 2000000 }] } }
+                two: { value: { courses: [{ id: 3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a, name: AutoCAD, short_name: AutoCAD, price_paise: 1500000, family: autocad, family_name: AutoCAD }, { id: 4d3c2b1a-9f8e-4e7d-8c6b-5a4f3e2d1c0b, name: SolidWorks, short_name: null, price_paise: 2000000, family: solidworks, family_name: SolidWorks }] } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
@@ -1464,6 +1481,9 @@ paths:
       summary: My classes
       description: |
         Every batch I am on, from `from` to `to` (default: the next 14 days, at most 62). Needs the Registered stage.
+        Each row carries the batch name and mode, and for an online or hybrid class whether it can be joined now
+        (`can_join`, `join_reason` fee_hold/cancelled/not_ready, `join_link`) and `starts_in_min`, the minutes from
+        now to the start (0 once it has started).
       x-status: live
       parameters:
         - name: from
@@ -1482,7 +1502,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Timetable' }
               examples:
-                one: { value: { from: '2026-12-01', to: '2026-12-14', classes: [{ date: '2026-12-01', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, start_time: '10:00', end_time: '12:00', faculty_name: Ravi, courses: [AutoCAD] }] } }
+                one: { value: { from: '2026-12-01', to: '2026-12-14', classes: [{ date: '2026-12-01', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, start_time: '10:00', end_time: '12:00', faculty_name: Ravi, courses: [AutoCAD], batch_name: 'CAD Mon-Wed-Fri', mode: hybrid, can_join: true, join_reason: null, join_link: 'https://meet.example.org/abc-defg-hij', starts_in_min: 15 }] } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1495,7 +1515,8 @@ paths:
       operationId: getToday
       summary: Today's classes
       description: |
-        Today's classes and the fee-hold flag (classes are closed while on hold).
+        Today's classes and the fee-hold flag (classes are closed while on hold). The class rows are `ClassItem`:
+        for an online or hybrid class, `can_join` is false with `join_reason` `fee_hold` while the fee is on hold.
       x-status: live
       parameters:
         - $ref: '#/components/parameters/AppVersion'
@@ -1508,9 +1529,66 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Today' }
               examples:
-                one: { value: { date: '2026-12-01', classes: [{ date: '2026-12-01', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, start_time: '10:00', end_time: '12:00', faculty_name: Ravi, courses: [AutoCAD] }], fee_hold: { on_hold: false, since: null } } }
+                one: { value: { date: '2026-12-01', classes: [{ date: '2026-12-01', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, start_time: '10:00', end_time: '12:00', faculty_name: Ravi, courses: [AutoCAD], batch_name: 'CAD Mon-Wed-Fri', mode: offline, can_join: false, join_reason: null, join_link: null, starts_in_min: 0 }], fee_hold: { on_hold: false, since: null } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/coins:
+    get:
+      tags: [me]
+      operationId: getMyCoins
+      summary: My coins, level and day streak
+      description: |
+        Pack 03. Coins are points, never money, and never touch fees, receipts or a wallet. The
+        ledger is append-only; the server computes balance and level (Bronze 0, Silver 100, Gold 250,
+        Platinum 500, Diamond 1000). The streak counts consecutive IST days with the daily quiz
+        answered fully right; today not answered yet keeps yesterday's run, a wrong answer breaks it.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CoinSummary' }
+              examples:
+                one: { value: { balance: 130, level: 2, level_name: Silver, next_level_points: 250, streak: { days: 3, today_answered: true, today_correct: true }, ledger: [{ id: 9b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d, reason: daily_quiz, points: 10, created_at: '2026-12-01T04:05:00Z' }] } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/leaderboard:
+    get:
+      tags: [me]
+      operationId: getMyLeaderboard
+      summary: This week's leaderboard in my batch
+      description: |
+        Pack 03. The current week (Monday 00:00 IST to Sunday) in my current batch: at most the top
+        20 with points, and `me` with my rank even at 0. Names are the students' names; no phone
+        number or fee figure is here.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Leaderboard' }
+              examples:
+                one: { value: { week_start: '2026-11-30', batch: { id: 6f708192-a3b4-4c5d-9e6f-708192a3b4c5, name: 'CAD Mon-Wed-Fri' }, rows: [{ rank: 1, name: Asha, points: 80, is_me: false }, { rank: 2, name: Ravi, points: 45, is_me: true }], me: { rank: 2, points: 45 } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -2025,6 +2103,44 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/community/media:
+    post:
+      tags: [community]
+      operationId: uploadCommunityMedia
+      summary: Upload one photo for a post
+      description: |
+        0.42.0. Multipart `file`: one JPEG or PNG, at most 5 MB, stored privately. Send the returned `id`
+        as `media_id` when creating the post. The photo stays unpublished until that post exists.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Stored.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommunityMediaUploaded' }
+              examples:
+                one: { value: { id: 8f900112-2334-4e5f-a6b7-c8d9e0f1a2b3, content_type: image/jpeg, size_bytes: 482113, url: 'https://files.example.org/community-media/x.jpg?token=t' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/community/groups:
     get:
       tags: [community]
@@ -2074,7 +2190,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunityFeed' }
               examples:
-                one: { value: { posts: [{ id: 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9, group_id: 1e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7, author: Asha · AutoCAD · Faridabad, mine: false, body: Which day suits everyone for a revision session?, created_at: '2026-12-01T10:00:00Z', comment_count: 2, reaction_count: 5, reacted: true, hidden: false, poll: { vote_count: 7, my_vote: null, options: [{ id: 4b5c6d7e-8f90-4a1b-b2c3-d4e5f6a7b8c9, label: Saturday, vote_count: 4 }, { id: 5c6d7e8f-9001-4b2c-83d4-e5f6a7b8c9d0, label: Sunday, vote_count: 3 }] } }], next: null } }
+                one: { value: { posts: [{ id: 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9, group_id: 1e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7, author: Asha · AutoCAD · Faridabad, mine: false, body: 'Which day suits everyone for a revision session?', created_at: '2026-12-01T10:00:00Z', comment_count: 2, reaction_count: 5, reacted: true, hidden: false, can_moderate: false, my_report: false, media: null, poll: { vote_count: 7, my_vote: null, options: [{ id: 4b5c6d7e-8f90-4a1b-b2c3-d4e5f6a7b8c9, label: Saturday, vote_count: 4 }, { id: 5c6d7e8f-9001-4b2c-83d4-e5f6a7b8c9d0, label: Sunday, vote_count: 3 }] } }], next: null } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2100,7 +2216,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/CommunityPostCreate' }
             examples:
-              one: { value: { body: Which day suits everyone for a revision session?, poll_options: [Saturday, Sunday] } }
+              one: { value: { body: 'Which day suits everyone for a revision session?', poll_options: [Saturday, Sunday] } }
       responses:
         '201':
           description: Posted.
@@ -2110,7 +2226,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CommunityPost' }
               examples:
-                one: { value: { id: 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9, group_id: 1e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7, author: Asha · AutoCAD · Faridabad, mine: true, body: Which day suits everyone for a revision session?, created_at: '2026-12-01T10:00:00Z', comment_count: 0, reaction_count: 0, reacted: false, hidden: false, poll: { vote_count: 0, my_vote: null, options: [{ id: 4b5c6d7e-8f90-4a1b-b2c3-d4e5f6a7b8c9, label: Saturday, vote_count: 0 }, { id: 5c6d7e8f-9001-4b2c-83d4-e5f6a7b8c9d0, label: Sunday, vote_count: 0 }] } } }
+                one: { value: { id: 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9, group_id: 1e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7, author: Asha · AutoCAD · Faridabad, mine: true, body: 'Which day suits everyone for a revision session?', created_at: '2026-12-01T10:00:00Z', comment_count: 0, reaction_count: 0, reacted: false, hidden: false, can_moderate: false, my_report: false, media: null, poll: { vote_count: 0, my_vote: null, options: [{ id: 4b5c6d7e-8f90-4a1b-b2c3-d4e5f6a7b8c9, label: Saturday, vote_count: 0 }, { id: 5c6d7e8f-9001-4b2c-83d4-e5f6a7b8c9d0, label: Sunday, vote_count: 0 }] } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ContentBlocked' }
@@ -2118,6 +2234,93 @@ paths:
         '409': { $ref: '#/components/responses/IdempotencyConflict' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/community/posts/{id}:
+    get:
+      tags: [community]
+      operationId: getCommunityPost
+      summary: One post
+      description: |
+        0.42.0. The post for the standalone post screen, with its photo, `my_report` and `can_moderate`.
+        A hidden post is not found unless I moderate its group or my own open report hid it (so I can undo it).
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommunityPost' }
+              examples:
+                one: { value: { id: 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9, group_id: 1e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7, author: Asha · AutoCAD · Faridabad, mine: false, body: 'Which day suits everyone for a revision session?', created_at: '2026-12-01T10:00:00Z', comment_count: 2, reaction_count: 5, reacted: true, hidden: false, can_moderate: false, my_report: false, media: null, poll: { vote_count: 7, my_vote: null, options: [{ id: 4b5c6d7e-8f90-4a1b-b2c3-d4e5f6a7b8c9, label: Saturday, vote_count: 4 }, { id: 5c6d7e8f-9001-4b2c-83d4-e5f6a7b8c9d0, label: Sunday, vote_count: 3 }] } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/community/posts/{id}/share:
+    post:
+      tags: [community]
+      operationId: shareCommunityPost
+      summary: A post's share link
+      description: |
+        0.42.0. The post's token and link, made once. The link carries no public view: opening it needs a
+        signed-in member of the post's group, through `GET /v1/community/shared/{token}`.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '201':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommunityShare' }
+              examples:
+                one: { value: { token: 9a0b1c2d-3e4f-4051-8a9b-0c1d2e3f4a5b, path: '/community/posts/3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9?share=9a0b1c2d-3e4f-4051-8a9b-0c1d2e3f4a5b', url: 'https://student.example.org/community/posts/3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9?share=9a0b1c2d-3e4f-4051-8a9b-0c1d2e3f4a5b' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/community/shared/{token}:
+    get:
+      tags: [community]
+      operationId: openSharedCommunityPost
+      summary: Open a shared post
+      description: |
+        0.42.0. A signed-in member of the post's group opens the link's post. Anything else is 404.
+      x-status: live
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommunityPost' }
+              examples:
+                one: { value: { id: 3a4b5c6d-7e8f-4091-a2b3-c4d5e6f7a8b9, group_id: 1e2f3a4b-5c6d-4e7f-8091-a2b3c4d5e6f7, author: Asha · AutoCAD · Faridabad, mine: false, body: 'Which day suits everyone for a revision session?', created_at: '2026-12-01T10:00:00Z', comment_count: 2, reaction_count: 5, reacted: true, hidden: false, can_moderate: false, my_report: false, media: null, poll: null } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -2309,6 +2512,34 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/CommunityConflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+    delete:
+      tags: [community]
+      operationId: withdrawCommunityReport
+      summary: Undo my report
+      description: |
+        0.42.0. Withdraws my open report. When no open report is left and a report hid the post, the post
+        returns to view; a post a moderator hid stays hidden. No open report of mine answers 404.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: Withdrawn.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommunityReportWithdrawn' }
+              examples:
+                one: { value: { id: 7e8f9001-1223-4d4e-a5f6-a7b8c9d0e1f2, hidden: false, withdrawn: true } }
+        '404': { $ref: '#/components/responses/NotFound' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
@@ -2596,6 +2827,9 @@ paths:
         hidden), with the price in paise
         read live from the price list, and the next batches per branch: start date, weekdays
         (0 = Sunday) and timings only. Never a faculty name or a seat count. Cached 2 minutes.
+        Since 0.39.0 (#695, with migration 20261231000126): a course lists the batches that name it
+        among 1 to 3 courses or that are in its course family, from 3 days ago (still joinable), full
+        batches left out, each with its `batch_id`.
       x-status: live
       security: []
       parameters:
@@ -2609,7 +2843,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PublicCourseList' }
               examples:
-                one: { value: { courses: [{ id: 0b9d7a6e-3c1f-4e2a-9b8c-7d6e5f4a3b2c, name: AutoCAD, price_paise: 1850000, summary: 2D and 3D drafting, duration: 3 months, next_batches: [{ branch_id: 1, branch: Faridabad, start_date: '2026-12-07', days: [1, 3, 5], start_time: '10:00', end_time: '12:00' }] }] } }
+                one: { value: { courses: [{ id: 0b9d7a6e-3c1f-4e2a-9b8c-7d6e5f4a3b2c, name: AutoCAD, short_name: AutoCAD, price_paise: 1850000, summary: 2D and 3D drafting, duration: 3 months, family: autocad, family_name: AutoCAD, next_batches: [{ branch_id: 1, branch: Faridabad, start_date: '2026-12-07', days: [1, 3, 5], start_time: '10:00', end_time: '12:00' }] }] } }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -2632,6 +2866,108 @@ paths:
               schema: { $ref: '#/components/schemas/PublicBranchList' }
               examples:
                 one: { value: { branches: [{ id: 1, name: Faridabad }, { id: 2, name: Pune }] } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/public/batches:
+    get:
+      tags: [public]
+      operationId: listPublicBatches
+      summary: Batches people can still join (no sign-in)
+      description: |
+        The same list the website shows under "Batches you can still join" (#695): real batches starting
+        from 3 days ago (still joinable) to 30 days ahead, offline or hybrid, each in one of 15 course
+        families, and each centre's regular weekly timings for weeks with no batch yet (`projected: true`,
+        "Regular timing": no batch id and no seat, fill or demand badge). Every number is a real count
+        (seats from the roster, enquiries, admissions); `seats_left` only at 3 or fewer free seats,
+        `asked_today` only from 3 enquiries. Never a faculty name, a batch name or anyone on a roster.
+        Switch `website_batches` not on: `enabled` false and no items. Cached 1 minute.
+      x-status: live
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+        - name: family
+          in: query
+          required: false
+          description: One family's batches, by its slug (see `families`).
+          schema: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', maxLength: 40 }
+        - name: branch_id
+          in: query
+          required: false
+          description: One centre's batches.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicBatchFeed' }
+              examples:
+                one:
+                  value:
+                    enabled: true
+                    version: 12
+                    built_at: '2026-11-25T09:05:00Z'
+                    window: { from: '2026-11-22', to: '2026-12-25' }
+                    items:
+                      - { batch_id: 0b9d7a6e-3c1f-4e2a-9b8c-7d6e5f4a3b2c, projected: false, family: solidworks, family_name: SolidWorks, centre_id: 2, centre: Pune, start_date: '2026-11-23', joining_closes: '2026-11-26', days: [1, 2, 3, 4, 5], start_time: '11:00', end_time: '13:00', mode: offline, created_at: '2026-11-20T06:10:00Z', is_new: false, full: false, filling: true, seats_left: 2 }
+                      - { batch_id: null, projected: true, label: Regular timing, family: solidworks, family_name: SolidWorks, centre_id: 2, centre: Pune, start_date: '2026-11-30', days: [1, 2, 3, 4, 5], start_time: '11:00', end_time: '13:00', mode: offline }
+                    families: [{ slug: solidworks, name: SolidWorks, default_course_id: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f }]
+                    demand: { solidworks: { asked_today: 4, admissions_this_week: 6, admissions_last_week: 9 } }
+                    totals: { admissions_this_week: 40, admissions_last_week: 91 }
+                off: { value: { enabled: false, version: 0, built_at: null, window: null, items: [], families: [], demand: {}, totals: null } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/public/videos:
+    get:
+      tags: [public]
+      operationId: listPublicVideos
+      summary: The website's videos, for the app (no sign-in)
+      description: |
+        The video library Marketing keeps in Website > Content (#697): student stories, placement and
+        course videos, YouTube Shorts and Instagram reels, in the website's order (pinned first). Filter
+        by tag (e.g. story, placement), course family or branch. Title, caption, poster and links only.
+        Switch `website_content` not on: `enabled` false and no videos. Cached 1 minute.
+      x-status: live
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+        - name: tag
+          in: query
+          required: false
+          description: One tag, e.g. story or placement.
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,29}$' }
+        - name: family
+          in: query
+          required: false
+          description: One course family slug (see /v1/public/batches families).
+          schema: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', maxLength: 40 }
+        - name: branch_id
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicVideoList' }
+              examples:
+                one:
+                  value:
+                    enabled: true
+                    version: 3
+                    built_at: '2026-11-25T10:20:00Z'
+                    videos:
+                      - { id: 6f1d2c3b-4a5e-4f60-8b7c-1d2e3f4a5b6c, platform: youtube, video_id: AbCdEfGhIjK, is_short: true, title: From ITI to CNC programmer, caption: null, poster_url: 'https://i.ytimg.com/vi/AbCdEfGhIjK/oar2.jpg', url: 'https://www.youtube.com/shorts/AbCdEfGhIjK', embed_url: 'https://www.youtube-nocookie.com/embed/AbCdEfGhIjK', tags: [story], families: [cnc-turning], centre_ids: [1], pinned: true }
+                off: { value: { enabled: false, version: 0, built_at: null, videos: [] } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -2751,7 +3087,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/QuizList' }
               examples:
-                one: { value: { quizzes: [{ id: 1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e, kind: course_suggestion, title: Which course suits me?, description: null, questions: 5 }] } }
+                one: { value: { quizzes: [{ id: 1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e, kind: course_suggestion, title: 'Which course suits me?', description: null, questions: 5 }] } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
@@ -2775,7 +3111,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Quiz' }
               examples:
-                one: { value: { id: 1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e, kind: course_suggestion, title: Which course suits me?, description: null, questions: [{ id: 2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f, prompt: What do you enjoy most?, options: [{ key: a, label: Drawing machine parts }, { key: b, label: Running machines }] }] } }
+                one: { value: { id: 1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e, kind: course_suggestion, title: 'Which course suits me?', description: null, questions: [{ id: 2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f, prompt: 'What do you enjoy most?', options: [{ key: a, label: Drawing machine parts }, { key: b, label: Running machines }] }] } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3285,7 +3621,9 @@ paths:
         Course videos of my courses, by course and module, and the recordings of my own batches. Each one
         has `views_left` and, when it cannot be played now, `locked_reason` (`FEE_PENDING`,
         `NOT_YOUR_COURSE`, `ACCESS_ENDED`, `NO_VIEWS_LEFT`). 0.38.0: each one also has `last_position_s`,
-        the second I last stopped at (null when I never started it), and `last_watched_at`.
+        the second I last stopped at (null when I never started it), and `last_watched_at`. 0.42.0:
+        `access_ends_on` is the date access ends (course end plus the six-month rule), null while the course
+        has no end date.
       x-status: live
       parameters:
         - $ref: '#/components/parameters/AppVersion'
@@ -3298,7 +3636,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/VideoLibrary' }
               examples:
-                one: { value: { videos: [{ id: 3f0c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, kind: course, title: 'Sketch basics', course: { id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, name: AutoCAD }, module_name: 'Module 1', batch_id: null, duration_s: 1800, views_left: 1, locked_reason: null, last_position_s: 250, last_watched_at: '2026-11-25T09:40:00+00:00' }] } }
+                one: { value: { videos: [{ id: 3f0c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, kind: course, title: 'Sketch basics', course: { id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, name: AutoCAD }, module_name: 'Module 1', batch_id: null, duration_s: 1800, views_left: 1, locked_reason: null, access_ends_on: '2027-06-30', last_position_s: 250, last_watched_at: '2026-11-25T09:40:00+00:00' }] } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
@@ -3328,7 +3666,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/VideoLibrary' }
               examples:
-                one: { value: { videos: [{ id: 3f0c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, kind: course, title: 'Sketch basics', course: { id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, name: AutoCAD }, module_name: 'Module 1', batch_id: null, duration_s: 1800, views_left: 0, locked_reason: null, last_position_s: 250, last_watched_at: '2026-11-25T09:40:00+00:00' }] } }
+                one: { value: { videos: [{ id: 3f0c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, kind: course, title: 'Sketch basics', course: { id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, name: AutoCAD }, module_name: 'Module 1', batch_id: null, duration_s: 1800, views_left: 0, locked_reason: null, access_ends_on: '2027-06-30', last_position_s: 250, last_watched_at: '2026-11-25T09:40:00+00:00' }] } }
                 none: { value: { videos: [] } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -3596,6 +3934,8 @@ paths:
       summary: My test scores
       description: |
         Every test of mine with its marks, each course score (the average of my test percentages) and one overall score. A test I was absent for is left out of the scores.
+        0.42.0: `tests_taken` and `tests_planned` draw "3 of 6"; `courses[].tests_planned` does the same per course;
+        `upcoming` lists planned tests dated today or later with no mark yet.
       x-status: live
       parameters:
         - $ref: '#/components/parameters/AppVersion'
@@ -3608,7 +3948,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TestScores' }
               examples:
-                one: { value: { overall_pct: 80, courses: [{ course_id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, name: AutoCAD, score_pct: 80, tests: 3 }], tests: [{ test_id: 7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, course_id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, module_name: 'Module 1', test_date: '2026-11-10', max_marks: 50, marks: 40, absent: false, pct: 80 }] } }
+                one: { value: { tests_taken: 3, tests_planned: 6, overall_pct: 80, courses: [{ course_id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, name: AutoCAD, score_pct: 80, tests: 3, tests_planned: 6 }], tests: [{ test_id: 7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, course_id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, module_name: 'Module 1', test_date: '2026-11-10', max_marks: 50, marks: 40, absent: false, pct: 80 }], upcoming: [{ test_id: 8a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, course_id: 5a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, course_name: AutoCAD, module_name: 'Module 4', test_date: '2026-12-08', max_marks: 50 }] } }
         '409':
           description: 'NOT_LINKED: scores show once the account is linked to an admission.'
           headers:
@@ -3680,6 +4020,42 @@ paths:
               schema: { $ref: '#/components/schemas/InterviewPackLink' }
               examples:
                 one: { value: { url: 'https://files.example.org/interview-packs/x.pdf?token=t', expires_in: 300 } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '403':
+          description: 'NOT_ELIGIBLE: interview prep opens once the student is registered (or an alumnus).'
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                one: { value: { code: NOT_ELIGIBLE, message: "Interview prep opens once you are a registered student.", details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/interview-packs/{id}/download:
+    get:
+      tags: [learning]
+      operationId: downloadInterviewPack
+      summary: Keep a pack for offline reading
+      description: |
+        0.42.0. A signed link to the PDF that works for 24 hours, for the app's "Save for offline" button.
+        The file stays inside the app: there is no public copy and no export.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterviewPackLink' }
+              examples:
+                one: { value: { url: 'https://files.example.org/interview-packs/x.pdf?token=t', expires_in: 86400 } }
         '404': { $ref: '#/components/responses/NotFound' }
         '403':
           description: 'NOT_ELIGIBLE: interview prep opens once the student is registered (or an alumnus).'
@@ -3793,7 +4169,8 @@ paths:
       operationId: listMockRoles
       summary: Roles with a mock quiz
       description: |
-        The job roles I can take a timed mock quiz for.
+        The job roles I can take a timed mock quiz for, with the number of questions, the minutes allowed,
+        how many attempts I have made and my last submitted attempt. 0.42.0.
       x-status: live
       parameters:
         - $ref: '#/components/parameters/AppVersion'
@@ -3806,7 +4183,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MockRoles' }
               examples:
-                one: { value: { roles: [{ id: 2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d, name: CNC Programmer }] } }
+                one: { value: { roles: [{ id: 2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d, name: CNC Programmer, question_count: 10, minutes: 15, attempts: 1, last_attempt: { id: 4d5e6f70-8192-4a0b-9c1d-2e3f4a5b6c7d, score: 7, max_score: 10, pct: 70, submitted_at: '2026-11-20T10:15:00.000Z' } }] } }
         '403':
           description: 'NOT_ELIGIBLE: interview prep opens once the student is registered (or an alumnus).'
           headers:
@@ -3860,6 +4237,43 @@ paths:
               examples:
                 one: { value: { code: NOT_ELIGIBLE, message: "Interview prep opens once you are a registered student.", details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/quizzes/mock/attempts/{id}:
+    get:
+      tags: [learning]
+      operationId: getMockAttempt
+      summary: A submitted mock result
+      description: |
+        0.42.0. My own submitted attempt: the score, every question and the right answer, with the option I chose.
+        An attempt still open answers 409 `NOT_SUBMITTED` (the answers would be a cheat sheet).
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: OK.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockAttempt' }
+              examples:
+                one: { value: { id: 4d5e6f70-8192-4a0b-9c1d-2e3f4a5b6c7d, title: 'Mock quiz: CNC Programmer', role: { id: 2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d, name: CNC Programmer }, score: 7, max_score: 10, pct: 70, state: submitted, submitted_at: '2026-11-20T10:15:00.000Z', deadline_at: '2026-11-20T10:15:00.000Z', questions: [{ id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d, prompt: 'Which view shows the top of a part?', options: [{ key: a, text: Plan }, { key: b, text: Elevation }], answer: b, chosen: b, correct: true }] } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 'NOT_SUBMITTED: the attempt is still open.'
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                one: { value: { code: NOT_SUBMITTED, message: "Submit the quiz first.", details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -4493,9 +4907,74 @@ components:
                     amount_paise: { type: integer, minimum: 0 }
                     receipt_number: { oneOf: [{ type: 'null' }, { type: string }] }
 
+    CoinSummary:
+      type: object
+      required: [balance, level, level_name, next_level_points, streak, ledger]
+      additionalProperties: false
+      properties:
+        balance: { type: integer, minimum: 0 }
+        level: { type: integer, minimum: 1 }
+        level_name: { type: string, enum: [Bronze, Silver, Gold, Platinum, Diamond] }
+        next_level_points: { oneOf: [{ type: 'null' }, { type: integer, minimum: 0 }] }
+        streak:
+          type: object
+          required: [days, today_answered, today_correct]
+          additionalProperties: false
+          properties:
+            days: { type: integer, minimum: 0 }
+            today_answered: { type: boolean }
+            today_correct: { type: boolean }
+        ledger:
+          type: array
+          items:
+            type: object
+            required: [id, reason, points, created_at]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              reason: { type: string, enum: [daily_quiz, mock_quiz, attendance, best_answer, referral] }
+              points: { type: integer, minimum: 1 }
+              created_at: { type: string, format: date-time }
+
+    Leaderboard:
+      type: object
+      required: [week_start, batch, rows, me]
+      additionalProperties: false
+      properties:
+        week_start: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+        batch:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [id, name]
+              additionalProperties: false
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [rank, name, points, is_me]
+            additionalProperties: false
+            properties:
+              rank: { type: integer, minimum: 1 }
+              name: { type: string }
+              points: { type: integer, minimum: 0 }
+              is_me: { type: boolean }
+        me:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [rank, points]
+              additionalProperties: false
+              properties:
+                rank: { type: integer, minimum: 1 }
+                points: { type: integer, minimum: 0 }
+
     Admission:
       type: object
-      required: [admission_number, name, courses, branch, paid_figures, total_fees_paise, remaining_due_paise, plan]
+      required: [admission_number, name, courses, branch, date_of_admission, email, batch, paid_figures, total_fees_paise, remaining_due_paise, plan]
       additionalProperties: false
       properties:
         admission_number: { type: string }
@@ -4508,6 +4987,19 @@ components:
           properties:
             id: { type: integer }
             name: { type: string }
+        date_of_admission: { oneOf: [{ type: 'null' }, { type: string, format: date }], description: '0.42.0. Null when the Scheduler has no date on the admission.' }
+        email: { oneOf: [{ type: 'null' }, { type: string }], description: '0.42.0. The student app registration email; null for a centre-made or old-portal admission with no registration.' }
+        batch:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [id, name, start_date, end_date]
+              additionalProperties: false
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+                start_date: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+                end_date: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
         paid_figures: { type: string, enum: [current, legacy] }
         total_fees_paise: { type: integer, minimum: 0 }
         total_paid_paise: { type: integer, minimum: 0, description: Absent when paid_figures is legacy. }
@@ -4615,12 +5107,15 @@ components:
 
     Course:
       type: object
-      required: [id, name, price_paise]
+      required: [id, name, short_name, price_paise, family, family_name]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        short_name: { oneOf: [{ type: 'null' }, { type: string }], description: 'A short label for the long-course card; null means use name.' }
         price_paise: { type: integer, minimum: 0 }
+        family: { oneOf: [{ type: 'null' }, { type: string }], description: 'The course family slug (0.42.0), null when the course is in no family.' }
+        family_name: { oneOf: [{ type: 'null' }, { type: string }] }
 
     Undertaking:
       type: object
@@ -4698,7 +5193,7 @@ components:
 
     ClassItem:
       type: object
-      required: [date, batch_id, start_time, end_time, faculty_name, courses]
+      required: [date, batch_id, start_time, end_time, faculty_name, courses, batch_name, mode, can_join, join_reason, join_link, starts_in_min]
       additionalProperties: false
       properties:
         date: { type: string, format: date }
@@ -4707,6 +5202,12 @@ components:
         end_time: { oneOf: [{ type: 'null' }, { type: string }] }
         faculty_name: { oneOf: [{ type: 'null' }, { type: string }] }
         courses: { type: array, items: { type: string } }
+        batch_name: { oneOf: [{ type: 'null' }, { type: string }] }
+        mode: { type: string, enum: [offline, online, hybrid], description: '0.42.0.' }
+        can_join: { type: boolean, description: '0.42.0. True only for an online or hybrid class whose Meet link may be used now.' }
+        join_reason: { oneOf: [{ type: 'null' }, { type: string, enum: [fee_hold, cancelled, not_ready] }] }
+        join_link: { oneOf: [{ type: 'null' }, { type: string }], description: 'The Meet link, null unless can_join.' }
+        starts_in_min: { oneOf: [{ type: 'null' }, { type: integer, minimum: 0 }], description: 'Minutes from now to the start; 0 once it has started.' }
 
     Timetable:
       type: object
@@ -4913,7 +5414,7 @@ components:
 
     CommunityPost:
       type: object
-      required: [id, group_id, author, mine, body, created_at, comment_count, reaction_count, reacted, hidden, poll]
+      required: [id, group_id, author, mine, body, created_at, comment_count, reaction_count, reacted, hidden, can_moderate, my_report, media, poll]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -4926,6 +5427,17 @@ components:
         reaction_count: { type: integer, minimum: 0 }
         reacted: { type: boolean }
         hidden: { type: boolean, description: 'Only moderators ever see a hidden post.' }
+        can_moderate: { type: boolean, description: '0.42.0. I moderate this post''s group; show hide/restore/warn here.' }
+        my_report: { type: boolean, description: '0.42.0. My report on this post is open; show Undo report.' }
+        media:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [id, url]
+              additionalProperties: false
+              properties:
+                id: { type: string, format: uuid }
+                url: { oneOf: [{ type: 'null' }, { type: string }], description: 'A one-hour signed link; null when it could not be made just now.' }
         poll: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/CommunityPoll' }] }
 
     CommunityFeed:
@@ -4943,6 +5455,35 @@ components:
       properties:
         body: { type: string, minLength: 1, maxLength: 2000 }
         poll_options: { type: array, minItems: 2, maxItems: 6, items: { type: string, minLength: 1, maxLength: 120 } }
+        media_id: { type: string, format: uuid, description: '0.42.0. The id from POST /v1/community/media; one photo per post.' }
+
+    CommunityMediaUploaded:
+      type: object
+      required: [id, content_type, size_bytes, url]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        content_type: { type: string, enum: [image/jpeg, image/png] }
+        size_bytes: { type: integer, minimum: 1, maximum: 5242880 }
+        url: { oneOf: [{ type: 'null' }, { type: string }] }
+
+    CommunityShare:
+      type: object
+      required: [token, path, url]
+      additionalProperties: false
+      properties:
+        token: { type: string, format: uuid }
+        path: { type: string, description: 'The app path, with the token; prefix your own web origin.' }
+        url: { oneOf: [{ type: 'null' }, { type: string }], description: 'Full link when a student web origin is configured.' }
+
+    CommunityReportWithdrawn:
+      type: object
+      required: [id, hidden, withdrawn]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        hidden: { type: boolean, description: 'True while another open report or a moderator keeps the post hidden.' }
+        withdrawn: { type: boolean }
 
     CommunityComment:
       type: object
@@ -5102,14 +5643,17 @@ components:
           type: array
           items:
             type: object
-            required: [id, name, price_paise, summary, duration, next_batches]
+            required: [id, name, short_name, price_paise, summary, duration, family, family_name, next_batches]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
               name: { type: string }
+              short_name: { oneOf: [{ type: 'null' }, { type: string }] }
               price_paise: { type: integer, minimum: 0 }
               summary: { oneOf: [{ type: 'null' }, { type: string }] }
               duration: { oneOf: [{ type: 'null' }, { type: string }] }
+              family: { oneOf: [{ type: 'null' }, { type: string }] }
+              family_name: { oneOf: [{ type: 'null' }, { type: string }] }
               next_batches:
                 type: array
                 items:
@@ -5117,12 +5661,115 @@ components:
                   required: [branch_id, branch, start_date, days, start_time, end_time]
                   additionalProperties: false
                   properties:
+                    batch_id: { type: string, format: uuid, description: 'Since 0.39.0 (migration 20261231000126).' }
                     branch_id: { type: integer }
                     branch: { oneOf: [{ type: 'null' }, { type: string }] }
                     start_date: { type: string, format: date }
                     days: { type: array, items: { type: integer, minimum: 0, maximum: 6 } }
                     start_time: { oneOf: [{ type: 'null' }, { type: string }] }
                     end_time: { oneOf: [{ type: 'null' }, { type: string }] }
+
+    PublicBatchFeed:
+      type: object
+      required: [enabled, version, built_at, window, items, families, demand, totals]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean, description: 'false while the switch website_batches is not on: no items.' }
+        version: { type: integer, minimum: 0 }
+        built_at: { oneOf: [{ type: 'null' }, { type: string, format: date-time }] }
+        window:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [from, to]
+              additionalProperties: false
+              properties:
+                from: { type: string, format: date }
+                to: { type: string, format: date }
+        items:
+          type: array
+          items:
+            type: object
+            required: [batch_id, projected, family, family_name, centre_id, centre, start_date, days, start_time, end_time, mode]
+            additionalProperties: false
+            properties:
+              batch_id: { oneOf: [{ type: 'null' }, { type: string, format: uuid }], description: null for a regular timing. }
+              projected: { type: boolean, description: 'true = a regular timing of the centre for a week with no batch yet (Regular timing).' }
+              label: { type: string, description: 'Regular timing (projected rows only).' }
+              family: { type: string }
+              family_name: { type: string }
+              centre_id: { type: integer }
+              centre: { oneOf: [{ type: 'null' }, { type: string }] }
+              start_date: { type: string, format: date }
+              joining_closes: { type: string, format: date, description: 'The last day to join: the start date plus 3 days (real batches only).' }
+              days: { type: array, items: { type: integer, minimum: 0, maximum: 6 }, description: 0 = Sunday. }
+              start_time: { oneOf: [{ type: 'null' }, { type: string }] }
+              end_time: { oneOf: [{ type: 'null' }, { type: string }] }
+              mode: { type: string, enum: [offline, hybrid] }
+              created_at: { oneOf: [{ type: 'null' }, { type: string, format: date-time }] }
+              is_new: { type: boolean }
+              full: { type: boolean }
+              filling: { type: boolean, description: At least half the seats taken (setting). }
+              seats_left: { oneOf: [{ type: 'null' }, { type: integer, minimum: 1 }], description: Only at 3 or fewer free seats (setting). }
+        families:
+          type: array
+          items:
+            type: object
+            required: [slug, name, default_course_id]
+            additionalProperties: false
+            properties:
+              slug: { type: string }
+              name: { type: string }
+              default_course_id: { oneOf: [{ type: 'null' }, { type: string, format: uuid }] }
+        demand:
+          type: object
+          description: Per family slug. Counts only.
+          additionalProperties:
+            type: object
+            required: [asked_today, admissions_this_week, admissions_last_week]
+            additionalProperties: false
+            properties:
+              asked_today: { oneOf: [{ type: 'null' }, { type: integer, minimum: 0 }], description: Enquiries naming the courses of the family today (IST); null under 3. }
+              admissions_this_week: { type: integer, minimum: 0 }
+              admissions_last_week: { type: integer, minimum: 0 }
+        totals:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [admissions_this_week, admissions_last_week]
+              additionalProperties: false
+              properties:
+                admissions_this_week: { type: integer, minimum: 0 }
+                admissions_last_week: { type: integer, minimum: 0 }
+
+    PublicVideoList:
+      type: object
+      required: [enabled, version, built_at, videos]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean, description: 'false while the switch website_content is not on: no videos.' }
+        version: { type: integer, minimum: 0 }
+        built_at: { oneOf: [{ type: 'null' }, { type: string, format: date-time }] }
+        videos:
+          type: array
+          items:
+            type: object
+            required: [id, platform, video_id, is_short, title, caption, poster_url, url, embed_url, tags, families, centre_ids, pinned]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              platform: { type: string, enum: [youtube, instagram] }
+              video_id: { type: string }
+              is_short: { type: boolean }
+              title: { type: string }
+              caption: { oneOf: [{ type: 'null' }, { type: string }] }
+              poster_url: { oneOf: [{ type: 'null' }, { type: string }] }
+              url: { type: string }
+              embed_url: { type: string }
+              tags: { type: array, items: { type: string } }
+              families: { type: array, items: { type: string } }
+              centre_ids: { type: array, items: { type: integer } }
+              pinned: { type: boolean }
 
     PublicBranchList:
       type: object
@@ -5148,7 +5795,12 @@ components:
         phone: { type: string, minLength: 10, maxLength: 20, description: 'Any spacing, with or without +91.' }
         course_id: { type: string, format: uuid }
         location_id: { type: integer, minimum: 1 }
-        form_type: { type: string, enum: [counselling, callback, blog_callback, pricing_unlock, company] }
+        form_type: { type: string, enum: [counselling, callback, blog_callback, pricing_unlock, company, seat_request, demo_class, centre_visit] }
+        batch_id: { type: string, format: uuid, description: 'Seat-request forms: the batch the person wants (#696).' }
+        preferred_slot: { type: string, enum: [morning, afternoon, evening, weekend, other], description: 'Seat-request forms: when they prefer to attend.' }
+        start_when: { type: string, enum: [this_week, next_week, this_month, not_sure], description: 'Seat-request forms: when they can start. this_week tags the lead can start this week.' }
+        qualification: { type: string, enum: ['10th', '12th', iti, diploma, btech, other], description: 'Seat-request forms: their highest qualification.' }
+        preferred_date: { type: string, format: date, description: 'Demo class or centre visit: the day they want to come.' }
         message: { type: string, maxLength: 1000 }
         page: { type: string, maxLength: 300, description: 'The page path the form was on, for example /pricing.' }
         utm_source: { type: string, maxLength: 100 }
@@ -5725,7 +6377,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, kind, title, course, module_name, batch_id, duration_s, views_left, locked_reason, last_position_s, last_watched_at]
+            required: [id, kind, title, course, module_name, batch_id, duration_s, views_left, locked_reason, access_ends_on, last_position_s, last_watched_at]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
@@ -5745,6 +6397,9 @@ components:
               duration_s: { oneOf: [{ type: 'null' }, { type: integer }] }
               views_left: { type: integer, minimum: 0 }
               locked_reason: { oneOf: [{ type: 'null' }, { type: string, enum: [FEE_PENDING, NOT_YOUR_COURSE, ACCESS_ENDED, NO_VIEWS_LEFT, NOT_LINKED] }] }
+              access_ends_on:
+                oneOf: [{ type: 'null' }, { type: string, format: date }]
+                description: The last date access is open (0.42.0). Null while the course has no end date.
               last_position_s:
                 oneOf: [{ type: 'null' }, { type: integer, minimum: 0 }]
                 description: The second the student last stopped this video at (0.38.0, #698). Null when never started.
@@ -5839,21 +6494,24 @@ components:
 
     TestScores:
       type: object
-      required: [overall_pct, courses, tests]
+      required: [tests_taken, tests_planned, overall_pct, courses, tests, upcoming]
       additionalProperties: false
       properties:
+        tests_taken: { type: integer, minimum: 0 }
+        tests_planned: { type: integer, minimum: 0 }
         overall_pct: { oneOf: [{ type: 'null' }, { type: number }] }
         courses:
           type: array
           items:
             type: object
-            required: [course_id, name, score_pct, tests]
+            required: [course_id, name, score_pct, tests, tests_planned]
             additionalProperties: false
             properties:
               course_id: { type: string, format: uuid }
               name: { oneOf: [{ type: 'null' }, { type: string }] }
               score_pct: { oneOf: [{ type: 'null' }, { type: number }] }
               tests: { type: integer, minimum: 0 }
+              tests_planned: { type: integer, minimum: 0 }
         tests:
           type: array
           items:
@@ -5869,6 +6527,19 @@ components:
               marks: { oneOf: [{ type: 'null' }, { type: number }] }
               absent: { type: boolean }
               pct: { oneOf: [{ type: 'null' }, { type: number }] }
+        upcoming:
+          type: array
+          items:
+            type: object
+            required: [test_id, course_id, course_name, module_name, test_date, max_marks]
+            additionalProperties: false
+            properties:
+              test_id: { type: string, format: uuid }
+              course_id: { type: string, format: uuid }
+              course_name: { oneOf: [{ type: 'null' }, { type: string }] }
+              module_name: { type: string }
+              test_date: { type: string, format: date }
+              max_marks: { type: number }
 
     InterviewPacks:
       type: object
@@ -5961,11 +6632,26 @@ components:
           type: array
           items:
             type: object
-            required: [id, name]
+            required: [id, name, question_count, minutes, attempts, last_attempt]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
               name: { type: string }
+              question_count: { type: integer, minimum: 0 }
+              minutes: { type: integer, minimum: 1 }
+              attempts: { type: integer, minimum: 0 }
+              last_attempt:
+                oneOf:
+                  - { type: 'null' }
+                  - type: object
+                    required: [id, score, max_score, pct, submitted_at]
+                    additionalProperties: false
+                    properties:
+                      id: { type: string, format: uuid }
+                      score: { type: integer, minimum: 0 }
+                      max_score: { type: integer, minimum: 0 }
+                      pct: { oneOf: [{ type: 'null' }, { type: number }] }
+                      submitted_at: { type: string, format: date-time }
 
     MockStart:
       type: object
@@ -5998,6 +6684,49 @@ components:
                   properties:
                     key: { type: string }
                     text: { type: string }
+
+    MockAttempt:
+      type: object
+      required: [id, title, role, score, max_score, pct, state, submitted_at, deadline_at, questions]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        role:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [id, name]
+              additionalProperties: false
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+        score: { type: integer, minimum: 0 }
+        max_score: { type: integer, minimum: 0 }
+        pct: { oneOf: [{ type: 'null' }, { type: number }] }
+        state: { type: string, enum: [submitted, late] }
+        submitted_at: { type: string, format: date-time }
+        deadline_at: { oneOf: [{ type: 'null' }, { type: string, format: date-time }] }
+        questions:
+          type: array
+          items:
+            type: object
+            required: [id, prompt, options, answer, chosen, correct]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              prompt: { type: string }
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [key, text]
+                  properties:
+                    key: { type: string }
+                    text: { type: string }
+              answer: { type: string }
+              chosen: { oneOf: [{ type: 'null' }, { type: string }] }
+              correct: { type: boolean }
 
     OnlineClasses:
       type: object
@@ -6239,6 +6968,9 @@ components:
         name: Aman Verma
         courses: [AutoCAD, SolidWorks]
         branch: { id: 1, name: Faridabad }
+        date_of_admission: '2026-01-12'
+        email: aman@example.com
+        batch: { id: 6f708192-a3b4-4c5d-9e6f-708192a3b4c5, name: 'CAD Mon-Wed-Fri', start_date: '2026-01-19', end_date: null }
         paid_figures: current
         total_fees_paise: 100000
         total_paid_paise: 40000
@@ -6253,6 +6985,9 @@ components:
         name: Neha Singh
         courses: [CATIA]
         branch: { id: 2, name: Pune }
+        date_of_admission: null
+        email: null
+        batch: null
         paid_figures: legacy
         total_fees_paise: 100000
         remaining_due_paise: 20000
@@ -6297,7 +7032,7 @@ components:
         father_name: null
         father_phone: null
         id_type: null
-        courses: [{ id: 3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a, name: AutoCAD, price_paise: 1500000 }]
+        courses: [{ id: 3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a, name: AutoCAD, short_name: AutoCAD, price_paise: 1500000, family: autocad, family_name: AutoCAD }]
         total_paise: 1500000
         undertaking: { version: 1, video_started_at: null, video_completed_at: null, terms_accepted: [] }
         id_document: null
@@ -6314,9 +7049,9 @@ components:
     ConsentRequestsOne:
       value:
         requests:
-          - { id: 3f2e1d0c-9b8a-4f7e-8d5c-4b3a2f1e0d9c, company_name: Example Tools Pvt Ltd, job_title: CNC Programmer, question: May this company see your profile?, text_version: 1, status: pending, expires_at: '2026-12-12T09:00:00Z' }
+          - { id: 3f2e1d0c-9b8a-4f7e-8d5c-4b3a2f1e0d9c, company_name: Example Tools Pvt Ltd, job_title: CNC Programmer, question: 'May this company see your profile?', text_version: 1, status: pending, expires_at: '2026-12-12T09:00:00Z' }
     ConsentRequestAnswered:
-      value: { id: 3f2e1d0c-9b8a-4f7e-8d5c-4b3a2f1e0d9c, company_name: Example Tools Pvt Ltd, job_title: CNC Programmer, question: May this company see your profile?, text_version: 1, status: 'yes', expires_at: '2026-12-12T09:00:00Z' }
+      value: { id: 3f2e1d0c-9b8a-4f7e-8d5c-4b3a2f1e0d9c, company_name: Example Tools Pvt Ltd, job_title: CNC Programmer, question: 'May this company see your profile?', text_version: 1, status: 'yes', expires_at: '2026-12-12T09:00:00Z' }
     ErrorValidation:
       value: { code: VALIDATION_FAILED, message: The request is not valid., details: { issues: [{ path: language, message: 'Expected "en" or "hi".' }] }, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
     ErrorKeyMissing:

@@ -13,6 +13,7 @@ part of openapi.api;
 class PublicCourseListCoursesInnerNextBatchesInner {
   /// Returns a new [PublicCourseListCoursesInnerNextBatchesInner] instance.
   PublicCourseListCoursesInnerNextBatchesInner({
+    this.batchId,
     required this.branchId,
     required this.branch,
     required this.startDate,
@@ -20,6 +21,15 @@ class PublicCourseListCoursesInnerNextBatchesInner {
     required this.startTime,
     required this.endTime,
   });
+
+  /// Since 0.39.0 (migration 20261231000126).
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  String? batchId;
 
   int branchId;
 
@@ -35,6 +45,7 @@ class PublicCourseListCoursesInnerNextBatchesInner {
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is PublicCourseListCoursesInnerNextBatchesInner &&
+    other.batchId == batchId &&
     other.branchId == branchId &&
     other.branch == branch &&
     other.startDate == startDate &&
@@ -45,6 +56,7 @@ class PublicCourseListCoursesInnerNextBatchesInner {
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (batchId == null ? 0 : batchId!.hashCode) +
     (branchId.hashCode) +
     (branch == null ? 0 : branch!.hashCode) +
     (startDate.hashCode) +
@@ -53,10 +65,15 @@ class PublicCourseListCoursesInnerNextBatchesInner {
     (endTime == null ? 0 : endTime!.hashCode);
 
   @override
-  String toString() => 'PublicCourseListCoursesInnerNextBatchesInner[branchId=$branchId, branch=$branch, startDate=$startDate, days=$days, startTime=$startTime, endTime=$endTime]';
+  String toString() => 'PublicCourseListCoursesInnerNextBatchesInner[batchId=$batchId, branchId=$branchId, branch=$branch, startDate=$startDate, days=$days, startTime=$startTime, endTime=$endTime]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+    if (this.batchId != null) {
+      json[r'batch_id'] = this.batchId;
+    } else {
+      json[r'batch_id'] = null;
+    }
       json[r'branch_id'] = this.branchId;
     if (this.branch != null) {
       json[r'branch'] = this.branch;
@@ -102,6 +119,7 @@ class PublicCourseListCoursesInnerNextBatchesInner {
       }());
 
       return PublicCourseListCoursesInnerNextBatchesInner(
+        batchId: mapValueOfType<String>(json, r'batch_id'),
         branchId: mapValueOfType<int>(json, r'branch_id')!,
         branch: mapValueOfType<String>(json, r'branch'),
         startDate: mapDateTime(json, r'start_date', r'')!,

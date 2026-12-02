@@ -16,7 +16,7 @@ class MockRoles {
     this.roles = const [],
   });
 
-  List<BatchOptionCourse> roles;
+  List<MockRolesRolesInner> roles;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is MockRoles &&
@@ -53,7 +53,7 @@ class MockRoles {
       }());
 
       return MockRoles(
-        roles: BatchOptionCourse.listFromJson(json[r'roles']),
+        roles: MockRolesRolesInner.listFromJson(json[r'roles']),
       );
     }
     return null;

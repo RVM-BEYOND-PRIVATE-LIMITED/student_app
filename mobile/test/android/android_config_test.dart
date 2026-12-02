@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
 
 import '../../tool/check_release.dart' show flavorMetaData;
 
@@ -81,29 +83,36 @@ void main() {
       expect(label('values-hi'), title('app_hi.arb'));
     });
 
-    test('release signing reads the upload key from CI only (#73)', () {
+    test('release signing reads the CI secrets or a git-ignored local key', () {
       final gradle = read(buildFile);
 
       expect(gradle, contains('ANDROID_UPLOAD_KEYSTORE_B64'));
       expect(gradle, contains('ANDROID_UPLOAD_KEYSTORE_PASSWORD'));
       expect(gradle, contains('ANDROID_UPLOAD_KEY_ALIAS'));
       expect(gradle, contains('ANDROID_UPLOAD_KEY_PASSWORD'));
-      expect(gradle, isNot(contains('key.properties')));
+      // A cable test may sign from android/key.properties instead; that file
+      // carries no real value in git and is ignored.
+      expect(gradle, contains('key.properties'));
+      expect(gradle, contains('hasLocalKey'));
+      expect(read('android/.gitignore'), contains('key.properties'));
       // One line for the CI size report's throwaway debug key, one for the
-      // release upload key that only exists in CI.
+      // real release key (CI or the local file).
       expect(RegExp('signingConfig\\s*=').allMatches(gradle), hasLength(2));
       expect(gradle, contains('System.getenv("RVM_CI_SIZE_REPORT") == "true"'));
     });
 
-    test('no keystore is committed', () {
+    test('no release keystore is committed; the local folder is ignored', () {
       final keystores = Directory('android')
           .listSync(recursive: true)
           .whereType<File>()
           .where(
-            (f) => f.path.endsWith('.jks') || f.path.endsWith('.keystore'),
+            (f) =>
+                (f.path.endsWith('.jks') || f.path.endsWith('.keystore')) &&
+                !f.path.contains('jks_file'),
           );
 
       expect(keystores, isEmpty);
+      expect(read('android/.gitignore'), contains('app/jks_file/'));
     });
 
     test('Android only: no iOS, web or desktop target', () {
@@ -316,6 +325,77 @@ void main() {
       final manifest = read(mainManifest);
       expect(manifest, contains('android:name="$flavorMetaData"'));
       expect(manifest, contains(r'android:value="${studentFlavor}"'));
+    });
+  });
+
+  // student_app #102: the logo takes the rvm-ds@1 orange everywhere it is
+  // baked into a file, as the app's own logo (RvmMark, the palette's
+  // accent) already does. The grounds stay Ironwood until the design owner
+  // decides them (plan question Q-S1).
+  group('the logo colour (#102)', () {
+    const logo = '#FE7300';
+    const oldLogo = '#F84E28';
+    const ironwood = '#331714';
+    const foreground =
+        'android/app/src/main/res/drawable/ic_launcher_foreground.xml';
+    const legacyIcon = 'android/app/src/main/res/mipmap-anydpi/ic_launcher.xml';
+    const colours = 'android/app/src/main/res/values/colors.xml';
+    const web = '../apps/web/index.html';
+
+    List<String> fills(String xml) => [
+      for (final m in RegExp(r'android:fillColor="([^"]+)"').allMatches(xml))
+        m[1]!.toUpperCase(),
+    ];
+
+    test('the palette\'s accent is the logo orange', () {
+      expect(
+        StudentPalette.light.accent,
+        Color(int.parse('FF${logo.substring(1)}', radix: 16)),
+      );
+    });
+
+    test('the adaptive icon draws the wordmark in the logo orange', () {
+      expect(fills(read(foreground)), [logo]);
+    });
+
+    test('Android 7\'s icon: the wordmark in the logo orange on the '
+        'Ironwood square', () {
+      expect(fills(read(legacyIcon)), [ironwood, logo]);
+    });
+
+    test('the launcher ground and the splash stay Ironwood', () {
+      final xml = read(colours);
+      expect(
+        xml,
+        contains('<color name="ic_launcher_background">$ironwood</color>'),
+      );
+      expect(xml, contains('<color name="launch_navy">$ironwood</color>'));
+    });
+
+    test('the web favicon draws the logo orange on Ironwood; the browser '
+        'bar stays Ironwood', () {
+      final html = read(web);
+      final icon = RegExp(r'<link rel="icon"[^>]*>').firstMatch(html)![0]!;
+      expect(icon, contains('fill=%22%23${logo.substring(1)}%22'));
+      expect(icon, contains('fill=%22%23${ironwood.substring(1)}%22'));
+      expect(html, contains('<meta name="theme-color" content="$ironwood" />'));
+    });
+
+    test('the old logo orange is left nowhere', () {
+      final files = [
+        ...Directory('android/app/src/main/res')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.xml')),
+        File(web),
+      ];
+      for (final file in files) {
+        expect(
+          file.readAsStringSync().toUpperCase(),
+          isNot(contains(oldLogo.substring(1))),
+          reason: file.path,
+        );
+      }
     });
   });
 }

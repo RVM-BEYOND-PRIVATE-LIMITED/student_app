@@ -22,6 +22,7 @@ class VideoLibraryVideosInner {
     required this.durationS,
     required this.viewsLeft,
     required this.lockedReason,
+    required this.accessEndsOn,
     required this.lastPositionS,
     required this.lastWatchedAt,
   });
@@ -45,6 +46,9 @@ class VideoLibraryVideosInner {
 
   VideoLibraryVideosInnerLockedReasonEnum? lockedReason;
 
+  /// The last date access is open (0.42.0). Null while the course has no end date.
+  DateTime? accessEndsOn;
+
   /// The second the student last stopped this video at (0.38.0,
   ///
   /// Minimum value: 0
@@ -64,6 +68,7 @@ class VideoLibraryVideosInner {
     other.durationS == durationS &&
     other.viewsLeft == viewsLeft &&
     other.lockedReason == lockedReason &&
+    other.accessEndsOn == accessEndsOn &&
     other.lastPositionS == lastPositionS &&
     other.lastWatchedAt == lastWatchedAt;
 
@@ -79,11 +84,12 @@ class VideoLibraryVideosInner {
     (durationS == null ? 0 : durationS!.hashCode) +
     (viewsLeft.hashCode) +
     (lockedReason == null ? 0 : lockedReason!.hashCode) +
+    (accessEndsOn == null ? 0 : accessEndsOn!.hashCode) +
     (lastPositionS == null ? 0 : lastPositionS!.hashCode) +
     (lastWatchedAt == null ? 0 : lastWatchedAt!.hashCode);
 
   @override
-  String toString() => 'VideoLibraryVideosInner[id=$id, kind=$kind, title=$title, course=$course, moduleName=$moduleName, batchId=$batchId, durationS=$durationS, viewsLeft=$viewsLeft, lockedReason=$lockedReason, lastPositionS=$lastPositionS, lastWatchedAt=$lastWatchedAt]';
+  String toString() => 'VideoLibraryVideosInner[id=$id, kind=$kind, title=$title, course=$course, moduleName=$moduleName, batchId=$batchId, durationS=$durationS, viewsLeft=$viewsLeft, lockedReason=$lockedReason, accessEndsOn=$accessEndsOn, lastPositionS=$lastPositionS, lastWatchedAt=$lastWatchedAt]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -115,6 +121,11 @@ class VideoLibraryVideosInner {
       json[r'locked_reason'] = this.lockedReason;
     } else {
       json[r'locked_reason'] = null;
+    }
+    if (this.accessEndsOn != null) {
+      json[r'access_ends_on'] = _dateFormatter.format(this.accessEndsOn!);
+    } else {
+      json[r'access_ends_on'] = null;
     }
     if (this.lastPositionS != null) {
       json[r'last_position_s'] = this.lastPositionS;
@@ -153,6 +164,7 @@ class VideoLibraryVideosInner {
         assert(json.containsKey(r'views_left'), 'Required key "VideoLibraryVideosInner[views_left]" is missing from JSON.');
         assert(json[r'views_left'] != null, 'Required key "VideoLibraryVideosInner[views_left]" has a null value in JSON.');
         assert(json.containsKey(r'locked_reason'), 'Required key "VideoLibraryVideosInner[locked_reason]" is missing from JSON.');
+        assert(json.containsKey(r'access_ends_on'), 'Required key "VideoLibraryVideosInner[access_ends_on]" is missing from JSON.');
         assert(json.containsKey(r'last_position_s'), 'Required key "VideoLibraryVideosInner[last_position_s]" is missing from JSON.');
         assert(json.containsKey(r'last_watched_at'), 'Required key "VideoLibraryVideosInner[last_watched_at]" is missing from JSON.');
         return true;
@@ -168,6 +180,7 @@ class VideoLibraryVideosInner {
         durationS: mapValueOfType<int>(json, r'duration_s'),
         viewsLeft: mapValueOfType<int>(json, r'views_left')!,
         lockedReason: VideoLibraryVideosInnerLockedReasonEnum.fromJson(json[r'locked_reason']),
+        accessEndsOn: mapDateTime(json, r'access_ends_on', r''),
         lastPositionS: mapValueOfType<int>(json, r'last_position_s'),
         lastWatchedAt: mapDateTime(json, r'last_watched_at', r''),
       );
@@ -226,6 +239,7 @@ class VideoLibraryVideosInner {
     'duration_s',
     'views_left',
     'locked_reason',
+    'access_ends_on',
     'last_position_s',
     'last_watched_at',
   };

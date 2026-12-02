@@ -23,6 +23,9 @@ class CommunityPost {
     required this.reactionCount,
     required this.reacted,
     required this.hidden,
+    required this.canModerate,
+    required this.myReport,
+    required this.media,
     required this.poll,
   });
 
@@ -50,6 +53,14 @@ class CommunityPost {
   /// Only moderators ever see a hidden post.
   bool hidden;
 
+  /// 0.42.0. I moderate this post's group; show hide/restore/warn here.
+  bool canModerate;
+
+  /// 0.42.0. My report on this post is open; show Undo report.
+  bool myReport;
+
+  CommunityPostMedia? media;
+
   CommunityPoll? poll;
 
   @override
@@ -64,6 +75,9 @@ class CommunityPost {
     other.reactionCount == reactionCount &&
     other.reacted == reacted &&
     other.hidden == hidden &&
+    other.canModerate == canModerate &&
+    other.myReport == myReport &&
+    other.media == media &&
     other.poll == poll;
 
   @override
@@ -79,10 +93,13 @@ class CommunityPost {
     (reactionCount.hashCode) +
     (reacted.hashCode) +
     (hidden.hashCode) +
+    (canModerate.hashCode) +
+    (myReport.hashCode) +
+    (media == null ? 0 : media!.hashCode) +
     (poll == null ? 0 : poll!.hashCode);
 
   @override
-  String toString() => 'CommunityPost[id=$id, groupId=$groupId, author=$author, mine=$mine, body=$body, createdAt=$createdAt, commentCount=$commentCount, reactionCount=$reactionCount, reacted=$reacted, hidden=$hidden, poll=$poll]';
+  String toString() => 'CommunityPost[id=$id, groupId=$groupId, author=$author, mine=$mine, body=$body, createdAt=$createdAt, commentCount=$commentCount, reactionCount=$reactionCount, reacted=$reacted, hidden=$hidden, canModerate=$canModerate, myReport=$myReport, media=$media, poll=$poll]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -96,6 +113,13 @@ class CommunityPost {
       json[r'reaction_count'] = this.reactionCount;
       json[r'reacted'] = this.reacted;
       json[r'hidden'] = this.hidden;
+      json[r'can_moderate'] = this.canModerate;
+      json[r'my_report'] = this.myReport;
+    if (this.media != null) {
+      json[r'media'] = this.media;
+    } else {
+      json[r'media'] = null;
+    }
     if (this.poll != null) {
       json[r'poll'] = this.poll;
     } else {
@@ -135,6 +159,11 @@ class CommunityPost {
         assert(json[r'reacted'] != null, 'Required key "CommunityPost[reacted]" has a null value in JSON.');
         assert(json.containsKey(r'hidden'), 'Required key "CommunityPost[hidden]" is missing from JSON.');
         assert(json[r'hidden'] != null, 'Required key "CommunityPost[hidden]" has a null value in JSON.');
+        assert(json.containsKey(r'can_moderate'), 'Required key "CommunityPost[can_moderate]" is missing from JSON.');
+        assert(json[r'can_moderate'] != null, 'Required key "CommunityPost[can_moderate]" has a null value in JSON.');
+        assert(json.containsKey(r'my_report'), 'Required key "CommunityPost[my_report]" is missing from JSON.');
+        assert(json[r'my_report'] != null, 'Required key "CommunityPost[my_report]" has a null value in JSON.');
+        assert(json.containsKey(r'media'), 'Required key "CommunityPost[media]" is missing from JSON.');
         assert(json.containsKey(r'poll'), 'Required key "CommunityPost[poll]" is missing from JSON.');
         return true;
       }());
@@ -150,6 +179,9 @@ class CommunityPost {
         reactionCount: mapValueOfType<int>(json, r'reaction_count')!,
         reacted: mapValueOfType<bool>(json, r'reacted')!,
         hidden: mapValueOfType<bool>(json, r'hidden')!,
+        canModerate: mapValueOfType<bool>(json, r'can_moderate')!,
+        myReport: mapValueOfType<bool>(json, r'my_report')!,
+        media: CommunityPostMedia.fromJson(json[r'media']),
         poll: CommunityPoll.fromJson(json[r'poll']),
       );
     }
@@ -208,6 +240,9 @@ class CommunityPost {
     'reaction_count',
     'reacted',
     'hidden',
+    'can_moderate',
+    'my_report',
+    'media',
     'poll',
   };
 }

@@ -19,6 +19,12 @@ class ClassItem {
     required this.endTime,
     required this.facultyName,
     this.courses = const [],
+    required this.batchName,
+    required this.mode,
+    required this.canJoin,
+    required this.joinReason,
+    required this.joinLink,
+    required this.startsInMin,
   });
 
   DateTime date;
@@ -33,6 +39,24 @@ class ClassItem {
 
   List<String> courses;
 
+  String? batchName;
+
+  /// 0.42.0.
+  ClassItemModeEnum mode;
+
+  /// 0.42.0. True only for an online or hybrid class whose Meet link may be used now.
+  bool canJoin;
+
+  ClassItemJoinReasonEnum? joinReason;
+
+  /// The Meet link, null unless can_join.
+  String? joinLink;
+
+  /// Minutes from now to the start; 0 once it has started.
+  ///
+  /// Minimum value: 0
+  int? startsInMin;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is ClassItem &&
     other.date == date &&
@@ -40,7 +64,13 @@ class ClassItem {
     other.startTime == startTime &&
     other.endTime == endTime &&
     other.facultyName == facultyName &&
-    _deepEquality.equals(other.courses, courses);
+    _deepEquality.equals(other.courses, courses) &&
+    other.batchName == batchName &&
+    other.mode == mode &&
+    other.canJoin == canJoin &&
+    other.joinReason == joinReason &&
+    other.joinLink == joinLink &&
+    other.startsInMin == startsInMin;
 
   @override
   int get hashCode =>
@@ -50,10 +80,16 @@ class ClassItem {
     (startTime == null ? 0 : startTime!.hashCode) +
     (endTime == null ? 0 : endTime!.hashCode) +
     (facultyName == null ? 0 : facultyName!.hashCode) +
-    (courses.hashCode);
+    (courses.hashCode) +
+    (batchName == null ? 0 : batchName!.hashCode) +
+    (mode.hashCode) +
+    (canJoin.hashCode) +
+    (joinReason == null ? 0 : joinReason!.hashCode) +
+    (joinLink == null ? 0 : joinLink!.hashCode) +
+    (startsInMin == null ? 0 : startsInMin!.hashCode);
 
   @override
-  String toString() => 'ClassItem[date=$date, batchId=$batchId, startTime=$startTime, endTime=$endTime, facultyName=$facultyName, courses=$courses]';
+  String toString() => 'ClassItem[date=$date, batchId=$batchId, startTime=$startTime, endTime=$endTime, facultyName=$facultyName, courses=$courses, batchName=$batchName, mode=$mode, canJoin=$canJoin, joinReason=$joinReason, joinLink=$joinLink, startsInMin=$startsInMin]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -75,6 +111,28 @@ class ClassItem {
       json[r'faculty_name'] = null;
     }
       json[r'courses'] = this.courses;
+    if (this.batchName != null) {
+      json[r'batch_name'] = this.batchName;
+    } else {
+      json[r'batch_name'] = null;
+    }
+      json[r'mode'] = this.mode;
+      json[r'can_join'] = this.canJoin;
+    if (this.joinReason != null) {
+      json[r'join_reason'] = this.joinReason;
+    } else {
+      json[r'join_reason'] = null;
+    }
+    if (this.joinLink != null) {
+      json[r'join_link'] = this.joinLink;
+    } else {
+      json[r'join_link'] = null;
+    }
+    if (this.startsInMin != null) {
+      json[r'starts_in_min'] = this.startsInMin;
+    } else {
+      json[r'starts_in_min'] = null;
+    }
     return json;
   }
 
@@ -98,6 +156,14 @@ class ClassItem {
         assert(json.containsKey(r'faculty_name'), 'Required key "ClassItem[faculty_name]" is missing from JSON.');
         assert(json.containsKey(r'courses'), 'Required key "ClassItem[courses]" is missing from JSON.');
         assert(json[r'courses'] != null, 'Required key "ClassItem[courses]" has a null value in JSON.');
+        assert(json.containsKey(r'batch_name'), 'Required key "ClassItem[batch_name]" is missing from JSON.');
+        assert(json.containsKey(r'mode'), 'Required key "ClassItem[mode]" is missing from JSON.');
+        assert(json[r'mode'] != null, 'Required key "ClassItem[mode]" has a null value in JSON.');
+        assert(json.containsKey(r'can_join'), 'Required key "ClassItem[can_join]" is missing from JSON.');
+        assert(json[r'can_join'] != null, 'Required key "ClassItem[can_join]" has a null value in JSON.');
+        assert(json.containsKey(r'join_reason'), 'Required key "ClassItem[join_reason]" is missing from JSON.');
+        assert(json.containsKey(r'join_link'), 'Required key "ClassItem[join_link]" is missing from JSON.');
+        assert(json.containsKey(r'starts_in_min'), 'Required key "ClassItem[starts_in_min]" is missing from JSON.');
         return true;
       }());
 
@@ -110,6 +176,12 @@ class ClassItem {
         courses: json[r'courses'] is Iterable
             ? (json[r'courses'] as Iterable).cast<String>().toList(growable: false)
             : const [],
+        batchName: mapValueOfType<String>(json, r'batch_name'),
+        mode: ClassItemModeEnum.fromJson(json[r'mode'])!,
+        canJoin: mapValueOfType<bool>(json, r'can_join')!,
+        joinReason: ClassItemJoinReasonEnum.fromJson(json[r'join_reason']),
+        joinLink: mapValueOfType<String>(json, r'join_link'),
+        startsInMin: mapValueOfType<int>(json, r'starts_in_min'),
       );
     }
     return null;
@@ -163,6 +235,172 @@ class ClassItem {
     'end_time',
     'faculty_name',
     'courses',
+    'batch_name',
+    'mode',
+    'can_join',
+    'join_reason',
+    'join_link',
+    'starts_in_min',
   };
 }
+
+/// 0.42.0.
+enum ClassItemModeEnum {
+  offline._(r'offline'),
+  online._(r'online'),
+  hybrid._(r'hybrid'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const ClassItemModeEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [ClassItemModeEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static ClassItemModeEnum? fromJson(dynamic value) => ClassItemModeEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [ClassItemModeEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<ClassItemModeEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <ClassItemModeEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = ClassItemModeEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [ClassItemModeEnum] to String,
+/// and [decode] dynamic data back to [ClassItemModeEnum].
+class ClassItemModeEnumTypeTransformer {
+  factory ClassItemModeEnumTypeTransformer() => _instance ??= const ClassItemModeEnumTypeTransformer._();
+
+  const ClassItemModeEnumTypeTransformer._();
+
+  String encode(ClassItemModeEnum data) => data._value;
+
+  /// Returns the instance of [ClassItemModeEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  ClassItemModeEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is ClassItemModeEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'offline': return ClassItemModeEnum.offline;
+        case r'online': return ClassItemModeEnum.online;
+        case r'hybrid': return ClassItemModeEnum.hybrid;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static ClassItemModeEnumTypeTransformer? _instance;
+}
+
+
+
+enum ClassItemJoinReasonEnum {
+  feeHold._(r'fee_hold'),
+  cancelled._(r'cancelled'),
+  notReady._(r'not_ready'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const ClassItemJoinReasonEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [ClassItemJoinReasonEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static ClassItemJoinReasonEnum? fromJson(dynamic value) => ClassItemJoinReasonEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [ClassItemJoinReasonEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<ClassItemJoinReasonEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <ClassItemJoinReasonEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = ClassItemJoinReasonEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [ClassItemJoinReasonEnum] to String,
+/// and [decode] dynamic data back to [ClassItemJoinReasonEnum].
+class ClassItemJoinReasonEnumTypeTransformer {
+  factory ClassItemJoinReasonEnumTypeTransformer() => _instance ??= const ClassItemJoinReasonEnumTypeTransformer._();
+
+  const ClassItemJoinReasonEnumTypeTransformer._();
+
+  String encode(ClassItemJoinReasonEnum data) => data._value;
+
+  /// Returns the instance of [ClassItemJoinReasonEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  ClassItemJoinReasonEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is ClassItemJoinReasonEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'fee_hold': return ClassItemJoinReasonEnum.feeHold;
+        case r'cancelled': return ClassItemJoinReasonEnum.cancelled;
+        case r'not_ready': return ClassItemJoinReasonEnum.notReady;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static ClassItemJoinReasonEnumTypeTransformer? _instance;
+}
+
 

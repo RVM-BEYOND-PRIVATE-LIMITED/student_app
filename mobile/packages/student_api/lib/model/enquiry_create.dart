@@ -18,6 +18,11 @@ class EnquiryCreate {
     this.courseId,
     this.locationId,
     required this.formType,
+    this.batchId,
+    this.preferredSlot,
+    this.startWhen,
+    this.qualification,
+    this.preferredDate,
     this.message,
     this.page,
     this.utmSource,
@@ -55,6 +60,33 @@ class EnquiryCreate {
   int? locationId;
 
   EnquiryCreateFormTypeEnum formType;
+
+  /// Seat-request forms: the batch the person wants (#696).
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  String? batchId;
+
+  /// Seat-request forms: when they prefer to attend.
+  EnquiryCreatePreferredSlotEnum? preferredSlot;
+
+  /// Seat-request forms: when they can start. this_week tags the lead can start this week.
+  EnquiryCreateStartWhenEnum? startWhen;
+
+  /// Seat-request forms: their highest qualification.
+  EnquiryCreateQualificationEnum? qualification;
+
+  /// Demo class or centre visit: the day they want to come.
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  DateTime? preferredDate;
 
   ///
   /// Please note: This property should have been non-nullable! Since the specification file
@@ -158,6 +190,11 @@ class EnquiryCreate {
     other.courseId == courseId &&
     other.locationId == locationId &&
     other.formType == formType &&
+    other.batchId == batchId &&
+    other.preferredSlot == preferredSlot &&
+    other.startWhen == startWhen &&
+    other.qualification == qualification &&
+    other.preferredDate == preferredDate &&
     other.message == message &&
     other.page == page &&
     other.utmSource == utmSource &&
@@ -179,6 +216,11 @@ class EnquiryCreate {
     (courseId == null ? 0 : courseId!.hashCode) +
     (locationId == null ? 0 : locationId!.hashCode) +
     (formType.hashCode) +
+    (batchId == null ? 0 : batchId!.hashCode) +
+    (preferredSlot == null ? 0 : preferredSlot!.hashCode) +
+    (startWhen == null ? 0 : startWhen!.hashCode) +
+    (qualification == null ? 0 : qualification!.hashCode) +
+    (preferredDate == null ? 0 : preferredDate!.hashCode) +
     (message == null ? 0 : message!.hashCode) +
     (page == null ? 0 : page!.hashCode) +
     (utmSource == null ? 0 : utmSource!.hashCode) +
@@ -193,7 +235,7 @@ class EnquiryCreate {
     (referralCode == null ? 0 : referralCode!.hashCode);
 
   @override
-  String toString() => 'EnquiryCreate[name=$name, phone=$phone, courseId=$courseId, locationId=$locationId, formType=$formType, message=$message, page=$page, utmSource=$utmSource, utmMedium=$utmMedium, utmCampaign=$utmCampaign, utmTerm=$utmTerm, utmContent=$utmContent, consent=$consent, consentVersion=$consentVersion, source_=$source_, companyWebsite=$companyWebsite, referralCode=$referralCode]';
+  String toString() => 'EnquiryCreate[name=$name, phone=$phone, courseId=$courseId, locationId=$locationId, formType=$formType, batchId=$batchId, preferredSlot=$preferredSlot, startWhen=$startWhen, qualification=$qualification, preferredDate=$preferredDate, message=$message, page=$page, utmSource=$utmSource, utmMedium=$utmMedium, utmCampaign=$utmCampaign, utmTerm=$utmTerm, utmContent=$utmContent, consent=$consent, consentVersion=$consentVersion, source_=$source_, companyWebsite=$companyWebsite, referralCode=$referralCode]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -210,6 +252,31 @@ class EnquiryCreate {
       json[r'location_id'] = null;
     }
       json[r'form_type'] = this.formType;
+    if (this.batchId != null) {
+      json[r'batch_id'] = this.batchId;
+    } else {
+      json[r'batch_id'] = null;
+    }
+    if (this.preferredSlot != null) {
+      json[r'preferred_slot'] = this.preferredSlot;
+    } else {
+      json[r'preferred_slot'] = null;
+    }
+    if (this.startWhen != null) {
+      json[r'start_when'] = this.startWhen;
+    } else {
+      json[r'start_when'] = null;
+    }
+    if (this.qualification != null) {
+      json[r'qualification'] = this.qualification;
+    } else {
+      json[r'qualification'] = null;
+    }
+    if (this.preferredDate != null) {
+      json[r'preferred_date'] = _dateFormatter.format(this.preferredDate!);
+    } else {
+      json[r'preferred_date'] = null;
+    }
     if (this.message != null) {
       json[r'message'] = this.message;
     } else {
@@ -295,6 +362,11 @@ class EnquiryCreate {
         courseId: mapValueOfType<String>(json, r'course_id'),
         locationId: mapValueOfType<int>(json, r'location_id'),
         formType: EnquiryCreateFormTypeEnum.fromJson(json[r'form_type'])!,
+        batchId: mapValueOfType<String>(json, r'batch_id'),
+        preferredSlot: EnquiryCreatePreferredSlotEnum.fromJson(json[r'preferred_slot']),
+        startWhen: EnquiryCreateStartWhenEnum.fromJson(json[r'start_when']),
+        qualification: EnquiryCreateQualificationEnum.fromJson(json[r'qualification']),
+        preferredDate: mapDateTime(json, r'preferred_date', r''),
         message: mapValueOfType<String>(json, r'message'),
         page: mapValueOfType<String>(json, r'page'),
         utmSource: mapValueOfType<String>(json, r'utm_source'),
@@ -367,6 +439,9 @@ enum EnquiryCreateFormTypeEnum {
   blogCallback._(r'blog_callback'),
   pricingUnlock._(r'pricing_unlock'),
   company._(r'company'),
+  seatRequest._(r'seat_request'),
+  demoClass._(r'demo_class'),
+  centreVisit._(r'centre_visit'),
   ;
 
   /// Instantiate a new enum with the provided value.
@@ -430,6 +505,9 @@ class EnquiryCreateFormTypeEnumTypeTransformer {
         case r'blog_callback': return EnquiryCreateFormTypeEnum.blogCallback;
         case r'pricing_unlock': return EnquiryCreateFormTypeEnum.pricingUnlock;
         case r'company': return EnquiryCreateFormTypeEnum.company;
+        case r'seat_request': return EnquiryCreateFormTypeEnum.seatRequest;
+        case r'demo_class': return EnquiryCreateFormTypeEnum.demoClass;
+        case r'centre_visit': return EnquiryCreateFormTypeEnum.centreVisit;
         default:
           if (!allowNull) {
             throw ArgumentError('Unknown enum value to decode: $data');
@@ -441,6 +519,258 @@ class EnquiryCreateFormTypeEnumTypeTransformer {
 
   /// The singleton instance of this transformer.
   static EnquiryCreateFormTypeEnumTypeTransformer? _instance;
+}
+
+
+/// Seat-request forms: when they prefer to attend.
+enum EnquiryCreatePreferredSlotEnum {
+  morning._(r'morning'),
+  afternoon._(r'afternoon'),
+  evening._(r'evening'),
+  weekend._(r'weekend'),
+  other._(r'other'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const EnquiryCreatePreferredSlotEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [EnquiryCreatePreferredSlotEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static EnquiryCreatePreferredSlotEnum? fromJson(dynamic value) => EnquiryCreatePreferredSlotEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [EnquiryCreatePreferredSlotEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<EnquiryCreatePreferredSlotEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <EnquiryCreatePreferredSlotEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = EnquiryCreatePreferredSlotEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [EnquiryCreatePreferredSlotEnum] to String,
+/// and [decode] dynamic data back to [EnquiryCreatePreferredSlotEnum].
+class EnquiryCreatePreferredSlotEnumTypeTransformer {
+  factory EnquiryCreatePreferredSlotEnumTypeTransformer() => _instance ??= const EnquiryCreatePreferredSlotEnumTypeTransformer._();
+
+  const EnquiryCreatePreferredSlotEnumTypeTransformer._();
+
+  String encode(EnquiryCreatePreferredSlotEnum data) => data._value;
+
+  /// Returns the instance of [EnquiryCreatePreferredSlotEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  EnquiryCreatePreferredSlotEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is EnquiryCreatePreferredSlotEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'morning': return EnquiryCreatePreferredSlotEnum.morning;
+        case r'afternoon': return EnquiryCreatePreferredSlotEnum.afternoon;
+        case r'evening': return EnquiryCreatePreferredSlotEnum.evening;
+        case r'weekend': return EnquiryCreatePreferredSlotEnum.weekend;
+        case r'other': return EnquiryCreatePreferredSlotEnum.other;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static EnquiryCreatePreferredSlotEnumTypeTransformer? _instance;
+}
+
+
+/// Seat-request forms: when they can start. this_week tags the lead can start this week.
+enum EnquiryCreateStartWhenEnum {
+  thisWeek._(r'this_week'),
+  nextWeek._(r'next_week'),
+  thisMonth._(r'this_month'),
+  notSure._(r'not_sure'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const EnquiryCreateStartWhenEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [EnquiryCreateStartWhenEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static EnquiryCreateStartWhenEnum? fromJson(dynamic value) => EnquiryCreateStartWhenEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [EnquiryCreateStartWhenEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<EnquiryCreateStartWhenEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <EnquiryCreateStartWhenEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = EnquiryCreateStartWhenEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [EnquiryCreateStartWhenEnum] to String,
+/// and [decode] dynamic data back to [EnquiryCreateStartWhenEnum].
+class EnquiryCreateStartWhenEnumTypeTransformer {
+  factory EnquiryCreateStartWhenEnumTypeTransformer() => _instance ??= const EnquiryCreateStartWhenEnumTypeTransformer._();
+
+  const EnquiryCreateStartWhenEnumTypeTransformer._();
+
+  String encode(EnquiryCreateStartWhenEnum data) => data._value;
+
+  /// Returns the instance of [EnquiryCreateStartWhenEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  EnquiryCreateStartWhenEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is EnquiryCreateStartWhenEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'this_week': return EnquiryCreateStartWhenEnum.thisWeek;
+        case r'next_week': return EnquiryCreateStartWhenEnum.nextWeek;
+        case r'this_month': return EnquiryCreateStartWhenEnum.thisMonth;
+        case r'not_sure': return EnquiryCreateStartWhenEnum.notSure;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static EnquiryCreateStartWhenEnumTypeTransformer? _instance;
+}
+
+
+/// Seat-request forms: their highest qualification.
+enum EnquiryCreateQualificationEnum {
+  n10th._(r'10th'),
+  n12th._(r'12th'),
+  iti._(r'iti'),
+  diploma._(r'diploma'),
+  btech._(r'btech'),
+  other._(r'other'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const EnquiryCreateQualificationEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [EnquiryCreateQualificationEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static EnquiryCreateQualificationEnum? fromJson(dynamic value) => EnquiryCreateQualificationEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [EnquiryCreateQualificationEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<EnquiryCreateQualificationEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <EnquiryCreateQualificationEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = EnquiryCreateQualificationEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [EnquiryCreateQualificationEnum] to String,
+/// and [decode] dynamic data back to [EnquiryCreateQualificationEnum].
+class EnquiryCreateQualificationEnumTypeTransformer {
+  factory EnquiryCreateQualificationEnumTypeTransformer() => _instance ??= const EnquiryCreateQualificationEnumTypeTransformer._();
+
+  const EnquiryCreateQualificationEnumTypeTransformer._();
+
+  String encode(EnquiryCreateQualificationEnum data) => data._value;
+
+  /// Returns the instance of [EnquiryCreateQualificationEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  EnquiryCreateQualificationEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is EnquiryCreateQualificationEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'10th': return EnquiryCreateQualificationEnum.n10th;
+        case r'12th': return EnquiryCreateQualificationEnum.n12th;
+        case r'iti': return EnquiryCreateQualificationEnum.iti;
+        case r'diploma': return EnquiryCreateQualificationEnum.diploma;
+        case r'btech': return EnquiryCreateQualificationEnum.btech;
+        case r'other': return EnquiryCreateQualificationEnum.other;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static EnquiryCreateQualificationEnumTypeTransformer? _instance;
 }
 
 

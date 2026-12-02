@@ -1,7 +1,7 @@
 # AGENTS.md: RVM Student app repository
 
 This repository holds the Flutter student app (`mobile/`), the student web version (`apps/web`,
-not started) and the published Student API contract (`packages/openapi`). **It holds no
+see `apps/web/README.md`) and the published Student API contract (`packages/openapi`). **It holds no
 backend.** The Student API is built in the backend repository, and backend rules live there.
 
 ## Hard rules (never break)

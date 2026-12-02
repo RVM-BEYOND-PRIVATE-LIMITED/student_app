@@ -18,7 +18,9 @@ import 'package:rvm_student/router/app_router.dart';
 import '../support/fakes.dart';
 
 /// Screens the student app must never have, checked on every route the
-/// router knows and every English and Hindi string:
+/// router knows and every English and Hindi string: the ARB files, and the
+/// words the redesigned Welcome and Home (#102, #103) write beside the
+/// screen with `tr(context, english, hindi)` ([redesignedScreens]):
 ///
 /// * student_app #4, C11: no student ID card, certificate or placed-students
 ///   screen;
@@ -39,9 +41,11 @@ void main() {
 
   final english = messages('lib/l10n/app_en.arb');
   final hindiArb = messages('lib/l10n/app_hi.arb');
+  final inline = inlineStrings(redesignedScreens);
   final strings = {
     for (final MapEntry(:key, :value) in english.entries) 'en $key': value,
     for (final MapEntry(:key, :value) in hindiArb.entries) 'hi $key': value,
+    ...inline.strings,
   };
 
   late List<String> paths;
@@ -84,6 +88,55 @@ void main() {
     expect(paths, containsAll([Routes.welcome, Routes.devCaptureGuard]));
     expect(strings, containsPair('en welcomeBody', english['welcomeBody']));
     expect(strings, containsPair('hi welcomeBody', hindiArb['welcomeBody']));
+    // The words the redesigned screens write beside them (plan review
+    // note 27): every tr(context, english, hindi) there is read, none is
+    // skipped.
+    expect(inline.unread, isEmpty);
+    expect(
+      inline.strings.keys.map((key) => key.split(':').first).toSet(),
+      containsAll([
+        'en lib/features/home/home_copy.dart',
+        'hi lib/features/home/home_tab.dart',
+        'en lib/features/jobs/jobs_tab.dart',
+        'hi lib/features/modules/more_tab.dart',
+        'en lib/features/profile/profile_tab.dart',
+        'hi lib/features/welcome/welcome_screen.dart',
+        'en lib/features/visitor/visitor_actions.dart',
+        'en lib/features/auth/sign_in_screen.dart',
+        'hi lib/features/auth/otp_screen.dart',
+        'en lib/features/security/device_refused_screen.dart',
+        'hi lib/features/modules/core_modules_screens.dart',
+      ]),
+    );
+    expect(
+      inline.strings.values,
+      containsAll(['Free lessons', 'Before you join', 'Visit booked.']),
+    );
+  });
+
+  test('the reader takes adjacent pieces, escapes and interpolation, and '
+      'reports a call it cannot read', () {
+    final read = inlineStringsIn('a.dart', r'''
+      tr(context, 'One', 'एक');
+      tr(
+        context,
+        'Two '
+            "and it's three",
+        'दो', // a note
+      );
+      tr(context, 'You\'re in ${place.name(', ')}', '$count सवाल');
+      tr(context, label, 'चर');
+      String tr(BuildContext context, String en, String hi) => en;
+    ''');
+    expect(read.strings, {
+      'en a.dart:1': 'One',
+      'hi a.dart:1': 'एक',
+      'en a.dart:2': "Two and it's three",
+      'hi a.dart:2': 'दो',
+      'en a.dart:8': "You're in \${place.name(', ')}",
+      'hi a.dart:8': r'$count सवाल',
+    });
+    expect(read.unread, ['a.dart:9']);
   });
 
   test('the walk joins nested paths and goes through shell routes', () {
@@ -531,6 +584,182 @@ Map<String, String> messages(String file) {
     for (final MapEntry(:key, :value) in arb.entries)
       if (!key.startsWith('@')) key: value as String,
   };
+}
+
+/// The redesigned screens (student_app #102, #103), whose words are written
+/// beside the screen rather than in the ARB files: Welcome, Home and the
+/// visitor's parts, the shell's other tabs (Jobs with Campus, More and
+/// Profile), the sign-in flow's template pass (the splash, Language,
+/// Sign in, the code, the session error, Consent, the device refusal and
+/// Update required), the modules' first template pass (Fees,
+/// Attendance, Timetable, Announcements and Notifications) and their
+/// second (the visitor's quiz and booking, in lib/features/visitor; the
+/// quizzes of Learning; the player; Shared states). A path is a folder,
+/// read whole, or one file.
+///
+/// The rest of lib/ is not read yet: there, the reader finds four
+/// existing strings the bans would catch that are not what they ban (the
+/// join form's Hindi "पहचान पत्र" twice, for the ID proof it asks for,
+/// and the community moderation's "Nothing to review." in both
+/// languages, which keeps Complaints and Community, and Visits, Placement
+/// and Learning with them, in the same file, out of this list), and one
+/// call whose words are not written out (in the
+/// payment refusals). Those are the bans' owner's call, not this
+/// redesign's.
+const redesignedScreens = [
+  'lib/features/home',
+  'lib/features/welcome',
+  'lib/features/visitor',
+  'lib/features/jobs',
+  'lib/features/modules/more_tab.dart',
+  'lib/features/profile',
+  'lib/features/splash',
+  'lib/features/language',
+  'lib/features/auth',
+  'lib/features/onboarding',
+  'lib/features/security',
+  'lib/features/update_required',
+  'lib/features/modules/core_modules_screens.dart',
+  'lib/features/modules/learning_quizzes.dart',
+  'lib/features/modules/video_player_screen.dart',
+  'lib/features/dev_menu/states_gallery_screen.dart',
+];
+
+/// Every pair written beside a screen with `tr(context, english, hindi)` in
+/// the Dart files under [roots], as 'en file:line' and 'hi file:line'. A
+/// call whose words are not written out as string literals is listed in
+/// `unread`.
+({Map<String, String> strings, List<String> unread}) inlineStrings(
+  List<String> roots,
+) {
+  final strings = <String, String>{};
+  final unread = <String>[];
+  final files = [
+    for (final root in roots)
+      if (FileSystemEntity.isFileSync(root))
+        File(root)
+      else
+        ...Directory(root)
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('.dart')),
+  ]..sort((a, b) => a.path.compareTo(b.path));
+  for (final file in files) {
+    final read = inlineStringsIn(file.path, file.readAsStringSync());
+    strings.addAll(read.strings);
+    unread.addAll(read.unread);
+  }
+  return (strings: strings, unread: unread);
+}
+
+/// [inlineStrings] for one file's [source], named [path].
+({Map<String, String> strings, List<String> unread}) inlineStringsIn(
+  String path,
+  String source,
+) {
+  final strings = <String, String>{};
+  final unread = <String>[];
+  for (final call in RegExp(
+    r'(?<![\w$.])tr\(\s*context\s*,',
+  ).allMatches(source)) {
+    final line = '\n'.allMatches(source.substring(0, call.start)).length + 1;
+    final where = '$path:$line';
+    final en = _literals(source, call.end);
+    final comma = en == null ? -1 : _skipSpace(source, en.end);
+    final hi = comma == -1 || comma >= source.length || source[comma] != ','
+        ? null
+        : _literals(source, comma + 1);
+    if (en == null || hi == null) {
+      unread.add(where);
+      continue;
+    }
+    strings['en $where'] = en.text;
+    strings['hi $where'] = hi.text;
+  }
+  return (strings: strings, unread: unread);
+}
+
+/// The index of the first character at or after [i] that is not white
+/// space or a `//` comment.
+int _skipSpace(String source, int i) {
+  while (i < source.length) {
+    if (source.startsWith('//', i)) {
+      final end = source.indexOf('\n', i);
+      i = end == -1 ? source.length : end + 1;
+    } else if (source[i].trim().isEmpty) {
+      i++;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+/// One string argument starting at [start]: one or more adjacent string
+/// literals, joined, escapes undone and interpolation kept as written.
+/// Null when the argument is not made of string literals only.
+({String text, int end})? _literals(String source, int start) {
+  final text = StringBuffer();
+  var i = _skipSpace(source, start);
+  var pieces = 0;
+  while (i < source.length) {
+    final raw = source[i] == 'r';
+    final q = raw ? i + 1 : i;
+    if (q >= source.length || (source[q] != "'" && source[q] != '"')) break;
+    final quote = source.startsWith(source[q] * 3, q)
+        ? source[q] * 3
+        : source[q];
+    i = q + quote.length;
+    while (true) {
+      if (i >= source.length) return null;
+      if (source.startsWith(quote, i)) {
+        i += quote.length;
+        break;
+      }
+      final c = source[i];
+      if (!raw && c == r'\' && i + 1 < source.length) {
+        final next = source[i + 1];
+        text.write(switch (next) {
+          'n' => '\n',
+          't' => '\t',
+          _ => next,
+        });
+        i += 2;
+      } else if (!raw && source.startsWith(r'${', i)) {
+        final end = _interpolationEnd(source, i + 2);
+        if (end == -1) return null;
+        text.write(source.substring(i, end));
+        i = end;
+      } else {
+        text.write(c);
+        i++;
+      }
+    }
+    pieces++;
+    i = _skipSpace(source, i);
+  }
+  if (pieces == 0) return null;
+  return (text: text.toString(), end: i);
+}
+
+/// The index just past the `}` that closes an interpolation whose code
+/// starts at [i], skipping braces and quotes inside nested strings; -1
+/// when it does not close.
+int _interpolationEnd(String source, int i) {
+  var depth = 1;
+  while (i < source.length) {
+    final c = source[i];
+    if (c == "'" || c == '"') {
+      final nested = _literals(source, i);
+      if (nested == null) return -1;
+      i = nested.end;
+      continue;
+    }
+    if (c == '{') depth++;
+    if (c == '}' && --depth == 0) return i + 1;
+    i++;
+  }
+  return -1;
 }
 
 /// The full path of every [GoRoute] in [routes] and below: a nested path is

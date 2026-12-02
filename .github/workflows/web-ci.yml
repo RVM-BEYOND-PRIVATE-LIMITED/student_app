@@ -42,10 +42,23 @@ jobs:
 
       - name: The files the deploy serves
         run: |
-          for f in apps/web/index.html apps/web/app.js apps/web/styles.css packages/design-tokens/student.tokens.css \
+          for f in apps/web/index.html apps/web/app.js apps/web/styles.css apps/web/robots.txt \
+                   packages/design-tokens/student.tokens.css \
                    apps/web/deploy/nginx/student-web-http.conf.template apps/web/deploy/nginx/student-web.conf.template; do
             test -f "$f" || { echo "::error file=$f::missing"; exit 1; }
           done
           bash apps/web/deploy/build.sh dist
-          test -f dist/index.html && test -f dist/student.tokens.css
-          ! grep -q '\.\./\.\./packages' dist/index.html
+          # Each check fails the step itself: under bash -e a failed `a && b` or `! cmd` that is not
+          # the last line would not.
+          for f in index.html student.tokens.css robots.txt; do
+            test -f "dist/$f" || { echo "::error::dist/$f is missing"; exit 1; }
+          done
+          if grep -q '\.\./\.\./packages' dist/index.html; then
+            echo "::error file=apps/web/deploy/build.sh::dist/index.html still points at ../../packages"; exit 1
+          fi
+          # Never indexed (student_app #102): robots.txt is a real file the host serves as it is
+          # (without it, the host's fallback answers /robots.txt with the page), and the page says so too.
+          grep -qx 'Disallow: /' dist/robots.txt \
+            || { echo "::error file=apps/web/robots.txt::robots.txt does not disallow every path"; exit 1; }
+          grep -q '<meta name="robots" content="noindex,nofollow" />' dist/index.html \
+            || { echo "::error file=apps/web/index.html::the robots meta is missing"; exit 1; }

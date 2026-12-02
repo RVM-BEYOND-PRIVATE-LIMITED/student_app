@@ -160,7 +160,7 @@ class VideosApi {
 
   /// My video library
   ///
-  /// Course videos of my courses, by course and module, and the recordings of my own batches. Each one has `views_left` and, when it cannot be played now, `locked_reason` (`FEE_PENDING`, `NOT_YOUR_COURSE`, `ACCESS_ENDED`, `NO_VIEWS_LEFT`). 0.38.0: each one also has `last_position_s`, the second I last stopped at (null when I never started it), and `last_watched_at`. 
+  /// Course videos of my courses, by course and module, and the recordings of my own batches. Each one has `views_left` and, when it cannot be played now, `locked_reason` (`FEE_PENDING`, `NOT_YOUR_COURSE`, `ACCESS_ENDED`, `NO_VIEWS_LEFT`). 0.38.0: each one also has `last_position_s`, the second I last stopped at (null when I never started it), and `last_watched_at`. 0.42.0: `access_ends_on` is the date access ends (course end plus the six-month rule), null while the course has no end date. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -200,7 +200,7 @@ class VideosApi {
 
   /// My video library
   ///
-  /// Course videos of my courses, by course and module, and the recordings of my own batches. Each one has `views_left` and, when it cannot be played now, `locked_reason` (`FEE_PENDING`, `NOT_YOUR_COURSE`, `ACCESS_ENDED`, `NO_VIEWS_LEFT`). 0.38.0: each one also has `last_position_s`, the second I last stopped at (null when I never started it), and `last_watched_at`. 
+  /// Course videos of my courses, by course and module, and the recordings of my own batches. Each one has `views_left` and, when it cannot be played now, `locked_reason` (`FEE_PENDING`, `NOT_YOUR_COURSE`, `ACCESS_ENDED`, `NO_VIEWS_LEFT`). 0.38.0: each one also has `last_position_s`, the second I last stopped at (null when I never started it), and `last_watched_at`. 0.42.0: `access_ends_on` is the date access ends (course end plus the six-month rule), null while the course has no end date. 
   ///
   /// Parameters:
   ///

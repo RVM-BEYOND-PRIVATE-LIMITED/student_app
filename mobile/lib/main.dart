@@ -4,14 +4,17 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:core_auth/core_auth.dart';
 import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'app.dart';
+import 'app_bloc_observer.dart';
 import 'app_crash.dart';
 import 'config_error_app.dart';
 import 'core/api/models.dart';
 import 'core/api/student_api.dart';
 import 'core/app_info.dart';
 import 'core/crash/crash_log.dart';
+import 'core/deep_links/deep_links.dart';
 import 'core/env/student_env.dart';
 import 'core/push/push_service.dart';
 import 'core/version/config_version_source.dart';
@@ -26,9 +29,15 @@ void main() {
   // (app_crash.dart), cleaned of personal data.
   runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    // A bloc event whose handler throws is shown to the student and kept in
+    // the log, never left as an uncaught error.
+    Bloc.observer = const AppBlocObserver();
     installCrashCapture(FileCrashLogStore.inAppStorage());
     await CrashReporter.init();
     unawaited(PushService.instance.init());
+    // The link that launched the app, read before the first frame so it is
+    // not lost while the session is restored.
+    unawaited(DeepLinks.init());
     registerFontLicenses();
 
     final StudentEnv env;

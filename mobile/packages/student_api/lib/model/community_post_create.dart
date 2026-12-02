@@ -15,30 +15,47 @@ class CommunityPostCreate {
   CommunityPostCreate({
     required this.body,
     this.pollOptions = const [],
+    this.mediaId,
   });
 
   String body;
 
   List<String> pollOptions;
 
+  /// 0.42.0. The id from POST /v1/community/media; one photo per post.
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  String? mediaId;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is CommunityPostCreate &&
     other.body == body &&
-    _deepEquality.equals(other.pollOptions, pollOptions);
+    _deepEquality.equals(other.pollOptions, pollOptions) &&
+    other.mediaId == mediaId;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
     (body.hashCode) +
-    (pollOptions.hashCode);
+    (pollOptions.hashCode) +
+    (mediaId == null ? 0 : mediaId!.hashCode);
 
   @override
-  String toString() => 'CommunityPostCreate[body=$body, pollOptions=$pollOptions]';
+  String toString() => 'CommunityPostCreate[body=$body, pollOptions=$pollOptions, mediaId=$mediaId]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'body'] = this.body;
       json[r'poll_options'] = this.pollOptions;
+    if (this.mediaId != null) {
+      json[r'media_id'] = this.mediaId;
+    } else {
+      json[r'media_id'] = null;
+    }
     return json;
   }
 
@@ -63,6 +80,7 @@ class CommunityPostCreate {
         pollOptions: json[r'poll_options'] is Iterable
             ? (json[r'poll_options'] as Iterable).cast<String>().toList(growable: false)
             : const [],
+        mediaId: mapValueOfType<String>(json, r'media_id'),
       );
     }
     return null;

@@ -35,11 +35,17 @@ void main() {
     final adapter = ScriptedAdapter((options, _) {
       if (options.path == StudentApi.placementPromptsPath) {
         return jsonReply(200, {
-          'prompts': [_openPrompt, {..._openPrompt, 'id': 'x', 'status': 'done'}],
+          'prompts': [
+            _openPrompt,
+            {..._openPrompt, 'id': 'x', 'status': 'done'},
+          ],
         });
       }
       return jsonReply(200, {
-        'requests': [_pendingRequest, {..._pendingRequest, 'status': 'expired'}],
+        'requests': [
+          _pendingRequest,
+          {..._pendingRequest, 'status': 'expired'},
+        ],
       });
     });
     final bloc = HomeBloc(_api(adapter));
@@ -51,6 +57,67 @@ void main() {
 
     expect(state.prompts.map((p) => p.id), [_openPrompt['id']]);
     expect(state.consentRequests.map((r) => r.id), [_pendingRequest['id']]);
+  });
+
+  test('today\'s classes and the fee-hold flag come from the server', () async {
+    final adapter = ScriptedAdapter((options, _) {
+      if (options.path == StudentApi.todayPath) {
+        return jsonReply(200, {
+          'date': '2026-12-01',
+          'classes': [
+            {
+              'date': '2026-12-01',
+              'batch_id': '11111111-1111-4111-8111-111111111111',
+              'start_time': '10:00',
+              'end_time': '12:00',
+              'faculty_name': 'Ravi',
+              'courses': ['AutoCAD'],
+            },
+          ],
+          'fee_hold': {'on_hold': true, 'since': null},
+        });
+      }
+      if (options.path == StudentApi.placementPromptsPath) {
+        return jsonReply(200, {'prompts': <Object>[]});
+      }
+      return jsonReply(200, {'requests': <Object>[]});
+    });
+    final bloc = HomeBloc(_api(adapter));
+    addTearDown(bloc.close);
+
+    final ready = bloc.stream.firstWhere((s) => !s.loading);
+    bloc.add(const HomeStarted());
+    final state = await ready;
+
+    expect(state.today?.feeHold.onHold, isTrue);
+    expect(state.today?.classes.single.courses, ['AutoCAD']);
+  });
+
+  test('a switched-off cards module does not fail Home', () async {
+    final adapter = ScriptedAdapter((options, _) {
+      if (options.path == StudentApi.placementPromptsPath ||
+          options.path == StudentApi.consentRequestsPath) {
+        return jsonReply(503, {
+          'code': 'MODULE_OFF',
+          'message': 'This part is not open.',
+        });
+      }
+      return jsonReply(200, {
+        'date': '2026-12-01',
+        'classes': <Object>[],
+        'fee_hold': {'on_hold': false},
+      });
+    });
+    final bloc = HomeBloc(_api(adapter));
+    addTearDown(bloc.close);
+
+    final ready = bloc.stream.firstWhere((s) => !s.loading);
+    bloc.add(const HomeStarted());
+    final state = await ready;
+
+    expect(state.failure, isNull);
+    expect(state.prompts, isEmpty);
+    expect(state.consentRequests, isEmpty);
   });
 
   test('dismissing a prompt calls the server and removes it', () async {
@@ -103,7 +170,9 @@ void main() {
     await bloc.stream.firstWhere((s) => !s.loading);
 
     final gone = bloc.stream.firstWhere((s) => s.consentRequests.isEmpty);
-    bloc.add(HomeConsentAnswered(id: _pendingRequest['id']! as String, yes: true));
+    bloc.add(
+      HomeConsentAnswered(id: _pendingRequest['id']! as String, yes: true),
+    );
     await gone;
 
     final answer = adapter.seen.firstWhere(

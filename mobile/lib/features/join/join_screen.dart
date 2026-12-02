@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,20 +6,29 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
+import '../../core/async/observed_future.dart';
+import '../../core/payments/payment_refusals.dart';
 import '../../core/payments/razorpay_checkout.dart';
 import '../../core/api/student_api.dart';
 import '../../core/security/secure_screen.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
+import '../../router/app_router.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/date_field.dart';
+import '../../widgets/fade_button.dart';
+import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
+import '../../widgets/student_form.dart';
+import '../../widgets/student_page.dart';
 import '../modules/api_list_screen.dart';
 
 /// Joining (#3): the courses the app sells, the undertaking, the ID, the
@@ -40,7 +50,7 @@ class _JoinScreenState extends State<JoinScreen> {
       List<BatchOption>,
     )
   >
-  _future = _load();
+  _future = _load().observed();
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _dob = TextEditingController();
@@ -58,7 +68,41 @@ class _JoinScreenState extends State<JoinScreen> {
   String _idType = 'aadhaar';
   final _idLast4 = TextEditingController();
   final _referral = TextEditingController();
+
+  /// The discount the referral reply named, shown beside the code. It is
+  /// never taken off anything here: the registration's `joining_payment`
+  /// already has it off (contract 0.35.0).
   int? _discountPaise;
+  int? _videoSeconds;
+  Duration _videoLeft = Duration.zero;
+  Timer? _videoClock;
+  bool _paymentsOff = false;
+  final _payAmount = TextEditingController();
+  bool _nonRefundableAccepted = false;
+  bool _amountInitialized = false;
+
+  /// `GET /v1/me/payment-terms`: the text beside the tick and the version the
+  /// order sends. Read each time the payment part opens (contract 0.35.0).
+  PaymentTerms? _payTerms;
+  Failure? _payTermsFailure;
+  bool _payTermsLoading = false;
+  bool _paying = false;
+
+  @override
+  void dispose() {
+    _videoClock?.cancel();
+    _name.dispose();
+    _email.dispose();
+    _dob.dispose();
+    _current.dispose();
+    _permanent.dispose();
+    _father.dispose();
+    _fatherPhone.dispose();
+    _idLast4.dispose();
+    _referral.dispose();
+    _payAmount.dispose();
+    super.dispose();
+  }
 
   Future<
     (
@@ -71,34 +115,157 @@ class _JoinScreenState extends State<JoinScreen> {
   >
   _load() async {
     final api = getIt<StudentApi>();
-    final results = await Future.wait([
+    final results = await Future.wait<Map<String, dynamic>?>([
       api.getJson('/v1/courses'),
       api.getJson('/v1/undertaking/current'),
-      api
-          .getJson('/v1/me/registrations')
-          .catchError((_) => <String, dynamic>{}),
+      // A new student has no registration, and a Visitor cannot read batches
+      // yet (403 STAGE_REQUIRED). Both are expected answers, not errors: ask
+      // without throwing so the debugger does not stop on them.
+      api.tryGetJson('/v1/me/registrations'),
       api.getJson('/v1/branches'),
-      api.getJson('/v1/me/batches').catchError((_) => <String, dynamic>{}),
+      api.tryGetJson('/v1/me/batches'),
     ]);
+    final coursesJson = results[0] ?? const <String, dynamic>{};
+    final undertakingJson = results[1] ?? const <String, dynamic>{};
+    final registrationJson = results[2];
+    final branchesJson = results[3] ?? const <String, dynamic>{};
+    final batchesJson = results[4] ?? const <String, dynamic>{};
     final courses = [
-      for (final row in (results[0]['courses'] as List<dynamic>? ?? const []))
+      for (final row in (coursesJson['courses'] as List<dynamic>? ?? const []))
         JoiningCourse.fromJson(asMap(row)),
     ];
-    final undertaking = Undertaking.fromJson(results[1]);
-    final registration = results[2].isEmpty
+    final undertaking = Undertaking.fromJson(undertakingJson);
+    final registration = registrationJson == null
         ? null
-        : Registration.fromJson(results[2]);
+        : Registration.fromJson(registrationJson);
     final branches = [
-      for (final row in (results[3]['branches'] as List<dynamic>? ?? const []))
+      for (final row
+          in (branchesJson['branches'] as List<dynamic>? ?? const []))
         Branch.fromJson(asMap(row)),
     ];
     final batches = [
-      for (final row in (results[4]['batches'] as List<dynamic>? ?? const []))
+      for (final row in (batchesJson['batches'] as List<dynamic>? ?? const []))
         BatchOption.fromJson(asMap(row)),
     ];
+    _videoSeconds = undertaking.videoSeconds;
     _applyRegistration(registration);
+    // A new registration starts at the first centre, so branch_id is always
+    // sent; the dropdown stays changeable.
+    if (registration == null && _branchId == null && branches.isNotEmpty) {
+      _branchId = branches.first.id;
+    }
+    if (_offersJoiningPayment(registration)) await _readPaymentTerms();
     return (courses, undertaking, registration, branches, batches);
   }
+
+  /// The payment part offers Pay once the registration is submitted and the
+  /// server's limits leave an amount to pay (only then are the terms read).
+  static bool _offersJoiningPayment(Registration? registration) =>
+      registration != null &&
+      registration.submitted &&
+      (registration.joiningPayment?.canPay ?? false);
+
+  /// Why the server's limits allow no first payment: nothing is payable, or
+  /// the payable amount is below the server's minimum (the server refuses
+  /// every amount then: below `min_paise` or above `payable_paise`).
+  String _noPaymentLine(JoiningPayment payment) => payment.payablePaise < 1
+      ? tr(context, 'No amount is due.', 'कोई राशि बाकी नहीं है।')
+      : tr(
+          context,
+          'This amount cannot be paid in the app. Ask your centre.',
+          'यह राशि ऐप में नहीं चुकाई जा सकती। अपने सेंटर से पूछें।',
+        );
+
+  /// Reads the payment terms. Payments closed (503 `MODULE_OFF`) is not an
+  /// error: the payment part says so calmly and offers no Pay button.
+  Future<void> _readPaymentTerms() async {
+    if (_payTermsLoading) return;
+    if (mounted) {
+      setState(() {
+        _payTermsLoading = true;
+        _payTermsFailure = null;
+      });
+    }
+    final (terms, failure) = await getIt<StudentApi>().paymentTermsResult();
+    if (!mounted) return;
+    setState(() {
+      _payTermsLoading = false;
+      if (failure != null && failure.code == 'MODULE_OFF') {
+        _payTerms = null;
+        _paymentsOff = true;
+      } else if (failure != null) {
+        _payTerms = null;
+        _payTermsFailure = failure;
+      } else {
+        // A new text needs a new tick.
+        if (_payTerms?.version != terms!.version) {
+          _nonRefundableAccepted = false;
+        }
+        _payTerms = terms;
+        _paymentsOff = false;
+      }
+    });
+  }
+
+  /// Reads the registration again, for the server's current joining limits
+  /// (after a referral code, or after the server refused an amount).
+  /// [resetAmount] puts the amount back to the new `payable_paise`.
+  ///
+  /// Only the payment part takes the new reply ([_applyJoiningPayment]): a
+  /// referral code can be applied at any time before admission, and what the
+  /// student has ticked or typed and not saved yet (the undertaking terms,
+  /// the ID type, the ID's last 4) must not be put back to the server's copy.
+  Future<void> _rereadJoiningPayment({bool resetAmount = false}) async {
+    final (json, failure) = await getIt<StudentApi>().tryGetJsonResult(
+      '/v1/me/registrations',
+    );
+    if (!mounted) return;
+    if (failure != null || json == null) {
+      _error(failure ?? const UnknownFailure());
+      return;
+    }
+    setState(
+      () => _applyJoiningPayment(
+        Registration.fromJson(json),
+        resetAmount: resetAmount,
+      ),
+    );
+  }
+
+  /// Takes a fresh registration for its `joining_payment` only. The form's
+  /// fields, the ticked terms, the ID type and the ID's last 4 keep what the
+  /// student has on screen.
+  void _applyJoiningPayment(Registration fresh, {bool resetAmount = false}) {
+    _registration = fresh;
+    _setPayAmount(fresh.joiningPayment, reset: resetAmount);
+  }
+
+  /// The first amount is the server's payable amount, with any referral
+  /// discount already off; nothing is subtracted here. It is set once, and
+  /// again only when [reset] asks for the new `payable_paise`.
+  void _setPayAmount(JoiningPayment? payment, {bool reset = false}) {
+    if (payment == null || (!reset && _amountInitialized)) return;
+    _payAmount.text = _rupeesText(payment.payablePaise);
+    _amountInitialized = true;
+  }
+
+  /// Whole rupees, or rupees and paise, as the student types them (a comma
+  /// is allowed). Null for anything else. Only a unit change: the limits it
+  /// is checked against come from the server.
+  static final _rupeesPattern = RegExp(r'^[0-9]{1,9}(\.[0-9]{1,2})?$');
+
+  static int? _paiseFromRupees(String text) {
+    final value = text.trim().replaceAll(',', '');
+    if (!_rupeesPattern.hasMatch(value)) return null;
+    final parts = value.split('.');
+    final paise = parts.length == 2 ? int.parse(parts[1].padRight(2, '0')) : 0;
+    return int.parse(parts[0]) * 100 + paise;
+  }
+
+  /// [paise] as the amount field shows it: `14000`, or `12345.50`.
+  static String _rupeesText(int paise) => paise % 100 == 0
+      ? '${paise ~/ 100}'
+      : '${paise ~/ 100}.${(paise % 100).toString().padLeft(2, '0')}';
 
   Future<void> _pickDob() async {
     final picked = await PickedDate.pickDate(
@@ -137,57 +304,297 @@ class _JoinScreenState extends State<JoinScreen> {
     _terms
       ..clear()
       ..addAll(registration.termsAccepted);
+    _setPayAmount(registration.joiningPayment);
+    _syncVideoClock();
+  }
+
+  void _syncVideoClock() {
+    _videoClock?.cancel();
+    _videoClock = null;
+    final registration = _registration;
+    final seconds = _videoSeconds;
+    final started = registration?.videoStartedAt;
+    if (registration == null ||
+        registration.videoCompletedAt != null ||
+        seconds == null ||
+        started == null) {
+      _videoLeft = Duration.zero;
+      return;
+    }
+    final elapsed = DateTime.now()
+        .toUtc()
+        .difference(started.toUtc())
+        .inSeconds;
+    final left = seconds - elapsed;
+    _videoLeft = Duration(seconds: left > 0 ? left : 0);
+    if (_videoLeft == Duration.zero) return;
+    _videoClock = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _tickVideo(),
+    );
+  }
+
+  void _tickVideo() {
+    final registration = _registration;
+    final seconds = _videoSeconds;
+    final started = registration?.videoStartedAt;
+    if (registration == null ||
+        registration.videoCompletedAt != null ||
+        seconds == null ||
+        started == null) {
+      _videoClock?.cancel();
+      _videoClock = null;
+      if (mounted && _videoLeft != Duration.zero) {
+        setState(() => _videoLeft = Duration.zero);
+      }
+      return;
+    }
+    final elapsed = DateTime.now()
+        .toUtc()
+        .difference(started.toUtc())
+        .inSeconds;
+    final left = seconds - elapsed;
+    final next = Duration(seconds: left > 0 ? left : 0);
+    if (mounted && next != _videoLeft) setState(() => _videoLeft = next);
+    if (next == Duration.zero) {
+      _videoClock?.cancel();
+      _videoClock = null;
+    }
+  }
+
+  /// A countdown the server gave us (`details.seconds_left`). Used when the
+  /// undertaking's own length is not available, so the Finish button still
+  /// unlocks when the server's wait is over.
+  void _countdownVideo(Duration left) {
+    _videoClock?.cancel();
+    _videoClock = null;
+    _videoLeft = left;
+    if (mounted) setState(() {});
+    _videoClock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final next = _videoLeft - const Duration(seconds: 1);
+      final value = next.isNegative ? Duration.zero : next;
+      setState(() => _videoLeft = value);
+      if (value == Duration.zero) {
+        _videoClock?.cancel();
+        _videoClock = null;
+      }
+    });
+  }
+
+  static String _mmss(Duration value) {
+    final minutes = value.inMinutes;
+    final seconds = value.inSeconds % 60;
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
+
+  /// Runs a write whose refusal is data, not a throw. Returns the reply, or
+  /// null after showing the app's message for the refusal.
+  Future<Map<String, dynamic>?> _send(
+    Future<(Map<String, dynamic>?, Failure?)> call,
+  ) async {
+    try {
+      final (data, failure) = await call;
+      if (failure != null) {
+        _error(failure);
+        return null;
+      }
+      return data;
+    } catch (error) {
+      _error(error);
+      return null;
+    }
+  }
+
+  /// A missing part as the contract names it, in the student's language.
+  String _missingLabel(String key) => switch (key) {
+    'branch' => tr(context, 'centre', 'सेंटर'),
+    'name' => tr(context, 'full name', 'पूरा नाम'),
+    'date_of_birth' => tr(context, 'date of birth', 'जन्म तिथि'),
+    'current_address' => tr(context, 'current address', 'वर्तमान पता'),
+    'permanent_address' => tr(context, 'permanent address', 'स्थायी पता'),
+    'father_name' => tr(context, "father's name", 'पिता का नाम'),
+    'father_phone' => tr(context, "father's phone", 'पिता का फोन'),
+    'id_type' => tr(context, 'ID type', 'पहचान का प्रकार'),
+    'courses' => tr(context, 'course', 'कोर्स'),
+    'video' => tr(context, 'undertaking video', 'वचन वीडियो'),
+    'terms' => tr(context, 'terms', 'शर्तें'),
+    'id_document' => tr(context, 'ID document', 'पहचान पत्र'),
+    _ => key,
+  };
+
+  String _missingMessage(Iterable<String> missing) {
+    final labels = missing.map(_missingLabel).toList();
+    return tr(
+      context,
+      'Still needed: ${labels.join(', ')}.',
+      'अभी बाकी: ${labels.join(', ')}।',
+    );
   }
 
   Future<void> _applyReferral() async {
     final code = _referral.text.trim();
     if (code.isEmpty) return;
-    try {
-      final result = await getIt<StudentApi>().postJson(
-        '/v1/me/referral-code',
-        {'code': code},
-      );
-      if (!mounted) return;
-      setState(
-        () => _discountPaise = (result['discount_paise'] as num?)?.toInt(),
-      );
-      _toast(
-        result['applied'] == true
-            ? tr(context, 'Referral code applied.', 'रेफ़रल कोड लागू हुआ।')
-            : tr(
-                context,
-                'This code could not be applied.',
-                'यह कोड लागू नहीं हो सका।',
-              ),
-      );
-    } catch (error) {
-      _error(error);
+    final result = await _send(
+      getIt<StudentApi>().tryPostJson('/v1/me/referral-code', {'code': code}),
+    );
+    if (result == null || !mounted) return;
+    final applied = result['applied'] == true;
+    setState(
+      () => _discountPaise = (result['discount_paise'] as num?)?.toInt(),
+    );
+    _toast(
+      applied
+          ? tr(context, 'Referral code applied.', 'रेफ़रल कोड लागू हुआ।')
+          : tr(
+              context,
+              'This code could not be applied.',
+              'यह कोड लागू नहीं हो सका।',
+            ),
+    );
+    // The server takes the discount off the registration's joining payment,
+    // so read its new limits instead of subtracting here.
+    if (applied && _registration != null) {
+      await _rereadJoiningPayment(resetAmount: true);
     }
+  }
+
+  /// A field left blank is not sent at all. Sending `''` for an optional
+  /// field fails the server's minLength/email/date rules, which made "Save and
+  /// continue" answer 400 VALIDATION_FAILED.
+  static String? _textOrNull(TextEditingController controller) {
+    final text = controller.text.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  static final _phonePattern = RegExp(r'^[6-9][0-9]{9}$');
+  static final _datePattern = RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+
+  /// The first field the contract would refuse, in the student's words.
+  String? _validationError({
+    required String? name,
+    required String? email,
+    required String? dob,
+    required String? current,
+    required String? permanent,
+    required String? father,
+    required String? fatherPhone,
+  }) {
+    if (_courses.isEmpty) {
+      return tr(
+        context,
+        'Choose at least one course.',
+        'कम से कम एक कोर्स चुनें।',
+      );
+    }
+    if (_branchId == null) {
+      return tr(context, 'Choose a centre.', 'एक सेंटर चुनें।');
+    }
+    if (name != null && (name.length < 2 || name.length > 120)) {
+      return tr(
+        context,
+        'Enter your full name (at least 2 letters).',
+        'अपना पूरा नाम भरें (कम से कम 2 अक्षर)।',
+      );
+    }
+    if (email == null) {
+      return tr(
+        context,
+        'Enter your email address (it is needed for class invites).',
+        'अपना ईमेल पता भरें (क्लास निमंत्रण के लिए ज़रूरी है)।',
+      );
+    }
+    if (!_emailPattern.hasMatch(email)) {
+      return tr(context, 'Enter a valid email address.', 'सही ईमेल पता भरें।');
+    }
+    if (dob != null && !_datePattern.hasMatch(dob)) {
+      return tr(
+        context,
+        'Pick your date of birth from the calendar.',
+        'कैलेंडर से अपनी जन्म तिथि चुनें।',
+      );
+    }
+    for (final address in [current, permanent]) {
+      if (address != null && (address.length < 5 || address.length > 500)) {
+        return tr(
+          context,
+          'Enter the full address (at least 5 characters).',
+          'पूरा पता भरें (कम से कम 5 अक्षर)।',
+        );
+      }
+    }
+    if (father != null && (father.length < 2 || father.length > 120)) {
+      return tr(
+        context,
+        "Enter your father's full name.",
+        'अपने पिता का पूरा नाम भरें।',
+      );
+    }
+    if (fatherPhone != null && !_phonePattern.hasMatch(fatherPhone)) {
+      return tr(
+        context,
+        'Enter a 10-digit phone number starting with 6, 7, 8 or 9.',
+        '6, 7, 8 या 9 से शुरू होने वाला 10 अंकों का फोन नंबर भरें।',
+      );
+    }
+    return null;
   }
 
   Future<void> _save() async {
     if (_busy) return;
+    final name = _textOrNull(_name);
+    final email = _textOrNull(_email);
+    final dobValue = _dobIso?.trim();
+    final dob = dobValue == null || dobValue.isEmpty ? null : dobValue;
+    final current = _textOrNull(_current);
+    final permanent = _textOrNull(_permanent);
+    final father = _textOrNull(_father);
+    final fatherPhone = _textOrNull(_fatherPhone);
+    final invalid = _validationError(
+      name: name,
+      email: email,
+      dob: dob,
+      current: current,
+      permanent: permanent,
+      father: father,
+      fatherPhone: fatherPhone,
+    );
+    if (invalid != null) {
+      _toast(invalid);
+      return;
+    }
     setState(() => _busy = true);
     final fields = RegistrationFields(
       branchId: _branchId,
-      studentName: _name.text.trim(),
-      email: _email.text.trim(),
-      dateOfBirth: _dobIso ?? _dob.text.trim(),
-      currentAddress: _current.text.trim(),
-      permanentAddress: _permanent.text.trim(),
-      fatherName: _father.text.trim(),
-      fatherPhone: _fatherPhone.text.trim(),
+      studentName: name,
+      email: email,
+      dateOfBirth: dob,
+      currentAddress: current,
+      permanentAddress: permanent,
+      fatherName: father,
+      fatherPhone: fatherPhone,
       idType: _idType,
-      courseIds: _courses.toList(),
+      courseIds: _courses.isEmpty ? null : _courses.toList(),
     );
     try {
       final api = getIt<StudentApi>();
-      final json = _registration == null
-          ? await api.postJson('/v1/me/registrations', fields.toJson())
-          : await api.putJson(
+      final result = _registration == null
+          ? await api.tryPostJson('/v1/me/registrations', fields.toJson())
+          : await api.tryPutJson(
               '/v1/me/registrations/${_registration!.id}',
               fields.toJson(),
             );
+      final failure = result.$2;
+      if (failure != null) {
+        _error(failure);
+        return;
+      }
+      final json = result.$1;
+      if (json == null) {
+        _error(const UnknownFailure());
+        return;
+      }
       if (!mounted) return;
       setState(() => _applyRegistration(Registration.fromJson(json)));
       _toast(tr(context, 'Saved.', 'सहेज लिया।'));
@@ -201,34 +608,63 @@ class _JoinScreenState extends State<JoinScreen> {
   Future<void> _video(Undertaking undertaking, {required bool complete}) async {
     final registration = _registration;
     if (registration == null) return;
-    try {
-      final api = getIt<StudentApi>();
-      final path = complete ? 'video-complete' : 'video-start';
-      final json = await api.postJson(
-        '/v1/me/registrations/${registration.id}/$path',
-        {},
+    if (complete && _videoLeft > Duration.zero) {
+      _toast(
+        tr(
+          context,
+          'Watch the full video first: ${_mmss(_videoLeft)} left.',
+          'पहले पूरा वीडियो देखें: ${_mmss(_videoLeft)} बाकी।',
+        ),
       );
-      setState(() => _applyRegistration(Registration.fromJson(json)));
-    } catch (error) {
-      _error(error);
+      return;
     }
+    final api = getIt<StudentApi>();
+    final path = complete ? 'video-complete' : 'video-start';
+    final result = await api.tryPostJson(
+      '/v1/me/registrations/${registration.id}/$path',
+      {},
+    );
+    final failure = result.$2;
+    if (failure != null) {
+      final details = failure.details;
+      final secondsLeft = details is Map
+          ? (details['seconds_left'] as num?)?.toInt()
+          : null;
+      if (failure.code == 'VIDEO_TOO_SOON' && secondsLeft != null) {
+        if (!mounted) return;
+        final left = Duration(seconds: secondsLeft > 0 ? secondsLeft : 0);
+        _countdownVideo(left);
+        _toast(
+          tr(
+            context,
+            'Watch the full video first: ${_mmss(left)} left.',
+            'पहले पूरा वीडियो देखें: ${_mmss(left)} बाकी।',
+          ),
+        );
+        return;
+      }
+      _error(failure);
+      return;
+    }
+    final json = result.$1;
+    if (json == null || !mounted) return;
+    setState(() => _applyRegistration(Registration.fromJson(json)));
   }
 
   Future<void> _acceptTerms() async {
     final registration = _registration;
     if (registration == null) return;
-    try {
-      final json = await getIt<StudentApi>().putJson(
+    final json = await _send(
+      getIt<StudentApi>().tryPutJson(
         '/v1/me/registrations/${registration.id}/terms',
         {'accepted': _terms.toList()},
-      );
-      setState(() {
-        _applyRegistration(Registration.fromJson(json));
-        _termsLoaded = true;
-      });
-    } catch (error) {
-      _error(error);
-    }
+      ),
+    );
+    if (json == null || !mounted) return;
+    setState(() {
+      _applyRegistration(Registration.fromJson(json));
+      _termsLoaded = true;
+    });
   }
 
   Future<void> _uploadId() async {
@@ -240,44 +676,134 @@ class _JoinScreenState extends State<JoinScreen> {
     );
     final path = picked?.files.single.path;
     if (path == null) return;
-    try {
-      final json = await getIt<StudentApi>().uploadIdDocument(
-        registrationId: registration.id,
-        filePath: path,
-        idType: _idType,
-        idLast4: _idLast4.text.trim(),
-      );
+    final (json, failure) = await getIt<StudentApi>().tryUploadMultipart(
+      path: '/v1/me/registrations/${registration.id}/id-document',
+      fields: {'id_type': _idType, 'id_last4': _idLast4.text.trim()},
+      filePath: path,
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      _error(failure);
+      return;
+    }
+    if (json != null) {
       setState(() => _applyRegistration(Registration.fromJson(json)));
-    } catch (error) {
-      _error(error);
     }
   }
 
   Future<void> _submit() async {
     final registration = _registration;
     if (registration == null) return;
-    try {
-      final json = await getIt<StudentApi>().postJson(
+    if (_textOrNull(_email) == null) {
+      _toast(
+        tr(
+          context,
+          'Enter your email address (it is needed for class invites).',
+          'अपना ईमेल पता भरें (क्लास निमंत्रण के लिए ज़रूरी है)।',
+        ),
+      );
+      return;
+    }
+    // The server checks every part again; don't throw its 422 at the
+    // debugger. Say what is still missing instead.
+    if (registration.missing.isNotEmpty) {
+      _toast(_missingMessage(registration.missing));
+      return;
+    }
+    final json = await _send(
+      getIt<StudentApi>().tryPostJson(
         '/v1/me/registrations/${registration.id}/submit',
         {},
-      );
-      setState(() => _applyRegistration(Registration.fromJson(json)));
-    } catch (error) {
-      _error(error);
+      ),
+    );
+    if (json == null || !mounted) return;
+    setState(() => _applyRegistration(Registration.fromJson(json)));
+    if (_offersJoiningPayment(_registration) && _payTerms == null) {
+      await _readPaymentTerms();
     }
   }
 
   Future<void> _pay() async {
+    if (_paying) return;
     final registration = _registration;
-    if (registration == null) return;
+    final payment = registration?.joiningPayment;
+    final terms = _payTerms;
+    if (registration == null || payment == null || terms == null) return;
+    if (!_nonRefundableAccepted) {
+      _toast(
+        tr(
+          context,
+          'Tick the non-refundable payment line before paying.',
+          'भुगतान से पहले गैर-वापसी वाली भुगतान पंक्ति पर टिक करें।',
+        ),
+      );
+      return;
+    }
+    if (!payment.canPay) {
+      _toast(_noPaymentLine(payment));
+      return;
+    }
+    final amountPaise = _paiseFromRupees(_payAmount.text);
+    if (amountPaise == null ||
+        amountPaise < payment.minPaise ||
+        amountPaise > payment.payablePaise) {
+      _toast(
+        tr(
+          context,
+          'Enter an amount between ${money(payment.minPaise)} and ${money(payment.payablePaise)}.',
+          '${money(payment.minPaise)} से ${money(payment.payablePaise)} के बीच राशि भरें।',
+        ),
+      );
+      return;
+    }
+    setState(() => _paying = true);
     try {
-      final order = await getIt<StudentApi>()
-          .postJson('/v1/me/payment-orders', {
-            'purpose': 'joining',
-            'amount_paise': registration.totalPaise,
-            'accept_non_refundable': true,
-            'text_version': 1,
-          });
+      final api = getIt<StudentApi>();
+      final orderResult = await api.tryPostJson('/v1/me/payment-orders', {
+        'purpose': 'joining',
+        'amount_paise': amountPaise,
+        'accept_non_refundable': true,
+        'text_version': terms.version,
+      });
+      final failure = orderResult.$2;
+      if (failure != null) {
+        if (!mounted) return;
+        if (failure.code == 'MODULE_OFF' || failure.code == 'NOT_READY') {
+          // The payments module is not open yet. Do not offer a button that
+          // can only answer 503; say what happens next instead.
+          setState(() => _paymentsOff = true);
+          _toast(
+            tr(
+              context,
+              'Payments are not open yet. Your centre will confirm your admission.',
+              'भुगतान अभी खुला नहीं है। आपका सेंटर आपके एडमिशन की पुष्टि करेगा।',
+            ),
+          );
+          return;
+        }
+        final refusal = PaymentRefusal.line(context, failure);
+        if (refusal == null) {
+          _error(failure);
+          return;
+        }
+        _toast(refusal);
+        switch (failure.code) {
+          case PaymentRefusal.acceptanceRequired:
+            // The terms changed: show the new text and ask for a new tick.
+            setState(() => _nonRefundableAccepted = false);
+            await _readPaymentTerms();
+          case PaymentRefusal.amountAboveDue:
+            await _rereadJoiningPayment(resetAmount: true);
+          default:
+            await _rereadJoiningPayment();
+        }
+        return;
+      }
+      final order = orderResult.$1;
+      if (order == null) {
+        _error(const UnknownFailure());
+        return;
+      }
       if (!mounted) return;
       if (order['mode'] == 'dry_run') {
         _toast(
@@ -306,10 +832,10 @@ class _JoinScreenState extends State<JoinScreen> {
       if (!mounted) return;
       switch (result) {
         case CheckoutResult.paid:
-          final reply = await getIt<StudentApi>().getJson(
+          final reply = await api.tryGetJson(
             '/v1/me/payment-orders/${order['id']}',
           );
-          if (!mounted) return;
+          if (!mounted || reply == null) return;
           _toast(
             reply['paid'] == true
                 ? tr(
@@ -323,7 +849,9 @@ class _JoinScreenState extends State<JoinScreen> {
                     'भुगतान मिल गया। बैंक की पुष्टि पर दिखेगा।',
                   ),
           );
-          setState(() => _future = _load());
+          setState(() {
+            _future = _load().observed();
+          });
         case CheckoutResult.cancelled:
           _toast(tr(context, 'Payment cancelled.', 'भुगतान रद्द हुआ।'));
         case CheckoutResult.failed:
@@ -338,56 +866,55 @@ class _JoinScreenState extends State<JoinScreen> {
       }
     } catch (error) {
       _error(error);
+    } finally {
+      if (mounted) setState(() => _paying = false);
     }
   }
 
   Future<void> _chooseBatch(BatchOption batch) async {
-    try {
-      final json = await getIt<StudentApi>().postJson('/v1/me/batch-choices', {
+    final json = await _send(
+      getIt<StudentApi>().tryPostJson('/v1/me/batch-choices', {
         'batch_id': batch.batchId,
         'course_id': batch.courseId,
-      });
-      if (!mounted) return;
-      if (!mounted) return;
-      final state = json['state'];
-      _toast(
-        state == 'recorded_dry_run'
-            ? tr(
-                context,
-                'Choice recorded; the centre will confirm it.',
-                'चुनाव दर्ज हुआ; सेंटर पुष्टि करेगा।',
-              )
-            : tr(context, 'Seat taken.', 'सीट ले ली।'),
-      );
-    } catch (error) {
-      _error(error);
-    }
+      }),
+    );
+    if (json == null || !mounted) return;
+    final state = json['state'];
+    _toast(
+      state == 'recorded_dry_run'
+          ? tr(
+              context,
+              'Choice recorded; the centre will confirm it.',
+              'चुनाव दर्ज हुआ; सेंटर पुष्टि करेगा।',
+            )
+          : tr(context, 'Seat taken.', 'सीट ले ली।'),
+    );
   }
 
   Future<void> _shareUndertaking() async {
     final registration = _registration;
     if (registration == null) return;
-    try {
-      final json = await getIt<StudentApi>().getJson(
-        '/v1/me/registrations/${registration.id}/undertaking',
-      );
-      final base64 = '${json['pdf_base64'] ?? ''}';
-      if (base64.isEmpty) return;
-      final dir = await getTemporaryDirectory();
-      final name = '${json['filename'] ?? 'undertaking.pdf'}';
-      final file = File('${dir.path}/$name');
-      await file.writeAsBytes(base64Decode(base64), flush: true);
-      if (!mounted) return;
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'application/pdf')],
-          subject: tr(context, 'RVM undertaking', 'RVM वचन'),
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      _error(error);
+    final (json, failure) = await getIt<StudentApi>().tryGetJsonResult(
+      '/v1/me/registrations/${registration.id}/undertaking',
+    );
+    if (!mounted) return;
+    if (failure != null || json == null) {
+      _error(failure ?? const UnknownFailure());
+      return;
     }
+    final base64 = '${json['pdf_base64'] ?? ''}';
+    if (base64.isEmpty) return;
+    final dir = await getTemporaryDirectory();
+    final name = '${json['filename'] ?? 'undertaking.pdf'}';
+    final file = File('${dir.path}/$name');
+    await file.writeAsBytes(base64Decode(base64), flush: true);
+    if (!mounted) return;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: 'application/pdf')],
+        subject: tr(context, 'RVM undertaking', 'RVM वचन'),
+      ),
+    );
   }
 
   void _toast(String text) {
@@ -398,7 +925,41 @@ class _JoinScreenState extends State<JoinScreen> {
   void _error(Object error) {
     if (!mounted) return;
     final failure = error is Failure ? error : const UnknownFailure();
-    _toast(failureLine(failure, context.l10n));
+    _toast(_failureMessage(failure));
+  }
+
+  /// The app's own line, or the field names the server refused when it sent
+  /// them. Only paths are read from `details`; values are never shown.
+  String _failureMessage(Failure failure) {
+    final details = failure.details;
+    if (details is Map && details['missing'] is List) {
+      final missing = [for (final part in details['missing'] as List) '$part'];
+      if (missing.isNotEmpty) return _missingMessage(missing);
+    }
+    if (failure.code == 'VIDEO_TOO_SOON' &&
+        details is Map &&
+        details['seconds_left'] is num) {
+      final left = Duration(seconds: (details['seconds_left'] as num).toInt());
+      return tr(
+        context,
+        'Watch the full video first: ${_mmss(left)} left.',
+        'पहले पूरा वीडियो देखें: ${_mmss(left)} बाकी।',
+      );
+    }
+    if (details is Map && details['issues'] is List) {
+      final fields = <String>{
+        for (final issue in details['issues'] as List)
+          if (issue is Map && issue['path'] is String) issue['path'] as String,
+      };
+      if (fields.isNotEmpty) {
+        return tr(
+          context,
+          'Check these details: ${fields.join(', ')}.',
+          'इन जानकारियों को जाँचें: ${fields.join(', ')}।',
+        );
+      }
+    }
+    return failureLine(failure, context.l10n);
   }
 
   @override
@@ -425,289 +986,25 @@ class _JoinScreenState extends State<JoinScreen> {
                   final error = snapshot.error;
                   return StudentErrorState(
                     failure: error is Failure ? error : const UnknownFailure(),
-                    onRetry: () => setState(() => _future = _load()),
+                    onRetry: () => setState(() {
+                      _future = _load().observed();
+                    }),
                   );
                 }
                 final (courses, undertaking, _, branches, batches) =
                     snapshot.data!;
                 final registration = _registration;
-                return ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.lg),
+                Branch? selectedBranch;
+                for (final branch in branches) {
+                  if (branch.id == _branchId) selectedBranch = branch;
+                }
+                return StudentPageBody(
                   children: [
-                    Text(
-                      tr(context, 'Referral code', 'रेफ़रल कोड'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _referral,
-                            textCapitalization: TextCapitalization.characters,
-                            decoration: InputDecoration(
-                              hintText: tr(
-                                context,
-                                'A friend\'s code',
-                                'किसी मित्र का कोड',
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _applyReferral,
-                          child: Text(tr(context, 'Apply', 'लागू करें')),
-                        ),
-                      ],
-                    ),
-                    if (_discountPaise != null)
-                      Text(
-                        '${tr(context, 'Discount', 'छूट')}: ${money(_discountPaise!)}',
-                        style: TextStyle(color: context.palette.success),
-                      ),
-                    const SizedBox(height: RvmSpacing.md),
-                    if (registration == null) ...[
-                      Text(
-                        tr(context, 'Choose a course', 'कोर्स चुनें'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      for (final course in courses)
-                        CheckboxListTile(
-                          value: _courses.contains(course.id),
-                          title: Text(course.name),
-                          subtitle: Text(money(course.pricePaise)),
-                          onChanged: (on) => setState(() {
-                            if (on == true) {
-                              _courses.add(course.id);
-                            } else {
-                              _courses.remove(course.id);
-                            }
-                          }),
-                        ),
-                      DropdownButtonFormField<int>(
-                        initialValue: _branchId,
-                        decoration: InputDecoration(
-                          labelText: tr(context, 'Centre', 'सेंटर'),
-                        ),
-                        items: [
-                          for (final branch in branches)
-                            DropdownMenuItem(
-                              value: branch.id,
-                              child: Text(branch.name),
-                            ),
-                        ],
-                        onChanged: (value) => setState(() => _branchId = value),
-                      ),
-                      const SizedBox(height: RvmSpacing.sm),
-                      _field(_name, tr(context, 'Full name', 'पूरा नाम')),
-                      _field(_email, tr(context, 'Email', 'ईमेल')),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: TextField(
-                          controller: _dob,
-                          readOnly: true,
-                          decoration: InputDecoration(
-                            labelText: tr(
-                              context,
-                              'Date of birth',
-                              'जन्म तिथि',
-                            ),
-                            suffixIcon: const Icon(
-                              Icons.calendar_month_rounded,
-                            ),
-                          ),
-                          onTap: _pickDob,
-                        ),
-                      ),
-                      _field(
-                        _current,
-                        tr(context, 'Current address', 'वर्तमान पता'),
-                      ),
-                      _field(
-                        _permanent,
-                        tr(context, 'Permanent address', 'स्थायी पता'),
-                      ),
-                      _field(
-                        _father,
-                        tr(context, "Father's name", 'पिता का नाम'),
-                      ),
-                      _field(
-                        _fatherPhone,
-                        tr(context, "Father's phone", 'पिता का फोन'),
-                      ),
-                      FilledButton(
-                        onPressed: _busy || _courses.isEmpty ? null : _save,
-                        child: Text(
-                          tr(
-                            context,
-                            'Save and continue',
-                            'सहेजें और आगे बढ़ें',
-                          ),
-                        ),
-                      ),
-                    ] else ...[
-                      Text(
-                        tr(context, 'Undertaking', 'वचन'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      TextButton.icon(
-                        onPressed: () => launchUrl(undertaking.videoUri),
-                        icon: const Icon(Icons.play_circle_outline_rounded),
-                        label: Text(
-                          tr(context, 'Watch the video', 'वीडियो देखें'),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          OutlinedButton(
-                            onPressed: () =>
-                                _video(undertaking, complete: false),
-                            child: Text(
-                              tr(context, 'Video started', 'वीडियो शुरू'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: registration.videoStartedAt == null
-                                ? null
-                                : () => _video(undertaking, complete: true),
-                            child: Text(
-                              tr(context, 'Video finished', 'वीडियो पूरा'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      for (final term in undertaking.terms)
-                        CheckboxListTile(
-                          value: _terms.contains(term.key),
-                          title: Text(term.text),
-                          onChanged: (on) => setState(() {
-                            if (on == true) {
-                              _terms.add(term.key);
-                            } else {
-                              _terms.remove(term.key);
-                            }
-                          }),
-                        ),
-                      FilledButton(
-                        onPressed: _termsLoaded ? null : _acceptTerms,
-                        child: Text(
-                          tr(context, 'Accept terms', 'शर्तें स्वीकारें'),
-                        ),
-                      ),
-                      const SizedBox(height: RvmSpacing.md),
-                      Text(
-                        tr(context, 'ID document', 'पहचान पत्र'),
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      DropdownButtonFormField<String>(
-                        initialValue: _idType,
-                        decoration: InputDecoration(
-                          labelText: tr(context, 'ID type', 'पहचान का प्रकार'),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'aadhaar',
-                            child: Text('Aadhaar'),
-                          ),
-                          DropdownMenuItem(value: 'pan', child: Text('PAN')),
-                          DropdownMenuItem(
-                            value: 'voter_id',
-                            child: Text('Voter ID'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'driving_licence',
-                            child: Text('Driving licence'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'passport',
-                            child: Text('Passport'),
-                          ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _idType = value ?? 'aadhaar'),
-                      ),
-                      _field(
-                        _idLast4,
-                        tr(
-                          context,
-                          'Last 4 characters of the ID',
-                          'पहचान के अंतिम 4 अक्षर',
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _uploadId,
-                        icon: const Icon(Icons.upload_file_rounded),
-                        label: Text(
-                          tr(context, 'Upload ID', 'पहचान अपलोड करें'),
-                        ),
-                      ),
-                      const SizedBox(height: RvmSpacing.md),
-                      if (registration.missing.isNotEmpty)
-                        Text(
-                          '${tr(context, 'Still needed', 'अभी बाकी')}: ${registration.missing.join(', ')}',
-                          style: TextStyle(color: context.palette.warning),
-                        ),
-                      FilledButton(
-                        onPressed: registration.submitted ? null : _submit,
-                        child: Text(tr(context, 'Submit', 'जमा करें')),
-                      ),
-                      if (registration.submitted) ...[
-                        const SizedBox(height: RvmSpacing.md),
-                        TextButton.icon(
-                          onPressed: _shareUndertaking,
-                          icon: const Icon(Icons.description_outlined),
-                          label: Text(
-                            tr(
-                              context,
-                              'Signed undertaking (PDF)',
-                              'हस्ताक्षरित वचन (PDF)',
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${tr(context, 'Total', 'कुल')}: ${money(registration.totalPaise)}',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        FilledButton(
-                          onPressed: _pay,
-                          child: Text(tr(context, 'Pay', 'भुगतान')),
-                        ),
-                        if (batches.isNotEmpty) ...[
-                          const SizedBox(height: RvmSpacing.md),
-                          Text(
-                            tr(context, 'Choose a batch', 'बैच चुनें'),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          for (final batch in batches)
-                            ModuleCard(
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(batch.courseName),
-                                        Text(
-                                          '${dateText(batch.startDate)} · ${batch.startTime ?? ''}–${batch.endTime ?? ''}',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodySmall,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => _chooseBatch(batch),
-                                    child: Text(tr(context, 'Choose', 'चुनें')),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ],
-                    ],
+                    _referralPart(),
+                    if (registration == null)
+                      ..._registrationForm(courses, branches, selectedBranch)
+                    else
+                      ..._registeredParts(registration, undertaking, batches),
                   ],
                 );
               },
@@ -716,11 +1013,467 @@ class _JoinScreenState extends State<JoinScreen> {
     );
   }
 
-  Widget _field(TextEditingController controller, String label) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: TextField(
-      controller: controller,
-      decoration: InputDecoration(labelText: label),
-    ),
+  /// The referral code (rvm-ds@1 `.field`, Apply under it as the outline
+  /// pill, as drawn): the field keeps the row's width and Apply its whole
+  /// label at any text size. The discount the reply named shows under them.
+  Widget _referralPart() => StudentStack(
+    children: [
+      StudentField(
+        label: tr(context, 'Referral code', 'रेफ़रल कोड'),
+        child: TextField(
+          controller: _referral,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            hintText: tr(context, 'A friend\'s code', 'किसी मित्र का कोड'),
+            // At large text the hint wraps rather than lose its end.
+            hintMaxLines: 3,
+          ),
+        ),
+      ),
+      OutlinedButton(
+        onPressed: _applyReferral,
+        child: Text(tr(context, 'Apply', 'लागू करें')),
+      ),
+      if (_discountPaise != null)
+        StudentNote(
+          '${tr(context, 'Discount', 'छूट')}: ${money(_discountPaise!)}',
+          tone: StudentNoteTone.good,
+        ),
+    ],
   );
+
+  /// Before a registration exists: the courses as check rows in a card,
+  /// the centre and the student's details as fields with their labels
+  /// above, and Save and continue, the form's one fade.
+  List<Widget> _registrationForm(
+    List<JoiningCourse> courses,
+    List<Branch> branches,
+    Branch? selectedBranch,
+  ) => [
+    StudentStack(
+      children: [
+        StudentSectionTitle(tr(context, 'Choose a course', 'कोर्स चुनें')),
+        if (courses.isNotEmpty)
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: Column(
+              children: [
+                for (final (i, course) in courses.indexed)
+                  StudentCheckRow(
+                    fitTitlesWith: [for (final c in courses) c.label],
+                    fitDetailsWith: [
+                      for (final c in courses) money(c.pricePaise),
+                    ],
+                    value: _courses.contains(course.id),
+                    onChanged: (on) => setState(() {
+                      if (on) {
+                        _courses.add(course.id);
+                      } else {
+                        _courses.remove(course.id);
+                      }
+                    }),
+                    title: course.label,
+                    detail: money(course.pricePaise),
+                    showDivider: i < courses.length - 1,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    ),
+    StudentStack(
+      children: [
+        StudentField(
+          label: tr(context, 'Centre', 'सेंटर'),
+          child: DropdownButtonFormField<int>(
+            initialValue: _branchId,
+            isExpanded: true,
+            // A long centre name at large text wraps and its row grows,
+            // rather than overflow a fixed height.
+            itemHeight: null,
+            items: [
+              for (final branch in branches)
+                DropdownMenuItem(value: branch.id, child: Text(branch.name)),
+            ],
+            onChanged: (value) => setState(() => _branchId = value),
+          ),
+        ),
+        if (selectedBranch?.phoneUri != null)
+          TextButton.icon(
+            onPressed: () => launchUrl(selectedBranch!.phoneUri!),
+            icon: const Icon(Icons.call_rounded, size: 18),
+            label: Text(
+              tr(context, 'Call the centre', 'सेंटर को कॉल करें'),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        _field(_name, tr(context, 'Full name', 'पूरा नाम')),
+        _field(_email, tr(context, 'Email', 'ईमेल')),
+        StudentField(
+          label: tr(context, 'Date of birth', 'जन्म तिथि'),
+          child: TextField(
+            controller: _dob,
+            readOnly: true,
+            decoration: const InputDecoration(
+              suffixIcon: Icon(Icons.calendar_month_rounded),
+            ),
+            onTap: _pickDob,
+          ),
+        ),
+        _field(_current, tr(context, 'Current address', 'वर्तमान पता')),
+        _field(_permanent, tr(context, 'Permanent address', 'स्थायी पता')),
+        _field(_father, tr(context, "Father's name", 'पिता का नाम')),
+        _field(_fatherPhone, tr(context, "Father's phone", 'पिता का फोन')),
+      ],
+    ),
+    // The form's one main action (before there is a registration, nothing
+    // else here wears the fade).
+    StudentFadeButton(
+      onPressed: _courses.isEmpty ? null : _save,
+      busy: _busy,
+      child: Text(tr(context, 'Save and continue', 'सहेजें और आगे बढ़ें')),
+    ),
+  ];
+
+  /// Once a registration exists: the undertaking (the video, its two
+  /// steps, the terms as check rows in a card, Accept terms), the ID, Submit
+  /// and, once submitted, the signed undertaking, the payment part and the
+  /// batches as rows in a card.
+  List<Widget> _registeredParts(
+    Registration registration,
+    Undertaking undertaking,
+    List<BatchOption> batches,
+  ) => [
+    StudentStack(
+      children: [
+        StudentSectionTitle(tr(context, 'Undertaking', 'वचन')),
+        TextButton.icon(
+          onPressed: () => launchUrl(undertaking.videoUri),
+          icon: const Icon(Icons.play_circle_outline_rounded),
+          label: Text(
+            tr(context, 'Watch the video', 'वीडियो देखें'),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        OutlinedButton(
+          onPressed: () => _video(undertaking, complete: false),
+          child: Text(tr(context, 'Video started', 'वीडियो शुरू')),
+        ),
+        OutlinedButton(
+          onPressed:
+              registration.videoStartedAt == null ||
+                  registration.videoCompletedAt != null ||
+                  _videoLeft > Duration.zero
+              ? null
+              : () => _video(undertaking, complete: true),
+          child: Text(tr(context, 'Video finished', 'वीडियो पूरा')),
+        ),
+        if (_videoLeft > Duration.zero)
+          StudentNote(
+            tr(
+              context,
+              'Watch the full video: ${_mmss(_videoLeft)} left.',
+              'पूरा वीडियो देखें: ${_mmss(_videoLeft)} बाकी।',
+            ),
+          ),
+        if (undertaking.terms.isNotEmpty)
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: Column(
+              children: [
+                for (final (i, term) in undertaking.terms.indexed)
+                  StudentCheckRow(
+                    fitTitlesWith: [for (final t in undertaking.terms) t.text],
+                    value: _terms.contains(term.key),
+                    onChanged: (on) => setState(() {
+                      if (on) {
+                        _terms.add(term.key);
+                      } else {
+                        _terms.remove(term.key);
+                      }
+                    }),
+                    title: term.text,
+                    showDivider: i < undertaking.terms.length - 1,
+                  ),
+              ],
+            ),
+          ),
+        FilledButton(
+          onPressed: _termsLoaded ? null : _acceptTerms,
+          child: Text(tr(context, 'Accept terms', 'शर्तें स्वीकारें')),
+        ),
+      ],
+    ),
+    StudentStack(
+      children: [
+        StudentSectionTitle(tr(context, 'ID document', 'पहचान पत्र')),
+        StudentField(
+          label: tr(context, 'ID type', 'पहचान का प्रकार'),
+          child: DropdownButtonFormField<String>(
+            isExpanded: true,
+            itemHeight: null,
+            initialValue: _idType,
+            items: const [
+              DropdownMenuItem(value: 'aadhaar', child: Text('Aadhaar')),
+              DropdownMenuItem(value: 'pan', child: Text('PAN')),
+              DropdownMenuItem(value: 'voter_id', child: Text('Voter ID')),
+              DropdownMenuItem(
+                value: 'driving_licence',
+                child: Text('Driving licence'),
+              ),
+              DropdownMenuItem(value: 'passport', child: Text('Passport')),
+            ],
+            onChanged: (value) => setState(() => _idType = value ?? 'aadhaar'),
+          ),
+        ),
+        _field(
+          _idLast4,
+          tr(context, 'Last 4 characters of the ID', 'पहचान के अंतिम 4 अक्षर'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _uploadId,
+          icon: const Icon(Icons.upload_file_rounded),
+          label: Text(
+            tr(context, 'Upload ID', 'पहचान अपलोड करें'),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    ),
+    StudentStack(
+      children: [
+        if (registration.missing.isNotEmpty)
+          StudentNote(_missingMessage(registration.missing)),
+        FilledButton(
+          onPressed: registration.submitted || registration.missing.isNotEmpty
+              ? null
+              : _submit,
+          child: Text(tr(context, 'Submit', 'जमा करें')),
+        ),
+      ],
+    ),
+    if (registration.submitted) ...[
+      // The signed undertaking as the outline pill (rvm-ds@1 Join).
+      OutlinedButton.icon(
+        onPressed: _shareUndertaking,
+        icon: const Icon(Icons.description_outlined),
+        // Whole words at large text ("undertaki|ng" at 3x on 320).
+        label: WholeWordsText(
+          tr(context, 'Signed undertaking (PDF)', 'हस्ताक्षरित वचन (PDF)'),
+          textAlign: TextAlign.center,
+        ),
+      ),
+      // The payment part: the join fixes' server limits and terms, its
+      // parts 12 apart like every other group here.
+      StudentStack(children: _joiningPayment(registration)),
+      if (batches.isNotEmpty)
+        StudentStack(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: StudentSectionTitle(
+                    tr(context, 'Choose a batch', 'बैच चुनें'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push(Routes.chooseBatch),
+                  child: Text(tr(context, 'See all', 'सभी देखें')),
+                ),
+              ],
+            ),
+            StudentCard(
+              padding: const EdgeInsets.all(RvmSpacing.sm),
+              child: Column(
+                children: [
+                  for (final (i, batch) in batches.indexed)
+                    _BatchRow(
+                      batch: batch,
+                      chooseLabel: tr(context, 'Choose', 'चुनें'),
+                      onChoose: () => _chooseBatch(batch),
+                      showDivider: i < batches.length - 1,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+    ],
+  ];
+
+  /// The joining payment, from the server's `joining_payment` and payment
+  /// terms only: the total, the referral discount the server took off, the
+  /// amount from `min_paise` to `payable_paise`, the server's terms text as
+  /// a check row in a card (as the undertaking's terms), and Pay.
+  List<Widget> _joiningPayment(Registration registration) {
+    if (!registration.submitted) return const [];
+    final payment = registration.joiningPayment;
+    if (payment == null) {
+      // Null once the account has an admission: the fee is on Fees now. The
+      // server says so as soon as the account is linked to an admission
+      // ("I have already paid"), while this registration can still read
+      // 'submitted' (Scheduler_Backend `student/routes/joining.js`,
+      // `joiningPayment`), so not only for an 'admitted' one.
+      return [
+        Text(
+          tr(
+            context,
+            'Your fees are now on the Fees screen.',
+            'आपकी फीस अब फीस स्क्रीन पर है।',
+          ),
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: () => context.push(Routes.fees),
+            child: Text(tr(context, 'Open Fees', 'फीस खोलें')),
+          ),
+        ),
+      ];
+    }
+    final textTheme = Theme.of(context).textTheme;
+    final terms = _payTerms;
+    final termsFailure = _payTermsFailure;
+    return [
+      Text(
+        '${tr(context, 'Total', 'कुल')}: ${money(registration.totalPaise)}',
+        style: textTheme.titleMedium,
+      ),
+      if (payment.referralDiscountPaise > 0)
+        StudentNote(
+          '${tr(context, 'Referral discount', 'रेफ़रल छूट')}: ${money(payment.referralDiscountPaise)}',
+          tone: StudentNoteTone.good,
+        ),
+      if (!payment.canPay)
+        Text(_noPaymentLine(payment), style: textTheme.bodyMedium)
+      else if (_paymentsOff)
+        StudentNote(
+          tr(
+            context,
+            'Payments are not open yet. Your centre will confirm your admission.',
+            'भुगतान अभी खुला नहीं है। आपका सेंटर आपके एडमिशन की पुष्टि करेगा।',
+          ),
+        )
+      else ...[
+        // The label above the box, as on every other field here: at large
+        // text a floating label lay over the discount note above it.
+        StudentField(
+          label: tr(context, 'Amount to pay (₹)', 'भुगतान राशि (₹)'),
+          child: TextField(
+            controller: _payAmount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              helperText: tr(
+                context,
+                'Minimum ${money(payment.minPaise)}, up to ${money(payment.payablePaise)}.',
+                'कम से कम ${money(payment.minPaise)}, अधिकतम ${money(payment.payablePaise)}।',
+              ),
+              // The whole line at large text: the highest amount ends it.
+              helperMaxLines: 8,
+            ),
+          ),
+        ),
+        if (terms != null) ...[
+          // The server's terms as a check row in a card, as the
+          // undertaking's terms above: the box at the end, the whole row
+          // one tap.
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: StudentCheckRow(
+              value: _nonRefundableAccepted,
+              onChanged: (on) => setState(() => _nonRefundableAccepted = on),
+              title: terms.text,
+            ),
+          ),
+          // The dark pill: rvm-ds@1's Join gives the fade only to Save and
+          // continue, and draws Pay dark.
+          FilledButton(
+            onPressed: _nonRefundableAccepted && !_paying ? _pay : null,
+            child: Text(tr(context, 'Pay', 'भुगतान')),
+          ),
+        ] else if (_payTermsLoading)
+          // The terms' card while they load: a 56 row in its 8 around.
+          const ShimmerBox(height: 72, radius: StudentRadii.card)
+        else ...[
+          Text(
+            termsFailure == null
+                ? tr(
+                    context,
+                    'The payment terms could not be loaded.',
+                    'भुगतान की शर्तें लोड नहीं हो सकीं।',
+                  )
+                : failureLine(termsFailure, context.l10n),
+            style: textTheme.bodyMedium,
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: _readPaymentTerms,
+              child: Text(context.l10n.retry),
+            ),
+          ),
+        ],
+      ],
+    ];
+  }
+
+  /// A text field with its label above (rvm-ds@1 `.field`).
+  Widget _field(TextEditingController controller, String label) => StudentField(
+    label: label,
+    child: TextField(controller: controller),
+  );
+}
+
+/// One batch to choose, as a row: the course, its start and its hours
+/// under it, and Choose (the text button) at the end, or under them on a
+/// narrow phone or at large text.
+class _BatchRow extends StatelessWidget {
+  const _BatchRow({
+    required this.batch,
+    required this.chooseLabel,
+    required this.onChoose,
+    required this.showDivider,
+  });
+
+  final BatchOption batch;
+  final String chooseLabel;
+  final VoidCallback onChoose;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    Widget row = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.sm),
+      child: StudentEndOrBelow(
+        main: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            WholeWordsText(batch.courseName, style: text.titleSmall),
+            WholeWordsText(
+              '${dateText(batch.startDate)} · '
+              '${batch.startTime ?? ''}–${batch.endTime ?? ''}',
+              style: text.bodySmall,
+            ),
+          ],
+        ),
+        end: TextButton(onPressed: onChoose, child: Text(chooseLabel)),
+      ),
+    );
+    if (showDivider) {
+      row = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          row,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+            child: Divider(),
+          ),
+        ],
+      );
+    }
+    return row;
+  }
 }

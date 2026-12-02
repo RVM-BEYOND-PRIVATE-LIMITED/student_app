@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import 'app_feedback.dart';
 import 'core/app_info.dart';
 import 'core/crash/crash_log.dart';
+import 'core/deep_links/deep_links.dart';
 import 'core/env/student_env.dart';
 import 'core/push/notification_routes.dart';
 import 'core/push/push_service.dart';
@@ -42,8 +44,6 @@ class _StudentAppState extends State<StudentApp> {
   );
 
   late final AppLifecycleListener _lifecycle;
-  final GlobalKey<ScaffoldMessengerState> _messengerKey =
-      GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
@@ -53,9 +53,11 @@ class _StudentAppState extends State<StudentApp> {
     _auth.add(const AuthStarted());
     PushService.instance.openedRoute.addListener(_onNotificationRoute);
     PushService.instance.foregroundNotice.addListener(_onForegroundNotice);
+    DeepLinks.pending.addListener(_onDeepLink);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onNotificationRoute();
       _onForegroundNotice();
+      _onDeepLink();
     });
     // In the background the offline banner's re-checks stop; back in the
     // foreground it checks again at once and starts its back-off afresh.
@@ -78,6 +80,7 @@ class _StudentAppState extends State<StudentApp> {
   void dispose() {
     PushService.instance.openedRoute.removeListener(_onNotificationRoute);
     PushService.instance.foregroundNotice.removeListener(_onForegroundNotice);
+    DeepLinks.pending.removeListener(_onDeepLink);
     _lifecycle.dispose();
     _router.dispose();
     super.dispose();
@@ -93,9 +96,9 @@ class _StudentAppState extends State<StudentApp> {
     final title = (message.notification?.title ?? '').trim();
     final body = (message.notification?.body ?? '').trim();
     if (title.isEmpty && body.isEmpty) return;
-    final messenger = _messengerKey.currentState;
+    final messenger = rootScaffoldMessengerKey.currentState;
     if (messenger == null) return;
-    final context = _messengerKey.currentContext;
+    final context = rootScaffoldMessengerKey.currentContext;
     final route = NotificationRoutes.forMessage(message);
     messenger
       ..hideCurrentSnackBar()
@@ -129,6 +132,25 @@ class _StudentAppState extends State<StudentApp> {
       return;
     }
     PushService.instance.openedRoute.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _router.go(route);
+    });
+  }
+
+  /// Opens the community post a link asked for, but only for a signed-in,
+  /// onboarded student. A link that arrives while signed out waits until
+  /// sign-in finishes, like a notification tap.
+  void _onDeepLink() {
+    final route = DeepLinks.pending.value;
+    if (route == null) return;
+    final account = _auth.state.account;
+    if (!_auth.state.signedIn ||
+        account == null ||
+        !account.onboardingComplete) {
+      return;
+    }
+    DeepLinks.pending.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _router.go(route);
@@ -174,6 +196,7 @@ class _StudentAppState extends State<StudentApp> {
                   // notification tap that waited for this sign-in.
                   _theme.refreshFromServer();
                   _onNotificationRoute();
+                  _onDeepLink();
                 } else if (state.status == AuthStatus.signedOut) {
                   _theme.signOut();
                 }
@@ -198,7 +221,7 @@ class _StudentAppState extends State<StudentApp> {
                 supportedLocales: AppLocalizations.supportedLocales,
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 routerConfig: _router,
-                scaffoldMessengerKey: _messengerKey,
+                scaffoldMessengerKey: rootScaffoldMessengerKey,
                 builder: (context, child) =>
                     OfflineBannerHost(child: child ?? const SizedBox.shrink()),
               ),
