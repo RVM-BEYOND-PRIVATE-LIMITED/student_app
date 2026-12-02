@@ -354,3 +354,6 @@ details > summary.row::-webkit-details-marker { display: none; }
 .check svg { display: none; }
 .check:has(input:checked) { background: var(--color-secondary); color: var(--color-on-secondary); border-color: var(--color-secondary); }
 .check:has(input:checked) svg { display: block; }
+
+/* The kit's .stack/.card display rules must not override the hidden attribute. */
+[hidden] { display: none !important; }
