@@ -85,29 +85,22 @@ ModuleApi _api({ModuleReply? fees, ModuleReply? receipts}) => ModuleApi({
 void main() {
   setUpAll(loadBundledFonts);
 
-  testWidgets('the course fee, what is paid and due, the plan, then the '
-      'receipts, in that order', (tester) async {
+  testWidgets('the pack hero: paid, course fee, progress, next instalment, '
+      'then the plan and receipts', (tester) async {
     await openModule(tester, const FeesScreen(), _api());
 
+    expect(find.text('Paid'), findsWidgets);
+    expect(find.text('Course fee'), findsOneWidget);
+    expect(find.text('₹10,000'), findsWidgets);
+    expect(find.text('₹30,000'), findsOneWidget);
+    expect(find.text('Pay now'), findsOneWidget);
     expect(
-      topOf(tester, find.text('₹30000')),
-      lessThan(topOf(tester, find.text('Course fee'))),
-    );
-    expect(
-      topOf(tester, find.text('Course fee')),
-      lessThan(topOf(tester, find.text('₹10000'))),
-    );
-    expect(
-      topOf(tester, find.text('₹20000')),
-      lessThan(topOf(tester, find.text('Plan'))),
-    );
-    expect(
-      topOf(tester, find.text('Plan')),
-      lessThan(topOf(tester, find.text('01/11/2026'))),
+      topOf(tester, find.text('Fee plan')),
+      lessThan(topOf(tester, find.text('Registration'))),
     );
     await tester.scrollUntilVisible(find.text('RVM/FBD/2026/00123'), 200);
     expect(
-      topOf(tester, find.text('15/11/2026')),
+      topOf(tester, find.text('Registration')),
       lessThan(topOf(tester, find.text('Receipts'))),
     );
     expect(
@@ -122,22 +115,20 @@ void main() {
   ) async {
     await openModule(tester, const FeesScreen(), _api());
 
-    // dd/mm/yyyy, as the summary's next due date; not the raw yyyy-mm-dd.
+    // dd/mm/yyyy in the line; not the raw yyyy-mm-dd.
     expect(find.text('2026-11-15'), findsNothing);
     final rows = tester
         .widgetList<StudentListRow>(find.byType(StudentListRow))
         .take(3)
         .toList();
     expect(rows.map((row) => row.title), [
-      '01/11/2026',
-      '15/11/2026',
-      '01/12/2026',
+      'Registration',
+      'Instalment 2',
+      'Instalment 3',
     ]);
-    expect(rows.map((row) => row.lines), [
-      ['Due: ₹0'],
-      ['Due: ₹10000'],
-      ['Due: ₹5000'],
-    ]);
+    expect(rows.first.lines.single, '01/11/2026 · Due ₹0');
+    expect(rows[1].lines.single, '15/11/2026 · Due ₹10,000');
+    expect(rows[2].lines.single, '01/12/2026 · Due ₹5,000');
     // Good news on the yellow tint, bad news in crimson, the rest neutral.
     expect(pillTone(tester, 'Paid'), StudentPillTone.good);
     expect(pillTone(tester, 'Overdue'), StudentPillTone.bad);
@@ -150,24 +141,23 @@ void main() {
   testWidgets('a fee hold is the crimson pill; none shows without one, and '
       'a plan being set says so', (tester) async {
     await openModule(tester, const FeesScreen(), _api());
-    expect(pillTone(tester, 'Fees are on hold.'), StudentPillTone.bad);
+    expect(pillTone(tester, 'Fee hold'), StudentPillTone.bad);
 
     await openModule(
       tester,
       const FeesScreen(),
       _api(fees: ModuleReply.ok(_fees(pending: true, withPlan: false))),
     );
-    expect(find.text('Fees are on hold.'), findsNothing);
+    expect(find.text('Fee hold'), findsNothing);
     expect(find.text('Your centre is setting your fee plan.'), findsOneWidget);
   });
 
-  testWidgets('at three times text each amount goes under its name; on a '
-      'phone at normal size it sits at the row\'s end', (tester) async {
+  testWidgets('the hero figures sit under their captions at normal and large '
+      'text', (tester) async {
     await openModule(tester, const FeesScreen(), _api());
-    final label = find.text('Paid').first;
     expect(
-      tester.getRect(find.text('₹10000')).center.dy,
-      closeTo(tester.getRect(label).center.dy, 2),
+      tester.getRect(find.text('₹10,000').first).top,
+      greaterThanOrEqualTo(tester.getRect(find.text('Paid').first).bottom),
     );
 
     await openModule(
@@ -177,7 +167,7 @@ void main() {
       look: PageLook.englishLarge,
     );
     expect(
-      tester.getRect(find.text('₹10000')).top,
+      tester.getRect(find.text('₹10,000').first).top,
       greaterThanOrEqualTo(tester.getRect(find.text('Paid').first).bottom),
     );
     expect(tester.takeException(), isNull);
@@ -202,7 +192,7 @@ void main() {
         .first
         .color;
     expect(fill, StudentPalette.light.surface2);
-    expect(find.text('01/11/2026 · ₹10000'), findsOneWidget);
+    expect(find.text('01/11/2026 · ₹10,000'), findsOneWidget);
   });
 
   testWidgets('the receipts load on their own: a grey block, then the rows', (
@@ -219,7 +209,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.scrollUntilVisible(find.text('Receipts'), 200);
     // The fees are in; only the receipts' block is grey.
-    expect(find.text('₹30000'), findsOneWidget);
+    expect(find.text('₹30,000'), findsOneWidget);
     expect(find.byType(ShimmerBox), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('No receipts yet.'), findsNothing);
@@ -242,6 +232,8 @@ void main() {
     expect(find.text('Receipts'), findsOneWidget);
 
     api.replies[_receiptsPath] = const ModuleReply.ok({'receipts': <Object>[]});
+    await tester.ensureVisible(find.text('Try again'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(api.readsOf(_receiptsPath), 2);
@@ -271,7 +263,7 @@ void main() {
     hold.complete();
     await tester.pumpAndSettle();
     expect(find.byType(SkeletonList), findsNothing);
-    expect(find.text('₹30000'), findsOneWidget);
+    expect(find.text('₹30,000'), findsOneWidget);
   });
 
   for (final reduceMotion in [false, true]) {
@@ -303,7 +295,7 @@ void main() {
           find.byType(SkeletonList),
           reduceMotion ? findsNothing : findsOneWidget,
         );
-        expect(find.text('₹30000'), findsOneWidget);
+        expect(find.text('₹30,000'), findsOneWidget);
         await tester.pumpAndSettle();
         expect(find.byType(SkeletonList), findsNothing);
       },
@@ -352,7 +344,7 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(api.readsOf(_feesPath), 2);
-    expect(find.text('₹30000'), findsOneWidget);
+    expect(find.text('₹30,000'), findsOneWidget);
   });
 
   for (final look in PageLook.values) {

@@ -96,7 +96,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Present: 18/20'), findsOneWidget);
+    expect(find.text('18 of 20 sessions'), findsOneWidget);
     expect(
       topOf(tester, find.text('90%')),
       lessThan(topOf(tester, find.text('01/12/2026'))),
@@ -180,7 +180,7 @@ void main() {
     await tester.tap(find.text('भेजें'));
     await tester.pumpAndSettle();
     expect(api.bodiesTo(_correctionsPath), [
-      {'batch_id': 'b1', 'date': '2026-11-30', 'reason': 'मैं क्लास में था।'},
+      {'batch_id': 'b1', 'date': '2026-11-30', 'reason': 'उपस्थित: मैं क्लास में था।'},
     ]);
     // Sent: the classes and the requests are read again.
     expect(api.readsOf(_attendancePath), 2);

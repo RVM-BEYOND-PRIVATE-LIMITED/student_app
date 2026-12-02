@@ -76,6 +76,7 @@ dependencies:
   vdocipher_flutter: ^2.8.6
   # A live payment order opens Razorpay Checkout on the phone (#182 / #85 gaps).
   razorpay_flutter: ^1.4.0
+  image_picker: ^1.2.2
 
 dev_dependencies:
   flutter_test:

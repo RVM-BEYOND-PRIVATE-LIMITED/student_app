@@ -255,7 +255,7 @@ class StudentNote extends StatelessWidget {
         },
         borderRadius: BorderRadius.circular(RvmRadii.sm + 2),
       ),
-      child: Text(
+      child: WholeWordsText(
         text,
         style: Theme.of(
           context,

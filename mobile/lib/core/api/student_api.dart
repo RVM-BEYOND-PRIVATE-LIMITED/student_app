@@ -5,7 +5,7 @@ import '../network/student_auth_interceptor.dart';
 import 'models.dart';
 import 'upload_type.dart';
 
-/// The Stage 1A Student API (`packages/openapi/openapi.yaml` 0.35.1), called
+/// The Stage 1A Student API (`packages/openapi/openapi.yaml` 0.41.0), called
 /// through the one client [StudentDio] builds: the host guard, the
 /// Idempotency-Key, the app version and language headers, retries, the session
 /// token and its renewal, and the typed [Failure] all live there, so nothing
@@ -47,6 +47,9 @@ class StudentApi {
   static const visitorLecturesPath = '/v1/visitor/lectures';
   static const visitorQuizzesPath = '/v1/visitor/quizzes';
   static const publicBranchesPath = '/v1/public/branches';
+  static const publicBatchesPath = '/v1/public/batches';
+  static const publicVideosPath = '/v1/public/videos';
+  static const publicEnquiriesPath = '/v1/public/enquiries';
 
   /// The paths this client calls, for the contract drift test.
   static const paths = {
@@ -57,6 +60,7 @@ class StudentApi {
     '/v1/auth/refresh',
     '/v1/branches',
     '/v1/community/groups',
+    '/v1/community/media',
     '/v1/community/comments/{id}/report',
     '/v1/community/groups/{id}/posts',
     '/v1/community/mod/comment-reports',
@@ -66,16 +70,20 @@ class StudentApi {
     '/v1/community/mod/posts/{id}/hide',
     '/v1/community/mod/posts/{id}/restore',
     '/v1/community/mod/reports',
+    '/v1/community/posts/{id}',
     '/v1/community/posts/{id}/comments',
+    '/v1/community/posts/{id}/share',
     '/v1/community/posts/{id}/reaction',
     '/v1/community/posts/{id}/report',
     '/v1/community/posts/{id}/vote',
+    '/v1/community/shared/{token}',
     '/v1/complaint-categories',
     '/v1/config',
     '/v1/consent-texts',
     '/v1/courses',
     '/v1/interview-packs',
     '/v1/interview-packs/{id}/file',
+    '/v1/interview-packs/{id}/download',
     '/v1/me',
     '/v1/me/admission',
     '/v1/me/admissions/history',
@@ -86,6 +94,7 @@ class StudentApi {
     '/v1/me/batch-choices',
     '/v1/me/batches',
     '/v1/me/campus-handoff',
+    '/v1/me/coins',
     '/v1/me/complaints',
     '/v1/me/complaints/{id}',
     '/v1/me/complaints/{id}/messages',
@@ -97,6 +106,7 @@ class StudentApi {
     '/v1/me/fees',
     '/v1/me/jobs-access',
     '/v1/me/language',
+    '/v1/me/leaderboard',
     '/v1/me/link/auto',
     '/v1/me/link/request',
     '/v1/me/notifications',
@@ -130,17 +140,21 @@ class StudentApi {
     '/v1/me/timetable',
     '/v1/me/today',
     '/v1/me/videos',
+    '/v1/me/videos/continue',
     '/v1/playback/sessions',
     '/v1/playback/sessions/{id}/end',
     '/v1/playback/sessions/{id}/heartbeat',
     '/v1/playback/sessions/{id}/stream',
+    '/v1/public/batches',
     '/v1/public/branches',
     '/v1/public/courses',
     '/v1/public/enquiries',
+    '/v1/public/videos',
     '/v1/quizzes/attempts/{id}/submit',
     '/v1/quizzes/daily',
     '/v1/quizzes/daily/submit',
     '/v1/quizzes/mock/attempts',
+    '/v1/quizzes/mock/attempts/{id}',
     '/v1/quizzes/mock/roles',
     '/v1/undertaking/current',
     '/v1/videos/{id}/extra-view-requests',
@@ -445,6 +459,36 @@ class StudentApi {
       null,
     );
   }
+
+  /// The website's joinable batches and their badges, or the refusal,
+  /// never thrown. `enabled: false` means the switch is off: the screen
+  /// hides the section.
+  Future<(PublicBatchFeed?, Failure?)> publicBatchesResult() async {
+    final (data, failure) = await tryGetJsonResult(publicBatchesPath);
+    if (failure != null) return (null, failure);
+    return (
+      PublicBatchFeed.fromJson(data ?? const <String, dynamic>{}),
+      null,
+    );
+  }
+
+  /// The website's videos, or the refusal, never thrown. `enabled: false`
+  /// means the switch is off: the screen hides the sections.
+  Future<(PublicVideoFeed?, Failure?)> publicVideosResult() async {
+    final (data, failure) = await tryGetJsonResult(publicVideosPath);
+    if (failure != null) return (null, failure);
+    return (
+      PublicVideoFeed.fromJson(data ?? const <String, dynamic>{}),
+      null,
+    );
+  }
+
+  /// An enquiry from this app (`POST /v1/public/enquiries`), or the
+  /// refusal, never thrown. A `seat_request` sends the batch and the
+  /// person's preferences; the server decides what the form opens.
+  Future<(Map<String, dynamic>?, Failure?)> sendEnquiry(
+    Map<String, Object?> body,
+  ) => tryPostJson(publicEnquiriesPath, body);
 
   Future<List<ConsentText>> consentTexts() async {
     final json = asMap(await _get<dynamic>(consentTextsPath));

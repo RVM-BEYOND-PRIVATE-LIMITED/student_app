@@ -29,6 +29,7 @@ class ApiListScreen extends StatefulWidget {
     required this.listBuilder,
     this.emptyIcon = Icons.inbox_outlined,
     this.actions,
+    this.embedded = false,
   });
 
   final String title;
@@ -36,6 +37,10 @@ class ApiListScreen extends StatefulWidget {
   final String listKey;
   final String emptyText;
   final IconData emptyIcon;
+
+  /// Draws the list as a tab body under the shell's app bar, with no
+  /// Scaffold or app bar of its own (the pack's Community tab).
+  final bool embedded;
 
   /// The working area's parts for the list's items, which are never empty.
   final List<Widget> Function(
@@ -71,49 +76,51 @@ class _ApiListScreenState extends State<ApiListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final body = FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+      future: _future,
+      builder: (context, snapshot) {
+        final (data, failure) = snapshot.data ?? (null, null);
+        final json = data ?? const <String, dynamic>{};
+        final items = (json[widget.listKey] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        final (String state, Widget shown) = switch (snapshot) {
+          _ when snapshot.connectionState == ConnectionState.waiting => (
+            'loading',
+            const SkeletonList(count: 4),
+          ),
+          _ when failure != null => (
+            'failure',
+            StudentErrorState(failure: failure, onRetry: _reload),
+          ),
+          _ when items.isEmpty => (
+            'empty',
+            RefreshIndicator(
+              onRefresh: _refresh,
+              child: StudentEmptyState(
+                icon: widget.emptyIcon,
+                title: widget.emptyText,
+              ),
+            ),
+          ),
+          _ => (
+            'list',
+            RefreshIndicator(
+              onRefresh: _refresh,
+              child: StudentPageBody(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: widget.listBuilder(context, items),
+              ),
+            ),
+          ),
+        };
+        return StudentReveal(stateKey: state, child: shown);
+      },
+    );
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: widget.actions),
-      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-        future: _future,
-        builder: (context, snapshot) {
-          final (data, failure) = snapshot.data ?? (null, null);
-          final json = data ?? const <String, dynamic>{};
-          final items = (json[widget.listKey] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          final (String state, Widget shown) = switch (snapshot) {
-            _ when snapshot.connectionState == ConnectionState.waiting => (
-              'loading',
-              const SkeletonList(count: 4),
-            ),
-            _ when failure != null => (
-              'failure',
-              StudentErrorState(failure: failure, onRetry: _reload),
-            ),
-            _ when items.isEmpty => (
-              'empty',
-              RefreshIndicator(
-                onRefresh: _refresh,
-                child: StudentEmptyState(
-                  icon: widget.emptyIcon,
-                  title: widget.emptyText,
-                ),
-              ),
-            ),
-            _ => (
-              'list',
-              RefreshIndicator(
-                onRefresh: _refresh,
-                child: StudentPageBody(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: widget.listBuilder(context, items),
-                ),
-              ),
-            ),
-          };
-          return StudentReveal(stateKey: state, child: shown);
-        },
-      ),
+      body: body,
     );
   }
 }

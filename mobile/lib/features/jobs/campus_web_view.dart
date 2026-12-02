@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:core_network/core_network.dart';
+import 'package:core_ui/core_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,9 +9,20 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import 'package:go_router/go_router.dart';
+
+import '../../core/api/models.dart';
+import '../../core/api/student_api.dart';
+import '../../injection.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/tr.dart';
+import '../../router/app_router.dart';
+import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
+import '../../widgets/student_page.dart';
 import '../home/home_parts.dart';
 
 /// Clears Campus's cookies from the web view (student_app #2, item 10). The
@@ -40,13 +53,25 @@ class _CampusWebViewState extends State<CampusWebView> {
   bool _drawn = false;
   String? _allowedHost;
 
+  // The gate, when the screen opens without a hand-off link (Pack 03 draws
+  // the locked, consent-missing, opening and error states here).
+  JobsAccess? _access;
+  Failure? _gateFailure;
+  bool _gateLoading = false;
+  bool _opening = false;
+  bool _granting = false;
+  bool _consentChecked = false;
+  List<ConsentRecord> _consents = const [];
+
   @override
   void initState() {
     super.initState();
     final url = widget.url;
     if (url == null) {
-      // No link: the empty state, and nothing to load.
+      // No link: the gate decides what to show.
       _controller = null;
+      _gateLoading = true;
+      unawaited(_loadGate());
       return;
     }
     _allowedHost = url.host.toLowerCase();
@@ -250,6 +275,252 @@ class _CampusWebViewState extends State<CampusWebView> {
     }
   }
 
+  Future<void> _loadGate() async {
+    setState(() {
+      _gateLoading = true;
+      _gateFailure = null;
+    });
+    try {
+      final api = getIt<StudentApi>();
+      final access = await api.jobsAccess();
+      final (consents, _) = await api.consentsResult();
+      if (!mounted) return;
+      setState(() {
+        _access = access;
+        _consents = consents ?? const [];
+        _gateLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _gateFailure = error is Failure ? error : const UnknownFailure();
+        _gateLoading = false;
+      });
+    }
+  }
+
+  Future<void> _openJobs() async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      final handoff = await getIt<StudentApi>().campusHandoff();
+      final uri = handoff.uri;
+      if (!mounted) return;
+      if (uri == null) {
+        setState(() => _opening = false);
+        return;
+      }
+      unawaited(
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => CampusWebView(url: uri)),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _opening = false;
+        _gateFailure = error is Failure ? error : const UnknownFailure();
+      });
+    }
+  }
+
+  ConsentRecord? _record(String purpose) {
+    for (final record in _consents) {
+      if (record.purpose == purpose) return record;
+    }
+    return null;
+  }
+
+  Future<void> _grantAndOpen() async {
+    if (_granting) return;
+    final share = _record('share_profile');
+    final marketing = _record('marketing_story');
+    if (share?.textVersion == null || marketing?.textVersion == null) {
+      // No text version to send: do not invent one.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              context,
+              'Open Profile to give this consent.',
+              'यह सहमति देने के लिए प्रोफ़ाइल खोलें।',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _granting = true);
+    try {
+      final (_, failure) = await getIt<StudentApi>().setConsentsResult(
+        shareProfile: true,
+        marketingStory: marketing!.granted,
+        shareProfileVersion: share!.textVersion!,
+        marketingStoryVersion: marketing.textVersion!,
+      );
+      if (!mounted) return;
+      if (failure != null) {
+        showFailureSnackBar(context, failure);
+        return;
+      }
+      await _loadGate();
+      if (!mounted) return;
+      if (_access?.allowed == true) await _openJobs();
+    } finally {
+      if (mounted) setState(() => _granting = false);
+    }
+  }
+
+  String _reasonText(BuildContext context, JobsReason? reason) {
+    final l10n = context.l10n;
+    return switch (reason) {
+      JobsReason.notLinked => l10n.jobsReasonNotLinked,
+      JobsReason.feePending => l10n.jobsReasonFeePending,
+      JobsReason.consentMissing => l10n.jobsReasonConsentMissing,
+      JobsReason.ageNotConfirmed => l10n.jobsReasonAge,
+      JobsReason.accountBlocked => l10n.jobsReasonBlocked,
+      JobsReason.notOpenYet => l10n.jobsReasonNotOpen,
+      null => l10n.jobsReasonUnknown,
+    };
+  }
+
+  String _nextText(BuildContext context, JobsReason? reason) {
+    final l10n = context.l10n;
+    return switch (reason) {
+      JobsReason.notLinked => l10n.jobsNextNotLinked,
+      JobsReason.feePending => l10n.jobsNextFeePending,
+      JobsReason.consentMissing => l10n.jobsNextConsentMissing,
+      JobsReason.ageNotConfirmed => l10n.jobsNextAge,
+      JobsReason.accountBlocked => l10n.jobsNextBlocked,
+      JobsReason.notOpenYet => l10n.jobsNextNotOpen,
+      null => l10n.jobsNextUnknown,
+    };
+  }
+
+  Widget _gate(BuildContext context) {
+    final l10n = context.l10n;
+    if (_gateLoading) return const TabSkeleton();
+    final failure = _gateFailure;
+    if (failure != null) {
+      return StudentErrorState(failure: failure, onRetry: _loadGate);
+    }
+    final access = _access;
+    if (access == null) return const TabSkeleton();
+    if (access.allowed) {
+      return StudentPageBody(
+        children: [
+          StudentCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(l10n.jobsOpenTitle, style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: RvmSpacing.xs),
+                Text(l10n.jobsOpenBody, style: Theme.of(context).textTheme.bodyMedium),
+                const SizedBox(height: RvmSpacing.md),
+                StudentFadeButton(
+                  onPressed: _opening ? null : _openJobs,
+                  busy: _opening,
+                  child: Text(l10n.jobsOpenButton),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    final reason = access.reason;
+    final consentMissing = reason == JobsReason.consentMissing;
+    return StudentPageBody(
+      children: [
+        StudentCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.jobsOpenTitle,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  StudentPill(
+                    label: tr(context, 'Locked', 'बंद'),
+                    tone: StudentPillTone.bad,
+                  ),
+                ],
+              ),
+              const SizedBox(height: RvmSpacing.xs),
+              Text(
+                _reasonText(context, reason),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: RvmSpacing.xs),
+              Text(
+                _nextText(context, reason),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              if (reason == JobsReason.feePending ||
+                  reason == JobsReason.notLinked) ...[
+                const SizedBox(height: RvmSpacing.md),
+                FilledButton(
+                  style: StudentButtonStyles.dark(
+                    context,
+                    size: StudentButtonSize.md,
+                  ),
+                  onPressed: () => unawaited(
+                    context.push(
+                      reason == JobsReason.feePending
+                          ? Routes.fees
+                          : Routes.home,
+                    ),
+                  ),
+                  child: Text(
+                    reason == JobsReason.feePending
+                        ? tr(context, 'Pay fees', 'फीस जमा करें')
+                        : tr(context, 'Open Home', 'होम खोलें'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (consentMissing)
+          StudentCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _consentChecked,
+                  onChanged: (value) =>
+                      setState(() => _consentChecked = value ?? false),
+                  title: Text(l10n.consentShareProfileName),
+                ),
+                const SizedBox(height: RvmSpacing.sm),
+                StudentFadeButton(
+                  onPressed: (!_consentChecked || _granting)
+                      ? null
+                      : _grantAndOpen,
+                  busy: _granting,
+                  child: Text(l10n.jobsOpenButton),
+                ),
+              ],
+            ),
+          ),
+        OutlinedButton(
+          style: StudentButtonStyles.outline(
+            context,
+            size: StudentButtonSize.md,
+            expand: false,
+          ),
+          onPressed: _loadGate,
+          child: Text(l10n.jobsCheckAgain),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -284,10 +555,7 @@ class _CampusWebViewState extends State<CampusWebView> {
           ),
         ),
         body: controller == null
-            ? StudentEmptyState(
-                icon: Icons.link_off_rounded,
-                title: l10n.tabJobs,
-              )
+            ? _gate(context)
             : Stack(
                 children: [
                   WebViewWidget(controller: controller),

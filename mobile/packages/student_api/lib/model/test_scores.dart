@@ -13,10 +13,19 @@ part of openapi.api;
 class TestScores {
   /// Returns a new [TestScores] instance.
   TestScores({
+    required this.testsTaken,
+    required this.testsPlanned,
     required this.overallPct,
     this.courses = const [],
     this.tests = const [],
+    this.upcoming = const [],
   });
+
+  /// Minimum value: 0
+  int testsTaken;
+
+  /// Minimum value: 0
+  int testsPlanned;
 
   num? overallPct;
 
@@ -24,24 +33,34 @@ class TestScores {
 
   List<TestScoresTestsInner> tests;
 
+  List<TestScoresUpcomingInner> upcoming;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is TestScores &&
+    other.testsTaken == testsTaken &&
+    other.testsPlanned == testsPlanned &&
     other.overallPct == overallPct &&
     _deepEquality.equals(other.courses, courses) &&
-    _deepEquality.equals(other.tests, tests);
+    _deepEquality.equals(other.tests, tests) &&
+    _deepEquality.equals(other.upcoming, upcoming);
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
+    (testsTaken.hashCode) +
+    (testsPlanned.hashCode) +
     (overallPct == null ? 0 : overallPct!.hashCode) +
     (courses.hashCode) +
-    (tests.hashCode);
+    (tests.hashCode) +
+    (upcoming.hashCode);
 
   @override
-  String toString() => 'TestScores[overallPct=$overallPct, courses=$courses, tests=$tests]';
+  String toString() => 'TestScores[testsTaken=$testsTaken, testsPlanned=$testsPlanned, overallPct=$overallPct, courses=$courses, tests=$tests, upcoming=$upcoming]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
+      json[r'tests_taken'] = this.testsTaken;
+      json[r'tests_planned'] = this.testsPlanned;
     if (this.overallPct != null) {
       json[r'overall_pct'] = this.overallPct;
     } else {
@@ -49,6 +68,7 @@ class TestScores {
     }
       json[r'courses'] = this.courses;
       json[r'tests'] = this.tests;
+      json[r'upcoming'] = this.upcoming;
     return json;
   }
 
@@ -63,20 +83,29 @@ class TestScores {
       // Note 1: the values aren't checked for validity beyond being non-null.
       // Note 2: this code is stripped in release mode!
       assert(() {
+        assert(json.containsKey(r'tests_taken'), 'Required key "TestScores[tests_taken]" is missing from JSON.');
+        assert(json[r'tests_taken'] != null, 'Required key "TestScores[tests_taken]" has a null value in JSON.');
+        assert(json.containsKey(r'tests_planned'), 'Required key "TestScores[tests_planned]" is missing from JSON.');
+        assert(json[r'tests_planned'] != null, 'Required key "TestScores[tests_planned]" has a null value in JSON.');
         assert(json.containsKey(r'overall_pct'), 'Required key "TestScores[overall_pct]" is missing from JSON.');
         assert(json.containsKey(r'courses'), 'Required key "TestScores[courses]" is missing from JSON.');
         assert(json[r'courses'] != null, 'Required key "TestScores[courses]" has a null value in JSON.');
         assert(json.containsKey(r'tests'), 'Required key "TestScores[tests]" is missing from JSON.');
         assert(json[r'tests'] != null, 'Required key "TestScores[tests]" has a null value in JSON.');
+        assert(json.containsKey(r'upcoming'), 'Required key "TestScores[upcoming]" is missing from JSON.');
+        assert(json[r'upcoming'] != null, 'Required key "TestScores[upcoming]" has a null value in JSON.');
         return true;
       }());
 
       return TestScores(
+        testsTaken: mapValueOfType<int>(json, r'tests_taken')!,
+        testsPlanned: mapValueOfType<int>(json, r'tests_planned')!,
         overallPct: json[r'overall_pct'] == null
             ? null
             : num.parse('${json[r'overall_pct']}'),
         courses: TestScoresCoursesInner.listFromJson(json[r'courses']),
         tests: TestScoresTestsInner.listFromJson(json[r'tests']),
+        upcoming: TestScoresUpcomingInner.listFromJson(json[r'upcoming']),
       );
     }
     return null;
@@ -124,9 +153,12 @@ class TestScores {
 
   /// The list of required keys that must be present in a JSON.
   static const requiredKeys = <String>{
+    'tests_taken',
+    'tests_planned',
     'overall_pct',
     'courses',
     'tests',
+    'upcoming',
   };
 }
 

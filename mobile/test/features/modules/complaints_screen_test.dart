@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/features/modules/module_dialog.dart';
 import 'package:rvm_student/features/modules/other_modules_screens.dart';
-import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/states.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 import 'package:rvm_student/widgets/student_form.dart';
@@ -124,7 +123,13 @@ void main() {
     expect(pillTone(tester, 'In progress'), StudentPillTone.inverse);
     expect(pillTone(tester, 'Resolved'), StudentPillTone.good);
     expect(pillTone(tester, 'Open'), StudentPillTone.neutral);
-    expect(find.byType(StudentFadeButton), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('New'),
+      ),
+      findsOneWidget,
+    );
     expect(find.byType(FloatingActionButton), findsNothing);
   });
 
@@ -137,7 +142,9 @@ void main() {
       const ComplaintsScreen(),
       _api(thread: ModuleReply.ok(_thread(), hold: hold)),
     );
-    await tester.tap(find.text('C-2612-00012 · Classes'));
+    await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('C-2612-00012 · Classes'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(SkeletonCard), findsOneWidget);
@@ -173,7 +180,9 @@ void main() {
   testWidgets('after a reply the thread stays while it is read again: no '
       'grey blocks', (tester) async {
     final api = await openModule(tester, const ComplaintsScreen(), _api());
-    await tester.tap(find.text('C-2612-00012 · Classes'));
+    await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('C-2612-00012 · Classes'));
     await tester.pumpAndSettle();
     final hold = Completer<void>();
     api.replies[_threadPath] = ModuleReply.ok(_thread(), hold: hold);
@@ -199,7 +208,9 @@ void main() {
       const ComplaintsScreen(),
       _api(thread: ModuleReply.ok(_thread(canReopen: true))),
     );
-    await tester.tap(find.text('C-2612-00012 · Classes'));
+    await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('C-2612-00012 · Classes'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(OutlinedButton, 'Reopen'), findsOneWidget);
   });
@@ -212,7 +223,9 @@ void main() {
       const ComplaintsScreen(),
       _api(thread: const ModuleReply.refused(NoConnectionFailure())),
     );
-    await tester.tap(find.text('C-2612-00012 · Classes'));
+    await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('C-2612-00012 · Classes'));
     await tester.pumpAndSettle();
     expect(find.byType(StudentSectionError), findsOneWidget);
 
@@ -234,7 +247,9 @@ void main() {
       _api(),
       look: PageLook.hindiLarge,
     );
-    await tester.tap(find.text('C-2612-00012 · Classes'));
+    await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('C-2612-00012 · Classes'));
     await tester.pumpAndSettle();
     final sheet = find.byType(BottomSheet);
     expect(sheet, findsOneWidget);
@@ -314,7 +329,13 @@ void main() {
     );
     expect(find.byType(StudentEmptyState), findsOneWidget);
     expect(find.text('No complaints.'), findsOneWidget);
-    expect(find.byType(StudentFadeButton), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('New'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('grey blocks while they load, never a spinner; a refusal shows '
@@ -357,6 +378,10 @@ void main() {
         _api(thread: ModuleReply.ok(_thread(canReopen: true))),
         look: look,
       );
+      await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.textContaining('C-2612-00012 · '));
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('C-2612-00012 · '));
       await tester.pumpAndSettle();
       await expectSheetFits(tester, look, previews: previews);

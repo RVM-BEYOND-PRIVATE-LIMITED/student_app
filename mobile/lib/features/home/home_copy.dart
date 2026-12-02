@@ -95,4 +95,73 @@ abstract final class HomeCopy {
     'Nothing to try here yet. Check back soon.',
     'अभी यहाँ आज़माने को कुछ नहीं है। जल्द फिर देखें।',
   );
+
+  // ── N05 next batches ───────────────────────────────────────────────────
+
+  /// N05's heading. Hindi: draft, for review.
+  static String nextBatches(BuildContext context) =>
+      tr(context, 'Next batches', 'अगले बैच');
+
+  /// N05 when the endpoint is open but sends no batch. Hindi: draft, for
+  /// review.
+  static String noBatches(BuildContext context) => tr(
+    context,
+    'No batches open right now. Check back soon.',
+    'अभी कोई बैच खुला नहीं है। जल्द फिर देखें।',
+  );
+
+  /// A projected row's label; the server sends "Regular timing". Hindi:
+  /// draft, for review.
+  static String regularTiming(BuildContext context) =>
+      tr(context, 'Regular timing', 'नियमित समय');
+
+  /// A batch created in the last few days. Hindi: draft, for review.
+  static String newBatch(BuildContext context) =>
+      tr(context, 'New', 'नया');
+
+  /// At least half the seats are taken. Hindi: draft, for review.
+  static String fillingFast(BuildContext context) =>
+      tr(context, 'Filling fast', 'तेज़ी से भर रहा है');
+
+  /// No seats left. Hindi: draft, for review.
+  static String fullBatch(BuildContext context) => tr(context, 'Full', 'भर गया');
+
+  /// Three or fewer seats left, the server's number. Hindi: draft, for
+  /// review.
+  static String seatsLeft(BuildContext context, int count) => count == 1
+      ? tr(context, 'Only 1 seat left', 'केवल 1 सीट बची है')
+      : tr(
+          context,
+          'Only $count seats left',
+          'केवल $count सीटें बची हैं',
+        );
+
+  /// When the batch starts, the server's date. Hindi: draft, for review.
+  static String batchStarts(BuildContext context, String date) =>
+      tr(context, 'Starts $date', '$date से शुरू');
+
+  /// The last day to join, the server's date. Hindi: draft, for review.
+  static String joiningCloses(BuildContext context, String date) =>
+      tr(context, 'Joining closes $date', '$date तक जुड़ सकते हैं');
+
+  /// The row's action. Hindi: draft, for review.
+  static String requestThisSeat(BuildContext context) =>
+      tr(context, 'Request this seat', 'इस सीट के लिए अनुरोध');
+
+  /// After the enquiry reached the server. Hindi: draft, for review.
+  static String seatRequestSent(BuildContext context) => tr(
+    context,
+    'Request sent. The centre will call you.',
+    'अनुरोध भेज दिया। सेंटर आपको कॉल करेगा।',
+  );
+
+  // ── N06 placement stories ──────────────────────────────────────────────
+
+  /// N06's heading. Hindi: draft, for review.
+  static String placementStories(BuildContext context) =>
+      tr(context, 'Placement stories', 'प्लेसमेंट कहानियाँ');
+
+  /// N06's action. Hindi: draft, for review.
+  static String seeAll(BuildContext context) =>
+      tr(context, 'See all', 'सभी देखें');
 }

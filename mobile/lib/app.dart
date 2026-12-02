@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'app_feedback.dart';
 import 'core/app_info.dart';
 import 'core/crash/crash_log.dart';
+import 'core/deep_links/deep_links.dart';
 import 'core/env/student_env.dart';
 import 'core/push/notification_routes.dart';
 import 'core/push/push_service.dart';
@@ -52,9 +53,11 @@ class _StudentAppState extends State<StudentApp> {
     _auth.add(const AuthStarted());
     PushService.instance.openedRoute.addListener(_onNotificationRoute);
     PushService.instance.foregroundNotice.addListener(_onForegroundNotice);
+    DeepLinks.pending.addListener(_onDeepLink);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onNotificationRoute();
       _onForegroundNotice();
+      _onDeepLink();
     });
     // In the background the offline banner's re-checks stop; back in the
     // foreground it checks again at once and starts its back-off afresh.
@@ -77,6 +80,7 @@ class _StudentAppState extends State<StudentApp> {
   void dispose() {
     PushService.instance.openedRoute.removeListener(_onNotificationRoute);
     PushService.instance.foregroundNotice.removeListener(_onForegroundNotice);
+    DeepLinks.pending.removeListener(_onDeepLink);
     _lifecycle.dispose();
     _router.dispose();
     super.dispose();
@@ -134,6 +138,25 @@ class _StudentAppState extends State<StudentApp> {
     });
   }
 
+  /// Opens the community post a link asked for, but only for a signed-in,
+  /// onboarded student. A link that arrives while signed out waits until
+  /// sign-in finishes, like a notification tap.
+  void _onDeepLink() {
+    final route = DeepLinks.pending.value;
+    if (route == null) return;
+    final account = _auth.state.account;
+    if (!_auth.state.signedIn ||
+        account == null ||
+        !account.onboardingComplete) {
+      return;
+    }
+    DeepLinks.pending.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _router.go(route);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
@@ -173,6 +196,7 @@ class _StudentAppState extends State<StudentApp> {
                   // notification tap that waited for this sign-in.
                   _theme.refreshFromServer();
                   _onNotificationRoute();
+                  _onDeepLink();
                 } else if (state.status == AuthStatus.signedOut) {
                   _theme.signOut();
                 }

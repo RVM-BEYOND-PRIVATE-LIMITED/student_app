@@ -1,10 +1,23 @@
-// The RVM Student web version (student_app #7), started against the same
-// published contract as the app. It keeps the session in httpOnly cookies the
-// API sets and sends no token from JavaScript.
+// The RVM Student web version (student_app #7), the iPhone/laptop client the
+// CEO's Pack 03 web screens draw. It uses the same published Student API
+// contract as the app. The long-lived refresh token stays in the API's httpOnly
+// cookie; the short-lived access token is held in memory only, never in storage.
+//
+// Screens (Pack 03 `web/`): sign in, home, join, fees, timetable and
+// attendance, learn, the protected video player, community, complaints and
+// rewards. Coins, the day streak and the weekly batch leaderboard come from
+// the live coin routes (#784).
 const base = localStorage.getItem('student.api') || 'https://student-api.rvmcad.org';
 const app = document.getElementById('app');
 const status = document.getElementById('status');
 let account = null;
+let current = 'home';
+let quizAnswers = {};
+let accessToken = null;
+let refreshPromise = null;
+let learnTab = 'videos';
+let timetableWeekOffset = 0;
+let scrollTarget = null;
 
 // #87 — a website link may ask for Join (with courses) or Jobs. Keep the
 // request through sign-in, then remove it from the address bar so a reload
@@ -24,11 +37,33 @@ function readIntent() {
 }
 let pendingIntent = readIntent();
 
-const key = () => crypto.randomUUID();
+const key = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const json = (r) => r.json();
 
-async function call(path, { method = 'GET', body } = {}) {
+// The web session: the API gives a short-lived access token in the sign-in body
+// and keeps the refresh token in an httpOnly cookie scoped to /v1/auth. Keep the
+// access token in memory, and trade the cookie for a new one when a call says 401.
+async function refreshAccess() {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const pair = await call('/v1/auth/refresh', { method: 'POST', body: {}, retry: false });
+        accessToken = pair?.access_token || null;
+        return Boolean(accessToken);
+      } catch {
+        accessToken = null;
+        return false;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+async function call(path, { method = 'GET', body, retry = true } = {}) {
   const headers = { Accept: 'application/json' };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['Idempotency-Key'] = key();
   const res = await fetch(`${base}${path}`, {
@@ -36,12 +71,208 @@ async function call(path, { method = 'GET', body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error?.message || data?.message || `HTTP ${res.status}`);
+  // A 401 on a signed-in call: refresh from the cookie once, then replay it.
+  const isAuthPath = String(path).split('/')[2] === 'auth';
+  if (res.status === 401 && retry && !isAuthPath) {
+    if (await refreshAccess()) return call(path, { method, body, retry: false });
+  }
+  if (!res.ok) {
+    let message = data?.message || data?.error?.message || `HTTP ${res.status}`;
+    const details = data?.details;
+    const wait = Number(details?.retry_after);
+    // #766: the API says how long the tester must wait; show it instead of only "Try again later".
+    if (res.status === 429 && data?.code === 'RATE_LIMITED' && String(path).includes('/auth/otp/') && Number.isFinite(wait) && wait > 0) {
+      const minutes = Math.ceil(wait / 60);
+      const which = details?.limit === 'phone' ? ' for this number' : details?.limit === 'network' ? ' from this network' : '';
+      message = `Too many codes${which}. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+    }
+    const error = new Error(message);
+    error.code = data?.code || data?.error?.code || null;
+    error.status = res.status;
+    throw error;
+  }
+  return data?.data ?? data;
+}
+
+// multipart/form-data uploads (the ID document, the placement letter): let the browser set
+// the boundary, so no Content-Type header here.
+async function callForm(path, form) {
+  const headers = { Accept: 'application/json', 'Idempotency-Key': key() };
+  const res = await fetch(`${base}${path}`, { method: 'POST', headers, credentials: 'include', body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.message || data?.error?.message || `HTTP ${res.status}`);
   return data?.data ?? data;
 }
 
 function view(html) { app.innerHTML = html; }
 function escape(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function money(paise) { return `₹${Math.round(Number(paise || 0) / 100).toLocaleString('en-IN')}`; }
+function dayText(iso) {
+  const d = new Date(`${String(iso || '').slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return escape(iso || '');
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+function timeRange(start, end) { return [start, end].filter(Boolean).join('–'); }
+function isoDay(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+function serverText(value) { return String(value ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()); }
+async function safeCall(path) { try { return await call(path); } catch { return null; } }
+
+// The Pack 03 web shell: the dark side menu (W01–W07) and the working area.
+const NAV = [
+  ['home', 'Home', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
+  ['timetable', 'Timetable', 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'],
+  ['learn', 'Learn', 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5'],
+  ['fees', 'Fees', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'],
+  ['community', 'Community', 'M4 5h16v11H9l-5 4z'],
+  ['rewards', 'Rewards', 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-1.5-3-5-3.5-5-1.5S10 7 12 7zM12 7c1.5-3 5-3.5 5-1.5S14 7 12 7z'],
+  ['complaints', 'Complaints', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.5'],
+];
+
+function navLink([id, label, path]) {
+  return `<a href="#${id}" class="${current === id ? 'is-on' : ''}" data-screen="${id}">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"></path></svg>
+    <span>${label}</span></a>`;
+}
+
+const LOGO = `<svg class="logo" role="img" aria-label="RVM" width="84" height="20.9" viewBox="713.043 450.145 495.832 123.410"><path fill="currentColor" d="M 800.109375 450.9375 C 800.109375 450.507812 799.765625 450.160156 799.335938 450.160156 L 756.578125 450.160156 L 756.578125 450.144531 L 713.042969 450.144531 L 713.042969 572.777344 C 713.042969 573.203125 713.390625 573.550781 713.816406 573.550781 L 755.804688 573.550781 C 756.230469 573.550781 756.578125 573.203125 756.578125 572.777344 L 756.578125 494.46875 C 756.578125 494.042969 756.921875 493.695312 757.351562 493.695312 L 799.335938 493.695312 C 799.765625 493.695312 800.109375 493.347656 800.109375 492.921875 Z M 800.109375 450.9375  M 1165.34375 450.144531 L 990.023438 450.144531 C 989.597656 450.144531 989.25 450.488281 989.25 450.917969 L 989.25 572.777344 C 989.25 573.203125 989.597656 573.550781 990.023438 573.550781 L 1032.011719 573.550781 C 1032.4375 573.550781 1032.78125 573.203125 1032.78125 572.777344 L 1032.78125 494.449219 C 1032.78125 494.023438 1033.128906 493.675781 1033.558594 493.675781 L 1076.523438 493.675781 C 1076.949219 493.675781 1077.296875 494.023438 1077.296875 494.449219 L 1077.296875 572.777344 C 1077.296875 573.203125 1077.644531 573.550781 1078.070312 573.550781 L 1120.054688 573.550781 C 1120.484375 573.550781 1120.832031 573.203125 1120.832031 572.777344 L 1120.832031 494.449219 C 1120.832031 494.023438 1121.175781 493.675781 1121.601562 493.675781 L 1164.570312 493.675781 C 1164.996094 493.675781 1165.34375 494.023438 1165.34375 494.449219 L 1165.34375 572.777344 C 1165.34375 573.203125 1165.6875 573.550781 1166.117188 573.550781 L 1208.101562 573.550781 C 1208.53125 573.550781 1208.875 573.203125 1208.875 572.777344 L 1208.875 450.917969 C 1208.875 450.488281 1208.53125 450.144531 1208.101562 450.144531 Z M 1165.34375 450.144531  M 926.460938 450.144531 L 926.453125 450.164062 L 912.78125 486.113281 L 894.792969 533.421875 L 894.570312 533.421875 L 884.472656 506.875 L 884.480469 506.875 L 863.101562 450.644531 C 862.988281 450.339844 862.699219 450.144531 862.378906 450.144531 L 817.453125 450.144531 C 816.910156 450.144531 816.539062 450.6875 816.730469 451.191406 L 822.222656 465.632812 L 843.78125 522.34375 L 848 533.421875 L 863.0625 573.054688 C 863.175781 573.355469 863.464844 573.554688 863.785156 573.554688 L 925.578125 573.554688 C 925.898438 573.554688 926.1875 573.355469 926.300781 573.054688 L 937.472656 543.664062 L 953.472656 501.582031 L 967.140625 465.632812 L 972.632812 451.191406 C 972.824219 450.6875 972.453125 450.144531 971.910156 450.144531 Z M 926.460938 450.144531 "></path></svg>`;
+
+function shell(title, action, body) {
+  const name = account?.name || account?.student_name || account?.phone_masked || 'Student';
+  const initial = escape(String(name).trim().charAt(0).toUpperCase() || 'S');
+  const person = account?.course_name || account?.course || account?.phone_masked || '';
+  return `<div class="w-app">
+    <nav class="w-side" aria-label="Student">
+      <div class="w-brand">${LOGO}<span>Student</span></div>
+      <div class="w-nav">${NAV.map(navLink).join('')}</div>
+      <div class="w-user" data-screen="profile" role="button" tabindex="0"><span class="avatar">${initial}</span><span><b>${escape(name)}</b><i>${escape(person)}</i></span></div>
+    </nav>
+    <main class="w-main" data-region="main">
+      <div class="w-top"><h1>${escape(title)}</h1><div class="hstack keep" style="flex:1 1 300px;justify-content:flex-end">${action || ''}</div></div>
+      ${body}
+    </main>
+  </div>`;
+}
+
+function wire() {
+  document.querySelectorAll('[data-screen]').forEach((el) => {
+    el.onclick = (event) => {
+      event.preventDefault();
+      if (el.dataset.screen === 'learn' && el.dataset.learnTab) learnTab = el.dataset.learnTab;
+      if (el.dataset.scroll) scrollTarget = el.dataset.scroll;
+      go(el.dataset.screen);
+    };
+  });
+  document.querySelectorAll('[data-action]').forEach(setupAction);
+  document.querySelectorAll('[data-refresh]').forEach((el) => { el.onclick = () => go(current); });
+}
+
+function setupAction(el) {
+  el.onclick = async (event) => {
+    event.preventDefault();
+    const action = el.dataset.action;
+    const id = el.dataset.id;
+    try {
+      if (action === 'pay') return payInstalment(el.dataset.due);
+      if (action === 'receipt') return downloadReceipt(id);
+      if (action === 'video') return openVideo(id);
+      if (action === 'group') return renderCommunityGroup(id, el.dataset.name);
+      if (action === 'post') return renderCommunityPost(id, el.dataset.group, el.dataset.name);
+      if (action === 'join-meet') return window.open(el.dataset.url, '_blank', 'noopener');
+      if (action === 'pack') return openInterviewPack(id);
+      if (action === 'jobs') return renderJobs();
+      if (action === 'signout') return signOut();
+      if (action === 'quiz') return submitQuiz();
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+}
+
+// ── Sign in (web.student_sign_in) ─────────────────────────────────────────
+function signIn() {
+  stopPlayback();
+  status.textContent = 'Not signed in';
+  view(`<section class="w-app"><main class="w-main" data-region="main" style="padding:0"><div class="wsign">
+    <div class="l">${LOGO.replace('width="84" height="20.9"', 'width="120" height="29.9"')}
+      <h1 class="display" style="font-size:44px;line-height:48px">Your classes, fees and videos. On any phone.</h1>
+      <p class="p muted">Use the number you gave at admission. The same number works in the Android app and for jobs.</p>
+      <div class="photo" style="height:240px"><span>RVM classes, fees, videos and jobs</span><span class="play"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span></div>
+    </div>
+    <div class="r">
+      <h2 class="h2">Sign in</h2>
+      <label class="field"><span>Mobile number</span><input id="phone" class="input" inputmode="numeric" autocomplete="tel" placeholder="10-digit number" /></label>
+      <button id="send" class="btn btn-primary btn-xl btn-block"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Send code on WhatsApp</span></button>
+      <p class="cap">If WhatsApp is not on this number, the code comes by SMS.</p>
+      <div class="card note"><p class="p sm">New here? Signing in lets you book a demo class or join a course.</p></div>
+      <div id="code-box" class="stack" hidden>
+        <label class="field"><span>Six-digit code</span><input id="code" class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="font-family:var(--font-mono);font-size:22px;font-weight:700;letter-spacing:.4em;text-align:center" /></label>
+        <button id="verify" class="btn btn-primary btn-xl btn-block">Sign in</button>
+        <button id="resend" class="btn btn-text" hidden>Send again in 60s</button>
+      </div>
+      <p id="error" class="errline"></p>
+    </div>
+  </div></main></section>`);
+  const send = document.getElementById('send');
+  let waitTimer = null;
+  send.onclick = async () => {
+    try {
+      const phone = document.getElementById('phone').value.trim();
+      const challenge = await call('/v1/auth/otp/request', { method: 'POST', body: { phone } });
+      window._challenge = challenge.challenge_id;
+      document.getElementById('code-box').hidden = false;
+      send.disabled = true;
+      const resend = document.getElementById('resend');
+      let wait = Number(challenge.retry_after) || 60;
+      resend.hidden = false; resend.disabled = true;
+      resend.textContent = `Send again in 0:${String(Math.max(0, wait)).padStart(2, '0')}`;
+      clearInterval(waitTimer);
+      waitTimer = setInterval(() => {
+        wait -= 1;
+        if (wait <= 0) { clearInterval(waitTimer); resend.disabled = false; resend.textContent = 'Send again'; }
+        else resend.textContent = `Send again in 0:${String(Math.max(0, wait)).padStart(2, '0')}`;
+      }, 1000);
+      resend.onclick = async () => {
+        const again = await call('/v1/auth/otp/resend', { method: 'POST', body: { challenge_id: window._challenge } });
+        if (again?.challenge_id) window._challenge = again.challenge_id;
+      };
+    } catch (e) { document.getElementById('error').textContent = e.message; }
+  };
+  document.getElementById('verify').onclick = async () => {
+    try {
+      const code = document.getElementById('code').value.trim();
+      const signed = await call('/v1/auth/otp/verify', {
+        method: 'POST',
+        body: { challenge_id: window._challenge, code, device: { install_id: localStorage.getItem('student.install') || (localStorage.setItem('student.install', key()), localStorage.getItem('student.install')), platform: 'web' } },
+      });
+      accessToken = signed?.tokens?.access_token || signed?.access_token || null;
+      account = signed.account;
+      await afterSignIn();
+    } catch (e) {
+      document.getElementById('error').textContent = e.message;
+      document.getElementById('code')?.classList.add('err');
+    }
+  };
+  document.getElementById('phone').focus();
+}
+
+async function afterSignIn() {
+  status.textContent = account?.phone_masked || 'Signed in';
+  await theme();
+  const intent = pendingIntent;
+  pendingIntent = null;
+  if (intent.go === 'join') return renderJoin(intent.courses);
+  if (intent.go === 'jobs') return renderJobs();
+  return go('home');
+}
+
+async function signOut() {
+  await call('/v1/auth/logout', { method: 'POST', body: {} }).catch(() => {});
+  accessToken = null;
+  account = null;
+  signIn();
+}
 
 async function theme() {
   try {
@@ -50,238 +281,1028 @@ async function theme() {
   } catch { /* Light stays the default. */ }
 }
 
-function signIn() {
-  view(`<div class="card"><h1>Sign in</h1>
-    <p class="muted-text">Use your own mobile number. The code arrives on WhatsApp, or by SMS.</p>
-    <div class="row"><input id="phone" class="grow" placeholder="Mobile number" inputmode="numeric" />
-    <button id="send">Send code</button></div>
-    <div class="row" id="code-row" hidden><input id="code" class="grow" placeholder="6-digit code" inputmode="numeric" />
-    <button id="verify">Verify</button></div>
-    <p id="error" class="danger"></p></div>`);
-  document.getElementById('send').onclick = async () => {
-    try {
-      const phone = document.getElementById('phone').value.trim();
-      const challenge = await call('/v1/auth/otp/request', { method: 'POST', body: { phone } });
-      window._challenge = challenge.challenge_id;
-      document.getElementById('code-row').hidden = false;
-    } catch (e) { document.getElementById('error').textContent = e.message; }
+// ── Home (web.student_home) ───────────────────────────────────────────────
+async function renderHome() {
+  const [me, today, fees, attendance, tests, quiz, notices, videos, coins, jobs] = await Promise.all([
+    safeCall('/v1/me'), safeCall('/v1/me/today'), safeCall('/v1/me/fees'),
+    safeCall('/v1/me/attendance'), safeCall('/v1/me/test-scores'),
+    safeCall('/v1/quizzes/daily'), safeCall('/v1/me/announcements'), safeCall('/v1/me/videos'),
+    safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'),
+  ]);
+  if (me) account = { ...(account || {}), ...me };
+  const hold = today?.fee_hold?.on_hold === true || fees?.fee_hold?.on_hold === true;
+  const due = Number(fees?.due_paise || 0);
+  const fullyPaid = !hold && due === 0;
+  const classes = today?.classes || [];
+  const first = classes[0];
+  const name = String(account?.name || account?.student_name || '').trim();
+  const firstName = name.split(/\s+/)[0] || '';
+  const title = firstName ? `Namaste, ${firstName}` : 'Namaste';
+
+  const stat = (label, value, screen, tab, scroll) => `<button type="button" class="stat" data-screen="${screen}"${tab ? ` data-learn-tab="${tab}"` : ''}${scroll ? ` data-scroll="${scroll}"` : ''}><b>${escape(value)}</b><span>${escape(label)}</span></button>`;
+
+  const classPart = hold
+    ? `<div class="w-last" style="background:var(--color-danger-tint);color:var(--color-danger)"><b>Fee hold.</b> ${escape(money(due))} was due ${escape(dayText(fees?.next_due_date) || 'now')}. You cannot attend or join online until it is paid. <button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(due))}</button></div>`
+    : first
+    ? `<div class="w-last">
+        <span class="cap muted">Today · ${escape(timeRange(first.start_time, first.end_time))}${first.mode ? ` · ${escape(serverText(first.mode))}` : ''}</span><br>
+        <span class="h3" style="font-size:18px">${escape((first.courses || []).join(', ') || first.batch_name || 'Class')}</span><br>
+        <span class="muted sm">${escape(first.faculty_name || 'RVM')}</span>
+        ${first.can_join !== false && (first.join_link || first.meet_link || first.link) ? `<div class="hstack" style="margin-top:10px"><a class="btn btn-primary btn-sm" href="${escape(first.join_link || first.meet_link || first.link)}" target="_blank" rel="noopener"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12v12H4zM16 10l5-3v10l-5-3"></path></svg><span>Join on Meet</span></a></div>` : ''}
+      </div>`
+    : '<div class="w-last"><span class="cap muted">Today</span><br><span class="h3" style="font-size:18px">No class today.</span><br><span class="muted sm">Check the timetable for this week.</span></div>';
+
+  const quizCard = quiz?.available && !quiz?.answered && (quiz.questions || []).length
+    ? `<h2 class="h3">Quiz of the day</h2><div class="card"><div class="stack">
+        <div class="hstack between"><span class="hstack" style="gap:6px"><b>Quiz of the day</b></span><span class="cap">+10 coins</span></div>
+        ${quiz.questions.map((q) => `<p class="p">${escape(q.prompt)}</p><div class="grid2">${(q.options || []).map((o, i) => `<label class="opt"><input type="radio" name="q-${escape(q.id)}" value="${escape(o.key)}" data-quiz="${escape(q.id)}" style="display:none" /><span class="k">${String.fromCharCode(65 + i)}</span><span class="grow">${escape(o.text)}</span></label>`).join('')}</div>`).join('')}
+        <button class="btn btn-primary btn-md" data-action="quiz">Submit answers</button>
+      </div></div>`
+    : quiz?.answered ? `<h2 class="h3">Quiz of the day</h2><div class="card"><p class="cap">Done today · ${escape(quiz.score ?? 0)}/${escape(quiz.max_score ?? 0)}</p></div>` : '';
+
+  const videoRows = (videos?.videos || []).slice(0, 3).map((v) => `<button type="button" class="vid" ${v.locked_reason ? 'disabled' : `data-action="video" data-id="${escape(v.id)}"`}>
+      <span class="th">${v.locked_reason ? '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"></path></svg>' : '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>'}</span>
+      <span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(v.locked_reason ? serverText(v.locked_reason) : `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></span></button>`).join('');
+
+  const noticeRows = (notices?.announcements || []).slice(0, 3).map((n) => `<details><summary class="row"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l8 4V6l-8 4zM18 9a4 4 0 0 1 0 6"></path></svg></span><span class="grow"><span class="t">${escape(n.title || '')}</span><span class="s">${escape(n.message || '')}</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></summary><p class="p sm" style="padding:0 16px 12px">${escape(n.message || '')}</p></details>`).join('');
+
+  view(shell(title,
+    `<button type="button" class="chip" data-screen="rewards" data-scroll="coins"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v10M9.5 9.5c0-1 1-1.8 2.5-1.8s2.5.8 2.5 1.8-1 1.6-2.5 1.9-2.5.9-2.5 1.9 1 1.9 2.5 1.9 2.5-.8 2.5-1.9"></path></svg><span class="mono">${escape(coins?.balance ?? 0)} coins</span></button>${fullyPaid ? '<span class="pill good">Fully paid</span>' : ''}`,
+    `    <section class="w-hero" data-region="summary">
+      <div class="stats">
+        ${stat('Attendance', `${attendance?.overall?.percent ?? '—'}%`, 'timetable', null, 'attendance')}
+        ${stat('Test score', `${tests?.overall_pct ?? '—'}`, 'learn', 'tests')}
+        ${stat('Day streak', `${coins?.streak?.days ?? '—'}`, 'rewards', null, 'coins')}
+      </div>
+      ${classPart}
+    </section>
+    <div class="w-split">
+      <div class="w-wide">
+        ${quizCard}
+        <h2 class="h3">This week's videos</h2>
+        <div class="card tight">${videoRows || '<p class="p sm muted">No videos yet.</p>'}</div>
+      </div>
+      <aside class="w-panel">
+        ${!hold && !fullyPaid ? `<div class="card"><div class="stack">
+          <span class="pill warm" style="align-self:flex-start">Next fee</span>
+          <span class="big">${escape(money(due))}</span>
+          <span class="cap">Due ${escape(dayText(fees?.next_due_date) || 'now')}</span>
+          <button class="btn btn-primary btn-md btn-block" data-screen="fees">Pay now</button>
+        </div></div>` : ''}
+        <button class="jobsbtn" data-action="jobs"><span class="ic"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11H4zM9 8V5h6v3"></path></svg></span><span class="grow"><b>Bada Bhai se miliye</b><small>${jobs?.allowed ? 'Jobs are open for you. Free for life.' : 'Opens when your full fee is paid'}</small></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></button>
+        <h2 class="h3">Notices</h2>
+        <div class="card tight">${noticeRows || '<p class="p sm muted" style="padding:8px">No notices.</p>'}</div>
+      </aside>
+    </div>`));
+  wire();
+}
+async function submitQuiz(after = renderHome) {
+  const answers = {};
+  document.querySelectorAll('input[data-quiz]:checked').forEach((input) => { answers[input.dataset.quiz] = input.value; });
+  if (!Object.keys(answers).length) { alert('Answer at least one question.'); return; }
+  const result = await call('/v1/quizzes/daily/submit', { method: 'POST', body: { answers } });
+  alert(`Score ${result?.score ?? 0}/${result?.max_score ?? 0}`);
+  after();
+}
+
+// ── Timetable and attendance (web.student_timetable) ──────────────────────
+function shortDay(iso) {
+  const d = new Date(`${String(iso || '').slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return escape(iso || '');
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
+}
+
+async function renderTimetable(offset = 0) {
+  timetableWeekOffset = offset;
+  const startDate = new Date();
+  startDate.setHours(0, 0, 0, 0);
+  startDate.setDate(startDate.getDate() - ((startDate.getDay() + 6) % 7) + offset * 7);
+  const endDate = new Date(startDate);
+  endDate.setDate(endDate.getDate() + 6);
+  const from = isoDay(startDate);
+  const to = isoDay(endDate);
+  const [classes, online, practice, attendance] = await Promise.all([
+    safeCall(`/v1/me/timetable?from=${from}&to=${to}`), safeCall('/v1/me/online-classes'),
+    safeCall('/v1/me/practice-slots'), safeCall('/v1/me/attendance'),
+  ]);
+  const byKey = {};
+  for (const c of (classes?.classes || [])) byKey[`${c.date}|${c.batch_id}`] = { ...c };
+  for (const c of (online?.classes || [])) {
+    if (c.date < from || c.date > to) continue;
+    const id = `${c.date}|${c.batch_id}`;
+    byKey[id] = { ...(byKey[id] || {}), ...c, link: c.link || c.join_link, can_join: c.can_join };
+  }
+  const rows = Object.values(byKey).sort((a, b) => `${a.date} ${a.start_time || a.start}`.localeCompare(`${b.date} ${b.start_time || b.start}`));
+  const today = isoDay(new Date());
+  const live = rows.find((c) => c.date === today && c.can_join && (c.link || c.join_link));
+  const next = live || rows.find((c) => c.date >= today) || rows[0];
+  const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const week = dayNames.map((label, i) => {
+    const d = new Date(startDate);
+    d.setDate(d.getDate() + i);
+    const iso = isoDay(d);
+    const list = rows.filter((c) => c.date === iso);
+    const items = list.map((c) => `<div class="stack" style="gap:2px;padding:6px 0;border-bottom:1px solid var(--color-border)">
+        <span class="mono">${escape(c.start_time || c.start || '')}</span>
+        <b class="sm">${escape((c.courses || []).join(', ') || c.batch_name || 'Class')}</b>
+        <span class="cap">${escape([c.faculty_name, c.mode ? serverText(c.mode) : ''].filter(Boolean).join(' · ') || 'RVM')}</span>
+        ${c.can_join && (c.link || c.join_link) ? `<button class="btn btn-primary btn-sm" data-action="join-meet" data-url="${escape(c.link || c.join_link)}">Join on Meet</button>` : (c.reason ? `<span class="pill">${escape(serverText(c.reason))}</span>` : '')}
+      </div>`).join('');
+    return `<section class="w-col"><div class="w-colhead"><h2 class="h3">${label} ${d.getDate()}</h2><span class="mono muted">${iso === today ? 'today' : ''}</span></div><div class="card tight">${items || '<span class="cap muted">No class.</span>'}</div></section>`;
+  }).join('');
+  const practiceRows = (practice?.slots || []).map((p) => `<div class="row"><span class="grow"><span class="t">${escape(dayText(p.date))} · ${escape(timeRange(p.start_time, p.end_time))}</span><span class="s">${escape(p.lab_note || '')} · ${escape(p.branch?.name || '')}</span></span></div>`).join('');
+  const absent = Math.max(0, Number(attendance?.overall?.marked ?? 0) - Number(attendance?.overall?.present ?? 0));
+
+  view(shell('This week',
+    `<button class="btn btn-outline btn-sm" id="tt-prev"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Previous</span></button>
+     <button class="btn btn-outline btn-sm" id="tt-next"><span>Next</span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"></path></svg></button>`,
+    `<section class="w-hero" data-region="summary"><div class="w-last" style="flex:1 1 100%">
+      ${next ? `<span class="pill inv">${next.date === today ? 'Today' : escape(dayText(next.date))} · ${escape(timeRange(next.start_time || next.start, next.end_time || next.end))}</span><br><span class="h3" style="font-size:18px">${escape((next.courses || []).join(', ') || next.batch_name || 'Class')}</span><br><span class="muted sm">${escape(next.faculty_name || 'RVM')}${next.mode ? ` · ${escape(serverText(next.mode))}` : ''}</span>` : '<span class="h3" style="font-size:18px">No class this week.</span><br><span class="muted sm">Check the next week.</span>'}
+      <div class="hstack" style="margin-top:10px">
+        ${next && next.can_join && (next.link || next.join_link) ? `<button class="btn btn-primary btn-sm" data-action="join-meet" data-url="${escape(next.link || next.join_link)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12v12H4zM16 10l5-3v10l-5-3"></path></svg><span>Join on Meet</span></button>` : ''}
+        <button class="btn btn-outline btn-sm" data-screen="timetable" data-scroll="practice"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg><span>Practice timings</span></button>
+      </div>
+    </div></section>
+    <div class="w-cols">${week}</div>
+    <h2 class="h3" id="practice">Practice timings</h2>
+    <div class="card tight">${practiceRows || '<p class="p sm muted">No practice slots this week.</p>'}</div>
+    <h2 class="h3" id="attendance">Attendance</h2>
+    <div class="card"><div class="mini"><div><b>${escape(attendance?.overall?.percent ?? 0)}%</b><span>Attendance</span></div><div><b>${escape(attendance?.overall?.present ?? 0)} of ${escape(attendance?.overall?.marked ?? 0)}</b><span>Sessions</span></div><div><b>${escape(absent)}</b><span>Absent</span></div></div>
+      <button class="btn btn-text" id="ask-fix"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"></path></svg><span>Ask to fix a session</span></button></div>`));
+  wire();
+  on('tt-prev', () => renderTimetable(timetableWeekOffset - 1));
+  on('tt-next', () => renderTimetable(timetableWeekOffset + 1));
+  on('ask-fix', async () => {
+    const date = prompt('Which session? Enter the date (YYYY-MM-DD).');
+    if (!date) return;
+    const row = rows.find((c) => c.date === date) || rows.find((c) => c.date === today);
+    if (!row) { alert('No class on that date.'); return; }
+    const reason = prompt('Why should this session be fixed?');
+    if (!reason) return;
+    await call('/v1/me/attendance-corrections', { method: 'POST', body: { batch_id: row.batch_id, date: row.date, reason } });
+    alert('Request sent. The centre will answer it.');
+  });
+  if (scrollTarget === 'attendance') {
+    document.getElementById('attendance')?.scrollIntoView?.({ block: 'start' });
+    scrollTarget = null;
+  }
+  if (scrollTarget === 'practice') {
+    document.getElementById('practice')?.scrollIntoView?.({ block: 'start' });
+    scrollTarget = null;
+  }
+}
+// ── Learn (web.student_learning) ──────────────────────────────────────────
+async function renderLearn() {
+  const [videos, tests, packs, fees] = await Promise.all([
+    safeCall('/v1/me/videos'), safeCall('/v1/me/test-scores'),
+    safeCall('/v1/interview-packs'), safeCall('/v1/me/fees'),
+  ]);
+  const locked = videos?.videos?.[0]?.locked_reason;
+  const fmtLen = (s) => {
+    const n = Number(s || 0);
+    if (!n) return '—';
+    return n >= 3600 ? `${Math.round(n / 360) / 10} h` : `${Math.max(1, Math.round(n / 60))} min`;
   };
-  document.getElementById('verify').onclick = async () => {
-    try {
-      const code = document.getElementById('code').value.trim();
-      const signed = await call('/v1/auth/otp/verify', {
-        method: 'POST',
-        body: { challenge_id: window._challenge, code, device: { install_id: localStorage.getItem('student.install') || (localStorage.setItem('student.install', crypto.randomUUID()), localStorage.getItem('student.install')), platform: 'web' } },
-      });
-      account = signed.account;
-      status.textContent = account.phone_masked;
-      await theme();
-      await afterSignIn();
-    } catch (e) { document.getElementById('error').textContent = e.message; }
-  };
+  const videoRows = (videos?.videos || []).map((v) => `<tr><td><button type="button" style="background:none;border:0;padding:0;text-align:left" ${v.locked_reason ? 'disabled' : `data-action="video" data-id="${escape(v.id)}"`}><span class="t">${escape(v.title)}</span><span class="s">${escape(v.course?.name || v.kind || 'Course video')}</span></button></td><td>${escape(fmtLen(v.duration_s))}</td><td><span class="pill">${escape(v.locked_reason ? serverText(v.locked_reason) : `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></td></tr>`).join('');
+  const testRows = (tests?.tests || []).map((t) => `<tr><td><span class="t">${escape(t.module_name || 'Test')}</span><span class="s">${escape(dayText(t.test_date))}</span></td><td>${t.absent ? 'Absent' : `${escape(t.marks ?? '—')}/${escape(t.max_marks ?? '—')}`}</td><td><span class="pill">${escape(serverText(t.status || 'done'))}</span></td></tr>`).join('');
+  const packRows = (packs?.roles || []).flatMap((r) => (r.packs || []).map((p) => `<button class="row" data-action="pack" data-id="${escape(p.id)}"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6zM14 3v5h5"></path></svg></span><span class="grow"><span class="t">${escape(p.title)}</span><span class="s">${escape(r.name)}</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></button>`)).join('');
+  const packTable = (packs?.roles || []).flatMap((r) => (r.packs || []).map((p) => `<tr><td><button type="button" style="background:none;border:0;padding:0;text-align:left" data-action="pack" data-id="${escape(p.id)}"><span class="t">${escape(p.title)}</span><span class="s">${escape(r.name)}</span></button></td><td><span class="pill">PDF</span></td></tr>`)).join('');
+  const active = ['videos', 'tests', 'interview'].includes(learnTab) ? learnTab : 'videos';
+  const tab = (id, label) => `<button type="button" class="tab ${active === id ? 'is-on' : ''}" data-tab="${id}">${label}</button>`;
+  const pane = (id, content) => `<div data-pane="${id}" ${active === id ? '' : 'hidden'}>${content}</div>`;
+  const count = (tests?.tests || []).length;
+
+  view(shell('Learn', '',
+    `<div class="w-split">
+      <div class="w-wide">
+        <div class="tabs">${tab('videos', 'Videos')}${tab('tests', 'Tests')}${tab('interview', 'Interview prep')}</div>
+        ${pane('videos', `${locked ? `<div class="card note"><div class="hstack between wrap" style="gap:12px"><span><b>Videos open at full fee.</b> ${escape(money(fees?.due_paise))} left.</span><button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(fees?.due_paise))}</button></div></div>` : ''}<div class="w-scroll"><table class="w-table"><thead><tr><th>Video</th><th>Length</th><th>Views</th></tr></thead><tbody>${videoRows || '<tr><td colspan="3"><span class="cap muted">No videos yet.</span></td></tr>'}</tbody></table></div>
+          <div class="card note"><p class="p sm"><b>Each video plays once.</b> A view counts after the first 5%; carry on within 60 minutes after a break. On the web the same watermark and one active session apply.</p></div>`)}
+        ${pane('tests', `<h2 class="h3">Test marks</h2><div class="card"><div class="mini"><div><b>${escape(tests?.overall_pct ?? '—')}</b><span>Course score</span></div><div><b>${escape(count)} of ${escape(tests?.tests_planned ?? count)}</b><span>Tests</span></div></div></div>
+          <div class="w-scroll"><table class="w-table"><thead><tr><th>Test</th><th>Marks</th><th>Status</th></tr></thead><tbody>${testRows || '<tr><td colspan="3"><span class="cap muted">No tests yet.</span></td></tr>'}</tbody></table></div>`)}
+        ${pane('interview', `<div class="w-scroll"><table class="w-table"><thead><tr><th>Interview pack</th><th></th></tr></thead><tbody>${packTable || '<tr><td colspan="2"><span class="cap muted">Interview prep opens once you are a registered student.</span></td></tr>'}</tbody></table></div>`)}
+      </div>
+      <aside class="w-panel">
+        <h2 class="h3">Tests</h2>
+        <div class="card"><div class="mini"><div><b>${escape(tests?.overall_pct ?? '—')}</b><span>Course score</span></div><div><b>${escape(count)} of ${escape(tests?.tests_planned ?? count)}</b><span>Tests</span></div></div></div>
+        <h2 class="h3">Interview prep</h2>
+        <div class="card tight">${packRows || '<p class="p sm muted" style="padding:8px">Opens once you are a registered student.</p>'}</div>
+        <h2 class="h3">Quiz of the day</h2>
+        <div class="card tight"><button class="row" data-screen="home"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3 2-5 3.5-6.5.3 2 1.3 3 2.5 3.5C11 8 12 5 14.5 3c.3 3 4.5 5.5 4.5 11 0 4-3 7-7 7z"></path></svg></span><span class="grow"><span class="t">Quiz of the day</span><span class="s">Open today's quiz</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></button></div>
+      </aside>
+    </div>`));
+  wire();
+  document.querySelectorAll('[data-tab]').forEach((el) => {
+    el.onclick = () => {
+      learnTab = el.dataset.tab;
+      document.querySelectorAll('[data-tab]').forEach((t) => t.classList.toggle('is-on', t === el));
+      document.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== el.dataset.tab; });
+    };
+  });
+}
+async function openInterviewPack(id) {
+  const file = await call(`/v1/interview-packs/${id}/file`);
+  if (file?.url) window.open(file.url, '_blank', 'noopener');
 }
 
-function afterSignIn() {
-  const intent = pendingIntent;
-  pendingIntent = null;
-  home();
-  if (intent.go === 'join') return go('join', intent.courses);
-  if (intent.go === 'jobs') return go('jobs');
+// ── Fees (web.student_fees) ───────────────────────────────────────────────
+async function renderFees() {
+  const [fees, receipts, terms] = await Promise.all([
+    safeCall('/v1/me/fees'), safeCall('/v1/me/receipts'), safeCall('/v1/me/payment-terms'),
+  ]);
+  const hold = fees?.fee_hold?.on_hold === true;
+  const plan = fees?.plan || [];
+  const next = plan.find((p) => p.status !== 'paid') || null;
+  const nextAmount = next ? (next.balance_due_paise ?? next.amount_paise) : fees?.due_paise;
+  const planRows = plan.map((p) => `<tr><td>${escape(dayText(p.due_date))}</td><td>Instalment</td><td><span class="mono">${escape(money(p.amount_paise))}</span></td><td><span class="pill ${p.status === 'paid' ? 'good' : p.status === 'overdue' ? 'warm' : ''}">${escape(serverText(p.status))}</span></td><td>${p.status === 'paid' ? '<span class="cap">Paid</span>' : '<span class="cap">Not paid</span>'}</td></tr>`).join('');
+  const receiptRows = (receipts?.receipts || []).map((r) => `<tr><td>${escape(dayText(r.payment_date))}</td><td>Receipt</td><td><span class="mono">${escape(money(r.amount_paise))}</span></td><td><span class="pill good">Paid</span></td><td><button class="btn btn-text" data-action="receipt" data-id="${escape(r.id)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></svg><span>${escape(r.receipt_number)}</span></button></td></tr>`).join('');
+  const rows = `${planRows}${receiptRows}`;
+
+  view(shell('Fees', '',
+    `<section class="w-hero" data-region="summary"><div class="stats">
+      <div class="stat"><b>${escape(money(fees?.paid_paise))}</b><span>Paid</span></div>
+      <div class="stat"><b>${escape(money(fees?.due_paise))}</b><span>Left</span></div>
+      <div class="stat"><b class="${hold ? 'bad' : ''}">${escape(money(nextAmount))}</b><span>Next · ${hold ? 'overdue' : escape(dayText(next?.due_date || fees?.next_due_date) || '—')}</span></div>
+    </div><div class="w-last">${hold ? `<b>Fee hold.</b> Pay ${escape(money(nextAmount))} to attend class again. The hold lifts by itself after payment.` : 'Reminders come 3 days before and on the due date. They never show amounts.'}<div class="hstack" style="margin-top:10px">
+      <button class="btn btn-primary btn-sm" data-action="pay" data-due="${escape(next?.due_date || '')}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4c6 0 8 1.5 8 5s-3 5-8 5l8 7"></path></svg><span>Pay ${escape(money(nextAmount))}</span></button>
+      <button class="btn btn-outline btn-sm" id="fees-another">Another amount</button>
+    </div></div></section>
+    <div class="w-split">
+      <div class="w-wide">
+        <h2 class="h3">Fee plan and receipts</h2>
+        <div class="w-scroll"><table class="w-table"><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Status</th><th>Receipt</th></tr></thead><tbody>${rows || '<tr><td colspan="5"><span class="cap muted">No plan yet.</span></td></tr>'}</tbody></table></div>
+        ${terms?.text ? `<div class="card note"><p class="p sm">${escape(terms.text)}</p></div>` : ''}
+      </div>
+      <aside class="w-panel">
+        <h2 class="h3">Course fee</h2>
+        <div class="card">
+          <div class="kv"><span>Course</span><span class="grow sm strong">${escape(account?.course_name || 'Your course')}</span></div>
+          <div class="kv"><span>Fee</span><span class="grow sm strong">${escape(money(fees?.total_paise))}</span></div>
+          <div class="kv"><span>Plan</span><span class="grow sm strong">${fees?.plan_pending ? 'Waiting for the centre' : 'Set by your centre'}</span></div>
+          <div class="kv"><span>Videos</span><span class="grow sm strong">${hold ? 'Paused on fee hold' : 'Open at full fee'}</span></div>
+          <div class="kv"><span>Jobs</span><span class="grow sm strong">${fees?.due_paise === 0 ? 'Open' : 'Open at full fee'}</span></div>
+        </div>
+        <div class="card note"><p class="p sm">Every payment is part of the course fee and is non-refundable and non-transferable in every case.</p></div>
+      </aside>
+    </div>`));
+  wire();
+  on('fees-another', () => alert('Another amount is waiting on the fee-payment API (Scheduler_Backend #832).'));
+}
+async function payInstalment(dueDate) {
+  const terms = await safeCall('/v1/me/payment-terms');
+  const order = await call('/v1/me/payment-orders', { method: 'POST', body: {
+    purpose: 'instalment',
+    due_date: dueDate || terms?.due_date,
+    accept_non_refundable: true,
+    text_version: terms?.text_version,
+  } });
+  if (!order?.checkout) {
+    alert(`Payment order ${order?.status || 'created'}. Complete it in the Android app for now.`);
+    return;
+  }
+  const checkout = order.checkout;
+  if (checkout.key && checkout.order_id) {
+    await loadScript('https://checkout.razorpay.com/v1/checkout.js');
+    new window.Razorpay({
+      key: checkout.key, order_id: checkout.order_id, amount: order.amount_paise,
+      name: 'RVM', description: 'Fees', handler: () => { renderFees(); },
+    }).open();
+  } else {
+    alert('This payment needs the Android app.');
+  }
 }
 
-async function home() {
-  stopPlayback();
-  view(`<div class="card"><h1>Hello</h1>
-    <p class="muted-text">${escape(account?.phone_masked || 'Signed in')} · Stage ${escape(account?.stage || 'visitor')}</p>
-    <div class="row">
-      <button data-go="timetable">Timetable</button>
-      <button data-go="fees">Fees</button>
-      <button data-go="complaints">Complaints</button>
-      <button data-go="videos">Videos</button>
-      <button data-go="quizzes">Quizzes</button>
-      <button data-go="receipts">Receipts</button>
-      <button data-go="join">Join</button>
-      <button data-go="jobs">Jobs</button>
-      <button data-go="profile">Profile</button>
-      <button class="secondary" data-go="appearance">Appearance</button>
-    </div></div><div id="panel"></div>`);
-  document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => go(b.dataset.go));
-}
-
-async function go(name, courses = []) {
-  stopPlayback();
-  const panel = document.getElementById('panel');
-  try {
-    if (name === 'timetable') return renderList(panel, 'My classes', '/v1/me/timetable', 'classes', (c) => `${escape(c.date)} · ${escape(c.start_time)}–${escape(c.end_time)} · ${escape(c.faculty_name || '')}`);
-    if (name === 'fees') return renderFees(panel);
-    if (name === 'complaints') return renderComplaints(panel);
-    if (name === 'videos') return renderVideos(panel);
-    if (name === 'quizzes') return renderList(panel, 'Quizzes', '/v1/visitor/quizzes', 'quizzes', (q) => `${escape(q.title)} · ${escape(q.questions)} questions`);
-    if (name === 'receipts') return renderReceipts(panel);
-    if (name === 'join') return renderJoin(panel, courses);
-    if (name === 'jobs') return renderJobs(panel);
-    if (name === 'profile') return renderProfile(panel);
-    if (name === 'appearance') return renderAppearance(panel);
-  } catch (e) { panel.innerHTML = `<div class="card danger">${escape(e.message)}</div>`; }
-}
-
-async function renderList(panel, title, path, keyName, line) {
-  const data = await call(path);
-  const rows = data[keyName] || [];
-  panel.innerHTML = `<div class="card"><h2>${escape(title)}</h2><ul>${rows.map((row) => `<li>${line(row)}</li>`).join('') || '<li class="muted-text">Nothing yet.</li>'}</ul></div>`;
-}
-
-async function renderFees(panel) {
-  const fees = await call('/v1/me/fees');
-  panel.innerHTML = `<div class="card"><h2>Fees</h2>
-    <p>Total ₹${(fees.total_paise/100).toFixed(0)} · Paid ₹${(fees.paid_paise/100).toFixed(0)} · Due ₹${(fees.due_paise/100).toFixed(0)}</p>
-    <ul>${(fees.plan || []).map((p) => `<li>${escape(p.due_date)} · ${escape(p.status)} · ₹${(p.balance_due_paise/100).toFixed(0)}</li>`).join('')}</ul></div>`;
-}
-
-async function renderReceipts(panel) {
-  const data = await call('/v1/me/receipts');
-  const rows = data.receipts || [];
-  panel.innerHTML = `<div class="card"><h2>Receipts</h2><ul>${rows.map((r) => `<li>${escape(r.receipt_number)} · ₹${(r.amount_paise/100).toFixed(0)} · ${escape(r.payment_date)} <button class="secondary" data-receipt="${escape(r.id)}">PDF</button></li>`).join('') || '<li class="muted-text">No receipts yet.</li>'}</ul></div>`;
-  panel.querySelectorAll('[data-receipt]').forEach((b) => b.onclick = async () => {
-    try {
-      const pdf = await call(`/v1/me/receipts/${b.dataset.receipt}/pdf`);
-      const bytes = Uint8Array.from(atob(pdf.pdf_base64), (c) => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-      const a = document.createElement('a');
-      a.href = url; a.download = pdf.filename || 'receipt.pdf'; a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) { b.textContent = e.message; }
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = reject; document.head.append(s);
   });
 }
 
-async function renderComplaints(panel) {
-  const data = await call('/v1/me/complaints');
-  const rows = data.complaints || [];
-  panel.innerHTML = `<div class="card"><h2>Complaints</h2>
-    <div class="row"><input id="c-cat" class="grow" placeholder="Category" /><input id="c-desc" class="grow" placeholder="What happened?" /><button id="c-send">Raise</button></div>
-    <p id="c-error" class="danger"></p><ul>${rows.map((c) => `<li><button class="secondary" data-complaint="${escape(c.id)}">${escape(c.ref)} · ${escape(c.status)}</button> ${escape(c.description)}</li>`).join('') || '<li class="muted-text">No complaints.</li>'}</ul></div><div id="thread"></div>`;
-  document.getElementById('c-send').onclick = async () => {
-    try {
-      await call('/v1/me/complaints', { method: 'POST', body: { category: document.getElementById('c-cat').value.trim(), description: document.getElementById('c-desc').value.trim() } });
-      renderComplaints(panel);
-    } catch (e) { document.getElementById('c-error').textContent = e.message; }
-  };
-  panel.querySelectorAll('[data-complaint]').forEach((b) => b.onclick = () => renderComplaint(b.dataset.complaint));
+async function downloadReceipt(id) {
+  const pdf = await call(`/v1/me/receipts/${id}/pdf`);
+  const bytes = Uint8Array.from(atob(pdf.pdf_base64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = pdf.filename || 'receipt.pdf'; a.click();
+  URL.revokeObjectURL(url);
 }
 
-async function renderComplaint(id) {
-  const thread = document.getElementById('thread');
-  try {
-    const data = await call(`/v1/me/complaints/${id}`);
-    const c = data.complaint || data;
-    const messages = data.messages || [];
-    thread.innerHTML = `<div class="card"><h2>${escape(c.ref)} · ${escape(c.status)}</h2><p>${escape(c.description)}</p>
-      <ul>${messages.map((m) => `<li>${escape(m.body || m.message || '')}</li>`).join('')}</ul>
-      <div class="row"><input id="m-body" class="grow" placeholder="Write a message" /><button id="m-send">Send</button></div>
-      ${c.can_reopen ? '<button id="c-reopen" class="secondary">Reopen</button>' : ''}</div>`;
-    document.getElementById('m-send').onclick = async () => {
-      await call(`/v1/me/complaints/${id}/messages`, { method: 'POST', body: { body: document.getElementById('m-body').value.trim() } });
-      renderComplaint(id);
+// ── Community (web.student_community) ─────────────────────────────────────
+let communityGroupId = null;
+
+function initials(name) {
+  return String(name || 'RVM').split(/[\s·]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+}
+
+async function renderCommunity() {
+  const groups = await safeCall('/v1/community/groups');
+  const list = groups?.groups || [];
+  const id = (list.find((g) => g.id === communityGroupId) || list[0])?.id;
+  if (!id) {
+    view(shell('Apne bhaichare se judiye', '', '<div class="card"><p class="p sm muted">No groups open yet.</p></div>'));
+    return wire();
+  }
+  return renderCommunityGroup(id, null, list);
+}
+
+async function renderCommunityGroup(id, name, knownGroups) {
+  communityGroupId = id;
+  const [groups, posts] = await Promise.all([
+    knownGroups ? Promise.resolve({ groups: knownGroups }) : safeCall('/v1/community/groups'),
+    safeCall(`/v1/community/groups/${id}/posts`),
+  ]);
+  const list = groups?.groups || [];
+  const group = list.find((g) => g.id === id);
+  const title = name || group?.name || 'Community';
+  const feed = (posts?.posts || []).map((p) => {
+    const total = (p.poll?.options || []).reduce((n, o) => n + Number(o.vote_count || 0), 0);
+    return `<div class="card"><div class="post">
+      <div class="by"><span class="avatar">${escape(initials(p.author))}</span><span class="grow"><b>${escape(p.author || 'Student')}</b><span class="s">${escape(dayText(String(p.created_at || '').slice(0, 10)) || '')}</span></span>
+        ${p.mine ? '' : (p.my_report ? `<button class="btn btn-text" data-undo-report="${escape(p.id)}">Undo report</button>` : `<button type="button" class="iconbtn" aria-label="Report this post" data-report-post="${escape(p.id)}"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg></button>`)}
+      </div>
+      <button type="button" class="p" style="background:none;border:0;padding:0;text-align:left;font-size:15px;line-height:22px;font-weight:500" data-action="post" data-id="${escape(p.id)}" data-group="${escape(id)}" data-name="${escape(title)}">${escape(p.body || '')}</button>
+      ${p.poll ? `<div class="stack" style="gap:var(--space-2)">${(p.poll.options || []).map((o) => `<button type="button" class="pollopt ${p.poll.my_vote === o.id ? 'mine' : ''}" data-vote="${escape(p.id)}" data-option="${escape(o.id)}" ${p.poll.my_vote ? 'disabled' : ''}><i style="width:${total ? Math.round((Number(o.vote_count || 0) / total) * 100) : 0}%"></i><span>${escape(o.label)}</span><span class="mono">${total ? Math.round((Number(o.vote_count || 0) / total) * 100) : 0}%</span></button>`).join('')}</div>` : ''}
+      <div class="acts">
+        <button class="btn btn-text" data-react="${escape(p.id)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v10H4V10zM7 10l4-7c1.5 0 2.5 1 2.5 2.5V9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"></path></svg><span>${escape(p.reaction_count ?? (p.reacted ? 1 : 0))}</span></button>
+        <button class="btn btn-text" data-action="post" data-id="${escape(p.id)}" data-group="${escape(id)}" data-name="${escape(title)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>${escape(p.comment_count ?? 0)}</span></button>
+      </div></div></div>`;
+  }).join('');
+  const groupRows = list.map((g) => `<button class="row" data-action="group" data-id="${escape(g.id)}" data-name="${escape(g.name)}"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1a4 4 0 0 0-8 0v1M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1a3 3 0 0 0-2.5-3M4 19v-1a3 3 0 0 1 2.5-3"></path></svg></span><span class="grow"><span class="t">${escape(g.name)}</span><span class="s">${escape(serverText(g.kind))}</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></button>`).join('');
+
+  view(shell('Apne bhaichare se judiye',
+    `<div class="field"><span></span><button type="button" class="input" id="comm-search"><span>Search posts</span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L21 21"></path></svg></button></div>
+     <button class="btn btn-primary" id="comm-new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg><span>Ask or post</span></button>`,
+    `<div class="w-split">
+      <div class="w-wide">
+        <div class="card" id="composer" hidden><div class="stack">
+          <label class="field"><span>Write here</span><textarea id="np-body" class="input area" rows="3" maxlength="1000" placeholder="Ask a question or share something"></textarea></label>
+          <label class="field"><span>Poll options (optional, 2 or more)</span><input id="np-poll" class="input" placeholder="One per line, up to 4" /></label>
+          <button class="btn btn-primary btn-md" id="np-send">Post</button>
+        </div></div>
+        <p class="cap">${escape(title)} · ${escape(serverText(group?.kind || ''))}</p>
+        ${feed || '<div class="card"><p class="p sm muted">No posts yet. Ask the first question.</p></div>'}
+      </div>
+      <aside class="w-panel">
+        <h2 class="h3">Your groups</h2>
+        <div class="card tight">${groupRows || '<p class="p sm muted" style="padding:8px">No groups yet.</p>'}</div>
+        <div class="card note"><p class="p sm"><b>House rules.</b> No phone numbers, no buying or selling, no private messages. Report anything wrong; it is hidden at once.</p></div>
+      </aside>
+    </div>`));
+  wire();
+  on('comm-search', () => alert('Search across your groups needs the Student API (Scheduler_Backend #832).'));
+  on('comm-new', () => { const c = document.getElementById('composer'); if (c) { c.hidden = false; document.getElementById('np-body')?.focus(); } });
+  on('np-send', async () => {
+    const body = document.getElementById('np-body').value.trim();
+    const poll = document.getElementById('np-poll').value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 4);
+    if (!body) return;
+    await call(`/v1/community/groups/${id}/posts`, { method: 'POST', body: { body, ...(poll.length >= 2 ? { poll_options: poll } : {}) } });
+    renderCommunityGroup(id, title, list);
+  });
+  document.querySelectorAll('[data-react]').forEach((el) => {
+    el.onclick = async () => { await call(`/v1/community/posts/${el.dataset.react}/reaction`, { method: 'PUT' }); renderCommunityGroup(id, title, list); };
+  });
+  document.querySelectorAll('[data-vote]').forEach((el) => {
+    el.onclick = async () => { await call(`/v1/community/posts/${el.dataset.vote}/vote`, { method: 'POST', body: { option_id: el.dataset.option } }); renderCommunityGroup(id, title, list); };
+  });
+  document.querySelectorAll('[data-report-post]').forEach((el) => {
+    el.onclick = async () => {
+      const reason = prompt('Why report this post?');
+      if (!reason) return;
+      await call(`/v1/community/posts/${el.dataset.reportPost}/report`, { method: 'POST', body: { reason } });
+      alert('Reported. The post is hidden while it is reviewed.');
+      renderCommunityGroup(id, title, list);
     };
-    const reopen = document.getElementById('c-reopen');
-    if (reopen) reopen.onclick = async () => { await call(`/v1/me/complaints/${id}/reopen`, { method: 'POST', body: {} }); renderComplaint(id); };
-  } catch (e) { thread.innerHTML = `<div class="card danger">${escape(e.message)}</div>`; }
+  });
+  document.querySelectorAll('[data-undo-report]').forEach((el) => {
+    el.onclick = async () => { await call(`/v1/community/posts/${el.dataset.undoReport}/report`, { method: 'DELETE' }); renderCommunityGroup(id, title, list); };
+  });
+}
+async function renderCommunityPost(postId, groupId, groupName) {
+  const comments = await call(`/v1/community/posts/${postId}/comments`);
+  const rows = (comments?.comments || []).map((c) => `<div class="row"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20v-1a4 4 0 0 0-8 0v1M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 19v-1a3 3 0 0 0-2.5-3M4 19v-1a3 3 0 0 1 2.5-3"></path></svg></span><span class="grow"><span class="t">${escape(c.author || 'You')}</span><span class="s">${escape(c.body || '')}</span></span>${c.mine ? '' : `<button class="btn btn-text" data-report="${escape(c.id)}">Report</button>`}</div>`).join('');
+  view(shell('Post',
+    `<button class="btn btn-outline btn-sm" data-action="group" data-id="${escape(groupId)}" data-name="${escape(groupName)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Back to the group</span></button>`,
+    `<div class="w-split"><div class="w-wide">
+      <h2 class="h3">${escape(groupName)}</h2>
+      <div class="card"><p class="p sm muted">Comments</p><div class="stack">${rows || '<p class="p sm muted">No comments yet.</p>'}</div>
+        <label class="field"><span>Write a comment</span><input id="cm-body" class="input" placeholder="Add a comment" /></label>
+        <button class="btn btn-primary btn-md" id="cm-send">Send</button></div>
+    </div><aside class="w-panel"><h2 class="h3">House rules</h2><div class="card note"><p class="p sm">No phone numbers, no buying or selling, no private messages. Report anything wrong; it is hidden at once.</p></div></aside></div>`));
+  wire();
+  document.getElementById('cm-send').onclick = async () => {
+    const body = document.getElementById('cm-body').value.trim();
+    if (!body) return;
+    await call(`/v1/community/posts/${postId}/comments`, { method: 'POST', body: { body } });
+    renderCommunityPost(postId, groupId, groupName);
+  };
+  document.querySelectorAll('[data-report]').forEach((el) => {
+    el.onclick = async () => {
+      const reason = prompt('Why report this comment?');
+      if (!reason) return;
+      await call(`/v1/community/comments/${el.dataset.report}/report`, { method: 'POST', body: { reason } });
+      alert('Reported.');
+    };
+  });
+}
+// ── Complaints (web.student_complaints) ───────────────────────────────────
+async function renderComplaints() {
+  const [data, categories] = await Promise.all([
+    call('/v1/me/complaints'), safeCall('/v1/complaint-categories'),
+  ]);
+  const list = data?.complaints || [];
+  const cats = (categories?.categories || []).map((c) => `<option value="${escape(c.slug || c.name)}">${escape(c.name)}</option>`).join('');
+  const statusPill = (s) => `<span class="pill ${s === 'resolved' ? 'good' : ''}">${escape(serverText(s))}</span>`;
+  const rows = list.map((c) => `<tr><td><button class="btn btn-text" data-open="${escape(c.id)}">${escape(c.ref)}</button></td><td><span class="t">${escape(c.description || '')}</span><span class="s">${escape(c.category_name || c.category || 'General')}</span></td><td>${statusPill(c.status)}</td><td>${escape(dayText(String(c.last_activity_at || c.created_at || '').slice(0, 10)))}</td></tr>`).join('');
+  const selected = list.find((c) => c.id === window._complaintId) || list[0];
+
+  view(shell('Complaints',
+    `<button class="btn btn-primary" id="compl-new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg><span>New complaint</span></button>`,
+    `<div class="card" id="compl-form" hidden><div class="stack">
+      <label class="field"><span>About</span><select id="c-cat" class="input">${cats || '<option value="">General</option>'}</select></label>
+      <label class="field"><span>What happened?</span><textarea id="c-desc" class="input area" rows="3"></textarea></label>
+      <button class="btn btn-primary btn-md" id="c-send">Send complaint</button><p id="c-error" class="errline"></p>
+    </div></div>
+    <div class="w-split">
+      <div class="w-wide"><div class="w-scroll"><table class="w-table"><thead><tr><th>Ref</th><th>About</th><th>Status</th><th>Updated</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><span class="cap muted">No complaints.</span></td></tr>'}</tbody></table></div></div>
+      <aside class="w-panel" id="thread-panel"></aside>
+    </div>`));
+  wire();
+  on('compl-new', () => { const f = document.getElementById('compl-form'); if (f) { f.hidden = false; document.getElementById('c-desc')?.focus(); } });
+  on('c-send', async () => {
+    try {
+      await call('/v1/me/complaints', { method: 'POST', body: { category: document.getElementById('c-cat').value, description: document.getElementById('c-desc').value.trim() } });
+      renderComplaints();
+    } catch (e) { document.getElementById('c-error').textContent = e.message; }
+  });
+  document.querySelectorAll('[data-open]').forEach((el) => {
+    el.onclick = () => { window._complaintId = el.dataset.open; selectComplaint(el.dataset.open); };
+  });
+  if (selected) selectComplaint(selected.id);
 }
 
-async function renderJoin(panel, selectedCourses = []) {
+async function selectComplaint(id) {
+  window._complaintId = id;
+  const data = await call(`/v1/me/complaints/${id}`);
+  const c = data.complaint || data;
+  const messages = data.messages || [];
+  const panel = document.getElementById('thread-panel');
+  if (!panel) return;
+  panel.innerHTML = `<h2 class="h3">${escape(c.ref)}</h2>
+    <div class="stack">${messages.map((m) => `<div class="comment"><span class="avatar">${m.author === 'staff' ? 'RVM' : 'You'}</span><div class="bub"><b>${m.author === 'staff' ? 'Your centre' : 'You'} · ${escape(dayText(String(m.created_at || '').slice(0, 10)))}</b><p>${escape(m.body || '')}</p></div></div>`).join('') || '<p class="p sm muted">No messages yet.</p>'}</div>
+    <label class="field"><span>Reply</span><textarea id="m-body" class="input area" rows="2" placeholder="Write a reply"></textarea></label>
+    <button class="btn btn-dark btn-md btn-block" id="m-send"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"></path></svg><span>Send</span></button>
+    ${c.can_reopen ? '<button class="btn btn-outline btn-md btn-block" id="c-reopen">Reopen</button>' : ''}`;
+  on('m-send', async () => {
+    const body = document.getElementById('m-body').value.trim();
+    if (!body) return;
+    await call(`/v1/me/complaints/${id}/messages`, { method: 'POST', body: { body } });
+    selectComplaint(id);
+  });
+  on('c-reopen', async () => { await call(`/v1/me/complaints/${id}/reopen`, { method: 'POST', body: { reason: prompt('Why reopen this complaint?') || 'Reopen' } }); selectComplaint(id); });
+}
+// ── Rewards (web.student_rewards) ─────────────────────────────────────────
+// Referral, placement cash back and the cash account, plus the live coin
+// balance, day streak and weekly batch leaderboard (#784).
+function on(id, handler) {
+  const el = document.getElementById(id);
+  if (el) el.onclick = handler;
+}
+
+function joinSteps(active) {
+  return `<div class="steps light">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= active ? 'on' : ''}"></i>`).join('')}</div>`;
+}
+
+function orderPanel(registration, selectedCourses, courses) {
+  const jp = registration?.joining_payment;
+  const picked = (courses?.courses || []).filter((c) => selectedCourses.has(String(c.id)));
+  const total = registration ? registration.total_paise : picked.reduce((n, c) => n + Number(c.price_paise || 0), 0);
+  const line = (label, value, strong) => `<div class="hstack between"><${strong ? 'b' : 'span'}>${escape(label)}</${strong ? 'b' : 'span'}><span class="mono">${escape(value)}</span></div>`;
+  return `<div class="card"><div class="stack" style="gap:8px"><b>Your order</b>
+    ${registration ? line((registration.courses || []).map((c) => c.name).join(', ') || 'Course', money(registration.total_paise)) : (picked.length ? picked.map((c) => line(c.name, money(c.price_paise))).join('') : '<span class="cap muted">Pick a course.</span>')}
+    ${jp ? `${jp.referral_discount_paise ? line('Referral discount', `− ${money(jp.referral_discount_paise)}`) : ''}${line('Course fee', money(jp.payable_paise), true)}` : (registration ? line('Course fee', money(total), true) : '')}
+  </div></div>
+  <div class="card note"><p class="p sm">Every payment, including ₹1,000, is part of the course fee and is non-refundable and non-transferable in every case.</p></div>`;
+}
+
+async function loadRazorpay() {
+  if (window.Razorpay) return;
+  await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not open the payment window.'));
+    document.body.appendChild(s);
+  });
+}
+
+async function watchOrder(id) {
+  for (let i = 0; i < 20; i += 1) {
+    const order = await call(`/v1/me/payment-orders/${id}`);
+    if (order.paid) { await renderJoin(); return; }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+async function openCheckout(order) {
+  const c = order.checkout;
+  await loadRazorpay();
+  new window.Razorpay({
+    key: c.key_id,
+    order_id: c.razorpay_order_id,
+    amount: c.amount_paise,
+    currency: c.currency,
+    name: 'RVM',
+    description: 'Course fee',
+    handler: () => { watchOrder(order.id); },
+  }).open();
+}
+
+// ── Join (web.student_join), the same five steps as the app ───────────────
+async function renderJoin(selectedCourses = []) {
   const selected = new Set(selectedCourses.map(String));
   let registration = null;
   try { registration = await call('/v1/me/registrations'); } catch { /* No registration yet. */ }
-  const courses = await call('/v1/courses');
-  const branches = await call('/v1/branches');
-  panel.innerHTML = `<div class="card"><h2>Join RVM</h2>
-    ${registration ? `<p>Registration status: ${escape(registration.status)}</p><p>Total ₹${(registration.total_paise/100).toFixed(0)}</p><p class="muted-text">Open the Android app to finish the ID upload and the undertaking.</p>` : `
-    <div class="row"><select id="j-branch">${(branches.branches || []).map((b) => `<option value="${escape(b.id)}">${escape(b.name)}</option>`).join('')}</select></div>
-    <div class="row"><input id="j-name" class="grow" placeholder="Full name" /><input id="j-email" class="grow" placeholder="Email" /></div>
-    <div class="row"><input id="j-dob" class="grow" placeholder="Date of birth (YYYY-MM-DD)" /><input id="j-father" class="grow" placeholder="Father's name" /></div>
-    <div class="row"><input id="j-current" class="grow" placeholder="Current address" /><input id="j-permanent" class="grow" placeholder="Permanent address" /></div>
-    <div class="row"><input id="j-father-phone" class="grow" placeholder="Father's phone" /></div>
-    <ul>${(courses.courses || []).map((c) => `<li><label><input type="checkbox" value="${escape(c.id)}" ${selected.has(String(c.id)) ? 'checked' : ''} /> ${escape(c.name)} · ₹${(c.price_paise/100).toFixed(0)}</label></li>`).join('')}</ul>
-    <button id="j-save">Save and continue</button><p id="j-error" class="danger"></p>`}</div>`;
-  const save = document.getElementById('j-save');
-  if (!save) return;
-  save.onclick = async () => {
-    try {
-      const course_ids = [...panel.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
-      await call('/v1/me/registrations', { method: 'POST', body: {
-        branch_id: Number(document.getElementById('j-branch').value),
-        student_name: document.getElementById('j-name').value.trim(),
-        email: document.getElementById('j-email').value.trim(),
-        date_of_birth: document.getElementById('j-dob').value.trim(),
-        current_address: document.getElementById('j-current').value.trim(),
-        permanent_address: document.getElementById('j-permanent').value.trim(),
-        father_name: document.getElementById('j-father').value.trim(),
-        father_phone: document.getElementById('j-father-phone').value.trim(),
-        course_ids,
-      } });
-      renderJoin(panel);
-    } catch (e) { document.getElementById('j-error').textContent = e.message; }
-  };
-}
+  const [courses, branches] = await Promise.all([call('/v1/courses'), call('/v1/branches')]);
+  const branchOptions = (branches.branches || []).map((b) => `<option value="${escape(b.id)}">${escape(b.name)}</option>`).join('');
+  const check = '<span class="check"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span>';
+  let body;
+  let step = 1;
 
+  if (!registration) {
+    const courseRows = (courses.courses || []).map((c) => `<tr><td><label class="check" aria-label="${escape(c.name)}"><input type="checkbox" value="${escape(c.id)}" ${selected.has(String(c.id)) ? 'checked' : ''} style="display:none" />${check}</label></td><td><span class="t">${escape(c.name)}</span><span class="s">${escape(c.family_name || c.short_name || 'Course')}</span></td><td>${escape(c.next_batches?.[0]?.start_date ? dayText(c.next_batches[0].start_date) : '—')}</td><td><span class="mono">${escape(money(c.price_paise))}</span></td></tr>`).join('');
+    body = `<div class="w-split"><div class="w-wide">
+      ${joinSteps(1)}<p class="cap">Step 1 of 5</p><h2 class="h2">Pick your course</h2>
+      <div class="w-scroll"><table class="w-table" id="j-courses"><thead><tr><th></th><th>Course</th><th>Next batch</th><th>Fee</th></tr></thead><tbody>${courseRows || '<tr><td colspan="4"><span class="cap muted">No courses open.</span></td></tr>'}</tbody></table></div>
+      <div class="field"><span>Referral code (₹1,000 off)</span><div class="fieldrow"><input id="j-ref" class="input" placeholder="A friend's code" maxlength="9" /><button class="btn btn-dark" id="j-save"><span>Continue</span></button></div></div>
+      <p id="j-error" class="errline"></p>
+    </div><aside class="w-panel">${orderPanel(null, selected, courses)}</aside></div>`;
+  } else if (registration.status === 'draft') {
+    step = 3;
+    const u = registration.undertaking || {};
+    const doc = registration.id_document;
+    body = `<div class="w-split"><div class="w-wide">
+      ${joinSteps(3)}<p class="cap">Step 2 and 3 of 5</p><h2 class="h2">Details and undertaking</h2>
+      <div class="grid3">
+        <label class="field"><span>Centre</span><select id="d-branch" class="input">${branchOptions}</select></label>
+        <label class="field"><span>Full name (as on ID)</span><input id="d-name" class="input" value="${escape(registration.student_name || '')}" /></label>
+        <label class="field"><span>Email</span><input id="d-email" class="input" type="email" value="${escape(registration.email || '')}" /></label>
+        <label class="field"><span>Date of birth</span><input id="d-dob" class="input" type="date" value="${escape(registration.date_of_birth || '')}" /></label>
+        <label class="field"><span>Father's name</span><input id="d-father" class="input" value="${escape(registration.father_name || '')}" /></label>
+        <label class="field"><span>Father's phone</span><input id="d-father-phone" class="input" inputmode="numeric" maxlength="10" value="${escape(registration.father_phone || '')}" /></label>
+        <label class="field"><span>Current address</span><input id="d-current" class="input" value="${escape(registration.current_address || '')}" /></label>
+        <label class="field"><span>Permanent address</span><input id="d-permanent" class="input" value="${escape(registration.permanent_address || '')}" /></label>
+      </div>
+      <button class="btn btn-outline btn-md" id="d-save">Save details</button><p id="d-msg" class="errline"></p>
+      <div class="w-split" style="gap:16px">
+        <div class="w-wide"><div class="photo" style="height:220px" id="u-video"><span>Loading the undertaking video…</span></div></div>
+        <div class="w-panel"><b>Watched to the end</b><div class="bar"><i style="width:${u.video_completed_at ? '100%' : '0%'}"></i></div>
+          <p class="cap">Video: ${u.video_started_at ? 'started' : 'not started'} · ${u.video_completed_at ? 'finished' : 'not finished'} · terms: ${(u.terms_accepted || []).length} accepted</p>
+          <div class="hstack"><button class="btn btn-outline btn-sm" id="u-start">Video started</button><button class="btn btn-outline btn-sm" id="u-done">Video finished</button></div>
+        </div>
+      </div>
+      <h3 class="h3">Undertaking terms</h3>
+      <div class="card tight" id="u-terms"></div>
+      <button class="btn btn-primary btn-md" id="u-save">Accept the terms</button><p id="u-msg" class="errline"></p>
+      <h3 class="h3">ID document</h3>
+      <div class="grid3">
+        <label class="field"><span>ID type</span><select id="id-type" class="input"><option value="aadhaar">Aadhaar</option><option value="pan">PAN</option><option value="voter_id">Voter ID</option><option value="driving_licence">Driving licence</option><option value="passport">Passport</option></select></label>
+        <label class="field"><span>Last 4 characters</span><input id="id-last4" class="input" maxlength="4" /></label>
+        <label class="field"><span>Photo or PDF (max 5 MB)</span><input id="id-file" class="input" type="file" accept="image/jpeg,image/png,application/pdf" /></label>
+      </div>
+      ${doc ? `<p class="cap">Uploaded: ${escape(serverText(doc.id_type))} · ${escape(doc.last4)}</p>` : ''}
+      <button class="btn btn-outline btn-md" id="id-save">Upload ID</button><p id="id-msg" class="errline"></p>
+      <div class="card"><div class="stack"><b>Submit for payment</b><p class="p sm muted">Missing: ${escape((registration.missing || []).join(', ') || 'nothing')}</p><button class="btn btn-primary btn-xl" id="r-submit">Submit</button><p id="r-msg" class="errline"></p></div></div>
+    </div><aside class="w-panel">${orderPanel(registration, selected, courses)}</aside></div>`;
+  } else if (registration.status === 'submitted') {
+    step = 4;
+    const jp = registration.joining_payment;
+    const amounts = jp ? [...new Set([jp.min_paise, 300000, 500000, jp.payable_paise])].filter((a) => a >= jp.min_paise && a <= jp.payable_paise) : [];
+    const def = jp ? Math.max(jp.min_paise, Math.min(300000, jp.payable_paise)) : 0;
+    body = `<div class="w-split"><div class="w-wide">
+      ${joinSteps(4)}<p class="cap">Step 4 of 5</p><h2 class="h2">Pay to book your seat</h2><p class="p muted">₹1,000 or more, up to the full fee.</p>
+      <div class="chips">${amounts.map((a) => `<button class="slot ${a === def ? 'is-on' : ''}" data-join-amount="${a}">${a === jp.payable_paise ? `Full ${money(a)}` : money(a)}</button>`).join('')}</div>
+      <input id="p-amount" type="hidden" value="${Math.round(def / 100)}" />
+      <label class="card" style="display:flex;gap:12px;align-items:flex-start"><span class="check"><input id="p-accept" type="checkbox" style="display:none" /><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="p sm"><b>I understand</b> every payment is non-refundable and non-transferable in every case.</span></label>
+      <div id="p-terms" class="cap">Loading the payment terms…</div>
+      <button class="btn btn-primary btn-xl" id="p-pay"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"></path></svg><span>Pay ${escape(money(def))} with Razorpay</span></button><p id="p-msg" class="errline"></p>
+      <button class="btn btn-text" id="p-refresh">Check the payment again</button>
+      <h2 class="h3">After you pay</h2><div class="card"><div class="timeline">
+        <div class="ev"><i></i><span class="grow"><span class="t">Receipt in Fees</span><span class="s">The payment shows the moment Razorpay confirms it</span></span></div>
+        <div class="ev"><i></i><span class="grow"><span class="t">Choose your batch</span><span class="s">Step 5, right after payment</span></span></div>
+        <div class="ev"><i></i><span class="grow"><span class="t">Fee plan</span><span class="s">Your centre adds the instalments the same day</span></span></div>
+        <div class="ev"><i></i><span class="grow"><span class="t">First class</span><span class="s">Your first instalment is due that day</span></span></div>
+      </div></div>
+    </div><aside class="w-panel">${orderPanel(registration, selected, courses)}</aside></div>`;
+  } else if (registration.status === 'admitted') {
+    step = 5;
+    body = `<div class="w-split"><div class="w-wide">
+      ${joinSteps(5)}<p class="cap">Step 5 of 5</p><h2 class="h2">Choose your batch</h2><p class="p muted">You have joined. Pick a batch for each course. A seat is checked at confirm.</p>
+      <div class="grid3" id="b-list">Loading the batches…</div>
+      <button class="btn btn-primary btn-xl" id="b-confirm"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg><span>Confirm batch</span></button><p id="b-msg" class="errline"></p>
+    </div><aside class="w-panel">${orderPanel(registration, selected, courses)}</aside></div>`;
+  } else {
+    body = `<div class="card"><div class="stack"><h2 class="h3">Registration ${escape(serverText(registration.status))}</h2><p class="p sm muted">This registration is closed. Ask the centre to start a new one.</p><button class="btn btn-primary btn-md" data-screen="home">Back to Home</button></div></div>`;
+  }
+
+  view(shell('Join a course', '', body));
+  wire();
+
+  if (!registration) {
+    on('j-save', async () => {
+      const msg = document.getElementById('j-error');
+      try {
+        const course_ids = [...document.querySelectorAll('#j-courses input[type=checkbox]:checked')].map((c) => c.value);
+        if (!course_ids.length) throw new Error('Choose at least one course.');
+        const ref = document.getElementById('j-ref').value.trim();
+        if (ref) {
+          try { await call('/v1/me/referral-code', { method: 'POST', body: { code: ref } }); }
+          catch (e) { msg.textContent = `Referral not applied: ${e.message} — continuing without it.`; }
+        }
+        await call('/v1/me/registrations', { method: 'POST', body: { course_ids } });
+        await renderJoin();
+      } catch (e) { msg.textContent = e.message; }
+    });
+    return;
+  }
+
+  if (registration.status === 'draft') {
+    const id = registration.id;
+    const branch = document.getElementById('d-branch');
+    if (branch && registration.branch_id) branch.value = String(registration.branch_id);
+    on('d-save', async () => {
+      const msg = document.getElementById('d-msg');
+      try {
+        await call(`/v1/me/registrations/${id}`, { method: 'PUT', body: {
+          branch_id: Number(document.getElementById('d-branch').value),
+          student_name: document.getElementById('d-name').value.trim(),
+          email: document.getElementById('d-email').value.trim(),
+          date_of_birth: document.getElementById('d-dob').value.trim(),
+          father_name: document.getElementById('d-father').value.trim(),
+          father_phone: document.getElementById('d-father-phone').value.trim(),
+          current_address: document.getElementById('d-current').value.trim(),
+          permanent_address: document.getElementById('d-permanent').value.trim(),
+        } });
+        msg.textContent = 'Saved.';
+      } catch (e) { msg.textContent = e.message; }
+    });
+    try {
+      const u = await call('/v1/undertaking/current');
+      document.getElementById('u-video').innerHTML = u.video?.youtube_id
+        ? `<iframe width="100%" height="100%" style="border-radius:inherit" src="https://www.youtube.com/embed/${escape(u.video.youtube_id)}" title="Undertaking" frameborder="0" allowfullscreen></iframe>`
+        : '<span>No video on this version.</span>';
+      document.getElementById('u-terms').innerHTML = (u.terms || []).map((t) => `<label class="row"><span class="check"><input type="checkbox" value="${escape(t.key)}" ${t.required ? 'data-required="1"' : ''} style="display:none" /><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="grow sm">${escape(t.text)}${t.required ? ' *' : ''}</span></label>`).join('');
+    } catch (e) { document.getElementById('u-video').textContent = e.message; }
+    on('u-start', async () => { try { await call(`/v1/me/registrations/${id}/video-start`, { method: 'POST' }); await renderJoin(); } catch (e) { document.getElementById('u-msg').textContent = e.message; } });
+    on('u-done', async () => { try { await call(`/v1/me/registrations/${id}/video-complete`, { method: 'POST' }); await renderJoin(); } catch (e) { document.getElementById('u-msg').textContent = e.message; } });
+    on('u-save', async () => {
+      const msg = document.getElementById('u-msg');
+      const accepted = [...document.querySelectorAll('#u-terms input[type=checkbox]:checked')].map((c) => c.value);
+      if ([...document.querySelectorAll('#u-terms input[data-required]')].some((c) => !c.checked)) { msg.textContent = 'Tick every required term.'; return; }
+      try { await call(`/v1/me/registrations/${id}/terms`, { method: 'PUT', body: { accepted } }); msg.textContent = 'Terms accepted.'; } catch (e) { msg.textContent = e.message; }
+    });
+    on('id-save', async () => {
+      const msg = document.getElementById('id-msg');
+      const file = document.getElementById('id-file').files[0];
+      if (!file) { msg.textContent = 'Choose the ID file first.'; return; }
+      const form = new FormData();
+      form.append('file', file);
+      form.append('id_type', document.getElementById('id-type').value);
+      form.append('id_last4', document.getElementById('id-last4').value.trim());
+      try { await callForm(`/v1/me/registrations/${id}/id-document`, form); msg.textContent = 'Uploaded.'; } catch (e) { msg.textContent = e.message; }
+    });
+    on('r-submit', async () => { const msg = document.getElementById('r-msg'); try { await call(`/v1/me/registrations/${id}/submit`, { method: 'POST' }); await renderJoin(); } catch (e) { msg.textContent = e.message; } });
+    return;
+  }
+
+  if (registration.status === 'submitted') {
+    try {
+      const terms = await call('/v1/me/payment-terms');
+      document.getElementById('p-terms').textContent = terms.text || '';
+      window.__paymentTerms = terms;
+    } catch (e) { document.getElementById('p-terms').textContent = e.message; }
+    const amountInput = document.getElementById('p-amount');
+    document.querySelectorAll('[data-join-amount]').forEach((el) => {
+      el.onclick = () => {
+        document.querySelectorAll('[data-join-amount]').forEach((x) => x.classList.toggle('is-on', x === el));
+        const paise = Number(el.dataset.joinAmount);
+        if (amountInput) amountInput.value = String(Math.round(paise / 100));
+        document.querySelector('#p-pay span').textContent = `Pay ${money(paise)} with Razorpay`;
+      };
+    });
+    on('p-pay', async () => {
+      const msg = document.getElementById('p-msg');
+      const terms = window.__paymentTerms;
+      if (!terms) { msg.textContent = 'The payment terms did not load.'; return; }
+      if (!document.getElementById('p-accept').checked) { msg.textContent = 'Tick the non-refundable term first.'; return; }
+      const amount = Math.round(Number(document.getElementById('p-amount').value || 0) * 100);
+      try {
+        const order = await call('/v1/me/payment-orders', { method: 'POST', body: { purpose: 'joining', amount_paise: amount, accept_non_refundable: true, text_version: terms.version } });
+        if (order.mode === 'dry_run') { msg.textContent = 'Dry run: payments are not live yet, so no money can be taken.'; return; }
+        await openCheckout(order);
+        msg.textContent = 'Payment window opened. It updates here once the receipt is made.';
+      } catch (e) { msg.textContent = e.message; }
+    });
+    on('p-refresh', async () => { await renderJoin(); });
+    return;
+  }
+
+  if (registration.status === 'admitted') {
+    try {
+      const data = await call('/v1/me/batches');
+      const rows = data.batches || [];
+      document.getElementById('b-list').innerHTML = rows.length
+        ? rows.map((b) => `<label class="opt"><input type="radio" name="batch" value="${escape(b.batch_id)}" data-course="${escape(b.course?.id || '')}" style="display:none" /><span class="k"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg></span><span class="grow"><b>${escape(b.course?.name || 'Course')} · ${escape(b.start_date ? dayText(b.start_date) : 'Batch')}</b><span class="cap" style="display:block">${escape((b.days_of_week || []).join(', '))} · ${escape([b.start_time, b.end_time].filter(Boolean).join('–'))}</span></span></label>`).join('')
+        : '<p class="p sm muted">No batch is open for your course right now. Call the centre.</p>';
+      const first = document.querySelector('#b-list input[name=batch]');
+      if (first) first.checked = true;
+    } catch (e) { document.getElementById('b-list').textContent = e.message; }
+    on('b-confirm', async () => {
+      const msg = document.getElementById('b-msg');
+      const pick = document.querySelector('#b-list input[name=batch]:checked');
+      if (!pick) { msg.textContent = 'Pick a batch first.'; return; }
+      try {
+        const out = await call('/v1/me/batch-choices', { method: 'POST', body: { batch_id: pick.value, course_id: pick.dataset.course } });
+        msg.textContent = out.state === 'recorded_dry_run' ? 'Batch recorded (joining trial — the centre confirms the seat).' : 'Batch confirmed.';
+      } catch (e) { msg.textContent = e.message; }
+    });
+  }
+}
+async function renderRewards() {
+  const [referral, proofs, payout, coins] = await Promise.all([
+    safeCall('/v1/me/referral'), safeCall('/v1/me/placement-proofs'),
+    safeCall('/v1/me/payout-account'), safeCall('/v1/me/coins'),
+  ]);
+  const r = referral || {};
+  const counts = r.referrals || {};
+  const account = payout?.account || null;
+  const items = r.items || [];
+  const cashSent = Number(counts.rewarded || 0) * Number(r.reward_paise || 0);
+  const friends = Number(counts.joined || items.length || 0);
+  const proofRows = (proofs?.proofs || []).map((p) => `<div class="row"><span class="grow"><span class="t">${escape(p.company_name)} · ${escape(p.role)}</span><span class="s">${escape(money(p.salary_paise))}/month · ${escape(serverText(p.status))}</span></span></div>`).join('');
+  const friendRows = items.map((i) => `<tr><td>${escape(i.friend_phone_masked || 'Friend')}</td><td>—</td><td><span class="pill ${i.status === 'rewarded' ? 'good' : ''}">${escape(serverText(i.status))}</span></td><td>${i.reward ? `${escape(money(i.reward.amount_paise))} ${escape(serverText(i.reward.status))}` : 'When the full fee is paid'}</td></tr>`).join('');
+
+  view(shell('Rewards', '',
+    `<section class="w-hero" data-region="summary"><div class="stats">
+      <div class="stat"><b>${escape(coins?.balance ?? 0)}</b><span>Coins · ${escape(coins?.level_name || 'Bronze')}</span></div>
+      <div class="stat"><b>${escape(money(cashSent))}</b><span>Referral cash sent</span></div>
+      <div class="stat"><b>${escape(friends)}</b><span>Friends</span></div>
+    </div><div class="w-last">
+      <span class="cap muted">Your code</span><br><span class="mono" style="font-size:22px;letter-spacing:.06em">${escape(r.code || '—')}</span> <span class="muted sm">${escape(r.link || '')}</span>
+      <div class="hstack" style="margin-top:10px">
+        <button class="btn btn-outline btn-sm" id="rw-copy"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h12v12H8zM4 16V4h12"></path></svg><span>Copy link</span></button>
+        <a class="btn btn-whatsapp btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Join RVM with my code ${r.code || ''}: ${r.link || ''}`)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Share on WhatsApp</span></a>
+      </div>
+    </div></section>
+    <div class="w-split">
+      <div class="w-wide">
+        <div class="card"><div class="stack">
+          <h3 class="h3">Got a job? Get ₹1,000 cash back.</h3>
+          <p class="p sm muted">Upload your offer or joining letter. Verified within 14 days, then paid to your UPI.</p>
+          <button class="btn btn-primary btn-md" id="rw-proof"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"></path></svg><span>Upload placement proof</span></button>
+          ${proofRows || ''}
+        </div></div>
+        <div class="card" id="proof-form" hidden><div class="stack">
+          <div class="grid2">
+            <label class="field"><span>Company</span><input id="pf-company" class="input" /></label>
+            <label class="field"><span>Job role</span><input id="pf-role" class="input" /></label>
+            <label class="field"><span>Salary a month (₹)</span><input id="pf-salary" class="input" inputmode="numeric" /></label>
+            <label class="field"><span>Joining date</span><input id="pf-date" class="input" type="date" /></label>
+          </div>
+          <label class="field"><span>Offer or joining letter (photo or PDF, max 5 MB)</span><input id="pf-file" class="input" type="file" accept="image/jpeg,image/png,application/pdf" /></label>
+          <button class="btn btn-primary btn-md" id="pf-send">Send proof</button><p id="pf-msg" class="errline"></p>
+        </div></div>
+        <h2 class="h3">Your friends</h2>
+        <div class="w-scroll"><table class="w-table"><thead><tr><th>Friend</th><th>Course</th><th>Status</th><th>Your cash</th></tr></thead><tbody>${friendRows || '<tr><td colspan="4"><span class="cap muted">No friend yet. Share your code.</span></td></tr>'}</tbody></table></div>
+      </div>
+      <aside class="w-panel">
+        <h2 class="h3">Coins</h2>
+        <div class="card tight">
+          <div class="earn"><span class="ic"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4 0-7-2.7-7-6.5 0-3 2-5 3.5-6.5.3 2 1.3 3 2.5 3.5C11 8 12 5 14.5 3c.3 3 4.5 5.5 4.5 11 0 4-3 7-7 7z"></path></svg></span><span class="grow"><span class="t">Quiz of the day</span><span class="s">Every day</span></span><span class="plus">+10</span></div>
+          <div class="earn"><span class="ic"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"></path></svg></span><span class="grow"><span class="t">Best answer</span><span class="s">Community</span></span><span class="plus">+25</span></div>
+          <div class="earn"><span class="ic"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="grow"><span class="t">Full week in class</span><span class="s">Mon to Sat</span></span><span class="plus">+20</span></div>
+          <div class="earn"><span class="ic"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-1.5-3-5-3.5-5-1.5S10 7 12 7zM12 7c1.5-3 5-3.5 5-1.5S14 7 12 7z"></path></svg></span><span class="grow"><span class="t">Friend joins</span><span class="s">With your code</span></span><span class="plus">+100</span></div>
+        </div>
+        <div class="card note"><p class="p sm"><b>Coins are points, not money.</b> They never pay fees and cannot be cashed.</p></div>
+        <div class="card tight"><button class="row" id="rw-upi"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4c6 0 8 1.5 8 5s-3 5-8 5l8 7"></path></svg></span><span class="grow"><span class="t">UPI for cash rewards</span><span class="s">${account ? `${escape(account.holder_name)} · ${escape(serverText(account.kind))} · ••••${escape(account.last4)}` : 'Not set yet'}</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></button></div>
+        <div class="card" id="upi-form" hidden><div class="stack">
+          <label class="field"><span>Kind</span><select id="pa-kind" class="input"><option value="upi">UPI</option><option value="bank">Bank account</option></select></label>
+          <label class="field"><span>Holder name</span><input id="pa-holder" class="input" value="${escape(account?.holder_name || '')}" /></label>
+          <label class="field" id="pa-upi-field"><span>UPI ID</span><input id="pa-upi" class="input" placeholder="name@bank" /></label>
+          <label class="field" id="pa-bank-field" style="display:none"><span>Account number</span><input id="pa-number" class="input" inputmode="numeric" /></label>
+          <label class="field" id="pa-ifsc-field" style="display:none"><span>IFSC</span><input id="pa-ifsc" class="input" /></label>
+          <button class="btn btn-primary btn-md" id="pa-save">Save account</button><p id="pa-msg" class="errline"></p>
+        </div></div>
+      </aside>
+    </div>`));
+  wire();
+  on('rw-copy', async () => {
+    try { await navigator.clipboard.writeText(r.link || r.code || ''); document.getElementById('rw-copy').querySelector('span').textContent = 'Copied'; }
+    catch { /* Clipboard blocked; the link is on the page. */ }
+  });
+  on('rw-proof', () => { const f = document.getElementById('proof-form'); if (f) { f.hidden = false; f.scrollIntoView?.({ block: 'start' }); } });
+  on('rw-upi', () => { const f = document.getElementById('upi-form'); if (f) { f.hidden = false; f.scrollIntoView?.({ block: 'start' }); } });
+  on('pf-send', async () => {
+    const msg = document.getElementById('pf-msg');
+    const file = document.getElementById('pf-file').files[0];
+    if (!file) { msg.textContent = 'Choose the letter first.'; return; }
+    const form = new FormData();
+    form.append('company_name', document.getElementById('pf-company').value.trim());
+    form.append('role', document.getElementById('pf-role').value.trim());
+    form.append('salary_paise', String(Math.round(Number(document.getElementById('pf-salary').value || 0) * 100)));
+    form.append('joining_date', document.getElementById('pf-date').value);
+    form.append('file', file);
+    try { await callForm('/v1/me/placement-proofs', form); await renderRewards(); }
+    catch (e) { msg.textContent = e.message; }
+  });
+  const kind = document.getElementById('pa-kind');
+  if (kind) kind.onchange = () => {
+    const upi = kind.value === 'upi';
+    document.getElementById('pa-upi-field').style.display = upi ? '' : 'none';
+    document.getElementById('pa-bank-field').style.display = upi ? 'none' : '';
+    document.getElementById('pa-ifsc-field').style.display = upi ? 'none' : '';
+  };
+  on('pa-save', async () => {
+    const msg = document.getElementById('pa-msg');
+    const upi = kind.value === 'upi';
+    const body = upi
+      ? { kind: 'upi', upi_id: document.getElementById('pa-upi').value.trim(), holder_name: document.getElementById('pa-holder').value.trim() }
+      : { kind: 'bank', account_number: document.getElementById('pa-number').value.trim(), ifsc: document.getElementById('pa-ifsc').value.trim().toUpperCase(), holder_name: document.getElementById('pa-holder').value.trim() };
+    try { await call('/v1/me/payout-account', { method: 'PUT', body }); await renderRewards(); }
+    catch (e) { msg.textContent = e.message; }
+  });
+  if (scrollTarget === 'coins') { scrollTarget = null; }
+}
+// ── Videos (web.student_video_player) ─────────────────────────────────────
 let playbackTimer = null;
 let playbackElapsed = null;
 let playbackSession = null;
+let heartbeatTimer = null;
+let currentVideoId = null;
 
-/** #85 — RVM's own stream in a plain <video>, with a moving watermark and no
- * download, share, cast or picture-in-picture control. */
-async function renderVideos(panel) {
-  const data = await call('/v1/me/videos');
-  const rows = data.videos || [];
-  panel.innerHTML = `<div class="card"><h2>Videos</h2><ul>${rows.map((v) => `<li>${escape(v.title)} · views left ${escape(v.views_left)} ${v.locked_reason ? `<span class="muted-text">(${escape(v.locked_reason)})</span>` : `<button class="secondary" data-video="${escape(v.id)}">Play</button>`}</li>`).join('') || '<li class="muted-text">Nothing yet.</li>'}</ul></div><div id="player"></div>`;
-  panel.querySelectorAll('[data-video]').forEach((b) => b.onclick = () => openVideo(b.dataset.video));
+function showPlaybackEnded(reason) {
+  const host = document.getElementById('player');
+  if (!host) return;
+  const id = currentVideoId;
+  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><span class="wm" style="left:58%;top:10%">${escape(account?.name || '')}</span><span class="wm" style="left:6%;top:62%">${escape(account?.name || '')}</span><span class="wm" style="left:30%;top:86%">${escape(account?.name || '')}</span><span class="sm" style="font-weight:600">${escape(reason)}</span></div></div><aside class="w-panel"><h2 class="h3">You have watched this</h2><p class="p sm">Your centre can give one more view if you need it for a test.</p>${id ? '<button class="btn btn-primary btn-md btn-block" id="extra-view">Ask for one more view</button><p id="extra-msg" class="errline"></p>' : ''}<button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+  wire();
+  const ask = document.getElementById('extra-view');
+  if (ask) ask.onclick = async () => {
+    const msg = document.getElementById('extra-msg');
+    try {
+      await call(`/v1/videos/${id}/extra-view-requests`, { method: 'POST', body: { reason: 'The view ran out in the web player.' } });
+      ask.disabled = true;
+      msg.textContent = 'Asked. Your centre will answer.';
+    } catch (err) { msg.textContent = err.message; }
+  };
 }
 
-async function openVideo(videoId) {
+function videoRow(v, label) {
+  return `<button type="button" class="vid" data-action="video" data-id="${escape(v.id)}"><span class="th"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span><span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(label || `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></span></button>`;
+}
+
+async function openVideo(videoId, start = false, knownTitle = '') {
+  currentVideoId = videoId;
+  if (!start) {
+    const library = await safeCall('/v1/me/videos');
+    const list = library?.videos || [];
+    const at = list.findIndex((v) => v.id === videoId);
+    const video = at >= 0 ? list[at] : null;
+    const next = at >= 0 ? list.slice(at + 1, at + 3) : [];
+    const views = video?.views_left;
+    const locked = video?.locked_reason;
+    view(shell(video?.title || 'Video',
+      `<button class="btn btn-outline btn-sm" data-screen="learn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Back to videos</span></button>`,
+      `<div class="w-split"><div class="w-wide">
+        <div class="player"><span class="play" style="position:static;transform:none;width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span></div>
+        <p class="cap">${escape(video?.course?.name || 'Course video')}</p>
+        ${locked ? `<div class="card bad"><div class="stack"><span class="pill">${escape(serverText(locked))}</span><p class="p sm">This video opens when the full fee is paid.</p></div></div>` : ''}
+        <h2 class="h3">Up next</h2>
+        <div class="card tight">${next.map((v) => videoRow(v)).join('') || '<p class="p sm muted" style="padding:8px">No other videos.</p>'}</div>
+      </div><aside class="w-panel">
+        <h2 class="h3">This video plays once</h2>
+        <p class="p sm">Your view counts after the first 5% is watched. If the tab closes, carry on within 60 minutes without losing it.</p>
+        ${locked ? '<button class="btn btn-primary btn-lg btn-block" data-screen="fees">Pay</button>' : `<button class="btn btn-primary btn-lg btn-block" id="video-start"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg><span>Start · uses my ${views === 1 ? '1 view' : 'next view'}</span></button>`}
+      </aside></div>`));
+    wire();
+    on('video-start', () => openVideo(videoId, true, video?.title || ''));
+    return;
+  }
+
+  view(shell(knownTitle || 'Video',
+    `<button class="btn btn-outline btn-sm" data-screen="learn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Back to videos</span></button>`,
+    '<div id="player"><div class="card"><p class="p sm muted">Opening…</p></div></div>'));
+  wire();
   const host = document.getElementById('player');
-  host.innerHTML = '<div class="card muted-text">Opening…</div>';
   try {
-    const session = await call('/v1/playback/sessions', { method: 'POST', body: { video_id: videoId } });
-    if (session.provider !== 'self') {
-      host.innerHTML = `<div class="card"><h3>Open this video in the app</h3><p class="muted-text">This recording needs the Android app's protected player.</p></div>`;
-      return;
-    }
+    const [session, library] = await Promise.all([
+      call('/v1/playback/sessions', { method: 'POST', body: { video_id: videoId } }),
+      safeCall('/v1/me/videos'),
+    ]);
+    const list = library?.videos || [];
+    const at = list.findIndex((v) => v.id === videoId);
+    const next = at >= 0 ? list.slice(at + 1, at + 3) : [];
+    const nextCard = `<h2 class="h3">Up next</h2><div class="card tight">${next.map((v) => videoRow(v)).join('') || '<p class="p sm muted" style="padding:8px">No other videos.</p>'}</div>`;
     playbackSession = session;
     playbackElapsed = Date.now();
-    host.innerHTML = `<div class="card"><div class="player-wrap"><video id="player-video" playsinline controls controlsList="nodownload noremoteplayback noplaybackrate" disablepictureinpicture></video><span id="watermark" class="watermark"></span></div><p id="player-message" class="muted-text"></p></div>`;
+
+    if (session.provider === 'vdocipher') {
+      const query = new URLSearchParams({ otp: session.otp || '', playbackInfo: session.playback_info || '' });
+      host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><iframe id="player-video" src="https://player.vdocipher.com/v2/?${query.toString()}" title="Video" allow="encrypted-media; fullscreen" allowfullscreen style="border:0;width:100%;height:100%;border-radius:inherit"></iframe></div><p class="cap" id="player-message"></p>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+      wire();
+      const iframe = document.getElementById('player-video');
+      try {
+        await loadScript('https://player.vdocipher.com/v2/api.js');
+        const player = window.VdoPlayer?.getInstance(iframe);
+        const playerVideo = player?.video;
+        if (playerVideo) {
+          if (session.last_position_s) { try { playerVideo.currentTime = session.last_position_s; } catch { /* The player seeks when ready. */ } }
+          playerVideo.addEventListener('ended', () => { endPlayback(session.session_id); showPlaybackEnded('This view has been used.'); });
+          playerVideo.addEventListener('error', () => { stopPlayback(); showPlaybackEnded('This playback has ended. Open the video again.'); });
+          startHeartbeat(session, () => Math.floor(playerVideo.currentTime || 0), () => { try { playerVideo.pause(); } catch { /* Already stopped. */ } });
+          return;
+        }
+      } catch { /* The iframe still plays; heartbeats keep it open. */ }
+      startHeartbeat(session);
+      return;
+    }
+
+    if (session.provider !== 'self') {
+      host.innerHTML = `<div class="card"><div class="stack"><h2 class="h3">Open this video in the app</h2><p class="p sm muted">This recording needs the Android app's protected player.</p><button class="btn btn-primary btn-md" data-screen="learn">Back to videos</button></div></div>`;
+      wire();
+      return;
+    }
+    host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><video id="player-video" playsinline controlsList="nodownload noremoteplayback noplaybackrate" disablepictureinpicture style="width:100%;height:100%;border-radius:inherit"></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><button id="player-toggle" class="play" aria-label="Pause" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center;border:0"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg></button><div class="ctrl"><span id="pv-cur">0:00</span><div class="bar"><i id="pv-prog"></i></div><span id="pv-dur">0:00</span></div></div><p class="cap" id="player-message"></p>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-dark btn-md btn-block" id="player-pause"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg><span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+    wire();
     const video = document.getElementById('player-video');
-    const mark = document.getElementById('watermark');
+    const marks = [...document.querySelectorAll('#player .wm')];
     const message = document.getElementById('player-message');
     video.src = session.stream_url;
     video.addEventListener('contextmenu', (e) => e.preventDefault());
-    video.addEventListener('ended', () => endPlayback(session.session_id));
-    video.addEventListener('error', () => {
-      stopPlayback();
-      message.textContent = 'This playback has ended. Open the video again.';
-    });
+    video.addEventListener('ended', () => { endPlayback(session.session_id); showPlaybackEnded('This view has been used.'); });
+    video.addEventListener('error', () => { stopPlayback(); showPlaybackEnded('This playback has ended. Open the video again.'); });
+    const fmt = (s) => {
+      const n = Math.max(0, Math.floor(Number(s) || 0));
+      const h = Math.floor(n / 3600);
+      const m = Math.floor((n % 3600) / 60);
+      const sec = String(n % 60).padStart(2, '0');
+      return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+    };
+    const update = () => {
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      const current = Number(video.currentTime || 0);
+      const cur = document.getElementById('pv-cur');
+      const dur = document.getElementById('pv-dur');
+      const prog = document.getElementById('pv-prog');
+      if (cur) cur.textContent = fmt(current);
+      if (dur) dur.textContent = fmt(duration);
+      if (prog) prog.style.width = `${duration ? Math.min(100, (current / duration) * 100) : 0}%`;
+    };
+    video.addEventListener('timeupdate', update);
+    video.addEventListener('loadedmetadata', () => { update(); if (session.last_position_s) video.currentTime = session.last_position_s; }, { once: true });
+    const toggle = () => { if (video.paused) video.play().catch(() => {}); else video.pause(); };
+    on('player-toggle', toggle);
+    on('player-pause', toggle);
+    const sync = () => {
+      const paused = video.paused;
+      const btn = document.getElementById('player-toggle');
+      if (btn) btn.innerHTML = paused
+        ? '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>'
+        : '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg>';
+      const label = document.querySelector('#player-pause span');
+      if (label) label.textContent = paused ? 'Play' : 'Pause';
+    };
+    video.addEventListener('play', sync);
+    video.addEventListener('pause', sync);
+    sync();
     if (session.watermark_text) {
-      mark.textContent = session.watermark_text;
+      marks.forEach((m) => { m.textContent = session.watermark_text; });
       let corner = 0;
+      const spots = [['10%', '8%'], ['10%', '58%'], ['58%', '6%'], ['58%', '58%']];
       const place = () => {
-        const spots = [['12px','12px'],['auto','12px','right'],['12px','auto','bottom'],['auto','auto','right','bottom']];
-        const [top, left, ...rest] = spots[corner % spots.length];
-        mark.style.top = top; mark.style.left = left;
-        mark.style.right = rest.includes('right') ? '12px' : 'auto';
-        mark.style.bottom = rest.includes('bottom') ? '12px' : 'auto';
-        corner += 1;
+        marks.forEach((m, i) => { const [top, left] = spots[(i + corner) % spots.length]; m.style.top = top; m.style.left = left; });
+        corner = (corner + 1) % spots.length;
       };
       place();
-      playbackTimer = setInterval(place, 4000);
+      playbackTimer = setInterval(place, 20000);
     }
     video.play().catch(() => { message.textContent = 'Press play to start.'; });
     startHeartbeat(session);
   } catch (e) {
-    host.innerHTML = `<div class="card danger">${escape(e.message)}</div>`;
+    if (e.code === 'NO_VIEWS_LEFT') {
+      showPlaybackEnded('View used');
+      return;
+    }
+    host.innerHTML = `<div class="card"><div class="stack"><h2 class="h3">Could not open this video</h2><p class="p sm muted">${escape(e.message)}</p><button class="btn btn-primary btn-md" data-screen="learn">Back to videos</button></div></div>`;
+    wire();
   }
 }
-
-function startHeartbeat(session) {
+function startHeartbeat(session, readPosition, pause) {
   const seconds = Math.max(5, Number(session.heartbeat_seconds) || 15) * 1000;
+  const position = readPosition || (() => {
+    const video = document.getElementById('player-video');
+    return video && typeof video.currentTime === 'number' ? Math.floor(video.currentTime || 0) : 0;
+  });
   clearInterval(heartbeatTimer);
   heartbeatTimer = setInterval(async () => {
     const video = document.getElementById('player-video');
@@ -291,20 +1312,19 @@ function startHeartbeat(session) {
     try {
       const reply = await call(`/v1/playback/sessions/${session.session_id}/heartbeat`, {
         method: 'POST',
-        body: { position_s: Math.floor(video.currentTime || 0), elapsed_s: elapsed },
+        body: { position_s: Math.max(0, Math.floor(position() || 0)), elapsed_s: elapsed },
       });
       if (reply.stop) {
-        video.pause();
-        const message = document.getElementById('player-message');
-        if (message) message.textContent = reply.reason === 'replaced'
+        if (pause) pause(); else if (typeof video.pause === 'function') video.pause();
+        const text = reply.reason === 'replaced'
           ? 'This video was opened somewhere else.'
           : 'This playback has ended. Open the video again.';
         stopPlayback(false);
+        showPlaybackEnded(text);
       }
     } catch { /* The next beat retries; the session stays. */ }
   }, seconds);
 }
-let heartbeatTimer = null;
 
 function stopPlayback(end = true) {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
@@ -317,44 +1337,76 @@ function stopPlayback(end = true) {
 function endPlayback(sessionId) {
   void call(`/v1/playback/sessions/${sessionId}/end`, { method: 'POST', body: {} }).catch(() => {});
 }
-
 window.addEventListener('beforeunload', () => stopPlayback());
 
-async function renderJobs(panel) {
+// ── Jobs hand-off ─────────────────────────────────────────────────────────
+async function renderJobs() {
   const access = await call('/v1/me/jobs-access');
+  const back = '<button class="btn btn-outline btn-sm" data-screen="home"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Back to Home</span></button>';
   if (!access.allowed) {
     const reason = (access.reasons || [access.reason]).filter(Boolean).join(', ') || 'not open';
-    panel.innerHTML = `<div class="card"><h2>Jobs</h2><p class="muted-text">Jobs are closed: ${escape(reason)}.</p></div>`;
+    view(shell('Bada Bhai se miliye', back, `<div class="w-split"><div class="w-wide"><div class="card"><div class="stack"><h2 class="h3">Jobs are closed</h2><p class="p sm muted">${escape(serverText(reason))}.</p><p class="p sm muted">Jobs open after the full fee is paid and the share-profile consent is given.</p><button class="btn btn-primary btn-md" data-screen="fees">See fees</button></div></div></div><aside class="w-panel"><h2 class="h3">Placement is free for life</h2><p class="p sm">Every RVM student can use BadaBhai Campus for jobs and drives at no cost.</p></aside></div>`));
+    wire();
     return;
   }
   const handoff = await call('/v1/me/campus-handoff', { method: 'POST' });
-  panel.innerHTML = `<div class="card"><h2>Opening Campus…</h2></div>`;
+  view(shell('Bada Bhai se miliye', back, '<div class="card"><p class="p sm muted">Taking you to RVM Campus with your login…</p></div>'));
   window.location.assign(handoff.url);
 }
-
-async function renderProfile(panel) {
-  const profile = await call('/v1/me/profile');
-  panel.innerHTML = `<div class="card"><h2>Profile</h2>
-    <p>${escape(profile.name || '')} · ${escape(account?.phone_masked || '')}</p>
-    <p class="muted-text">Stage ${escape(account?.stage || '')} · Language ${escape(account?.language || 'en')}</p>
-    <div class="row"><button data-lang="en" class="secondary">English</button><button data-lang="hi" class="secondary">हिन्दी</button><button id="p-signout" class="secondary">Sign out</button></div>
-    <p class="muted-text">Account deletion is in the Android app and the Profile API.</p></div>`;
-  panel.querySelectorAll('[data-lang]').forEach((b) => b.onclick = async () => { await call('/v1/me/language', { method: 'PUT', body: { language: b.dataset.lang } }); });
-  document.getElementById('p-signout').onclick = async () => { await call('/v1/auth/logout', { method: 'POST', body: {} }); account = null; signIn(); };
-}
-
-async function renderAppearance(panel) {
-  const p = await call('/v1/me/preferences');
-  if (!p.theme_open) { panel.innerHTML = `<div class="card"><h2>Appearance</h2><p class="muted-text">Light is the only theme open to you.</p></div>`; return; }
-  panel.innerHTML = `<div class="card"><h2>Appearance</h2><div class="row">
-    ${['light','dark','system'].map((t) => `<button class="${p.theme === t ? '' : 'secondary'}" data-theme="${t}">${t}</button>`).join('')}
-    </div><p class="muted-text">System follows your phone or browser.</p></div>`;
-  panel.querySelectorAll('[data-theme]').forEach((b) => b.onclick = async () => {
+// ── Profile / settings ───────────────────────────────────────────────────
+async function renderProfile() {
+  const [profile, preferences] = await Promise.all([safeCall('/v1/me/profile'), safeCall('/v1/me/preferences')]);
+  const lang = account?.language || 'en';
+  const theme = preferences?.theme || 'light';
+  view(shell('Settings', '',
+    `<div class="w-split">
+      <div class="w-wide">
+        <h2 class="h3">Profile</h2>
+        <div class="card">
+          <div class="kv"><span>Name</span><span class="grow sm strong">${escape(profile?.name || account?.name || '')}</span></div>
+          <div class="kv"><span>Phone</span><span class="grow sm strong">${escape(account?.phone_masked || '')}</span></div>
+          <div class="kv"><span>Stage</span><span class="grow sm strong">${escape(serverText(account?.stage || ''))}</span></div>
+          <div class="kv"><span>Language</span><span class="grow sm strong">${lang === 'hi' ? 'हिन्दी' : 'English'}</span></div>
+        </div>
+        <h2 class="h3">Language</h2>
+        <div class="card"><div class="hstack">
+          <button class="btn ${lang === 'en' ? 'btn-primary' : 'btn-outline'} btn-md" data-lang="en">English</button>
+          <button class="btn ${lang === 'hi' ? 'btn-primary' : 'btn-outline'} btn-md" data-lang="hi">हिन्दी</button>
+        </div></div>
+        <button class="btn btn-outline btn-md" data-action="signout">Sign out</button>
+      </div>
+      <aside class="w-panel">
+        <h2 class="h3">Appearance</h2>
+        <div class="card">${preferences?.theme_open ? `<div class="hstack">${['light', 'dark', 'system'].map((t) => `<button class="btn ${theme === t ? 'btn-primary' : 'btn-outline'} btn-sm" data-theme="${t}">${serverText(t)}</button>`).join('')}</div>` : '<p class="p sm muted">Light is the only theme open to you.</p>'}</div>
+        <div class="card note"><p class="p sm">Settings here apply to this browser. The phone app keeps its own choice.</p></div>
+      </aside>
+    </div>`));
+  wire();
+  document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = async () => { await call('/v1/me/language', { method: 'PUT', body: { language: b.dataset.lang } }); account = { ...(account || {}), language: b.dataset.lang }; renderProfile(); });
+  document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = async () => {
     const saved = await call('/v1/me/preferences', { method: 'PUT', body: { theme: b.dataset.theme } });
     document.documentElement.dataset.theme = saved.theme;
-    renderAppearance(panel);
+    renderProfile();
   });
 }
+// ── Router ───────────────────────────────────────────────────────────────
+async function go(name) {
+  if (!['home', 'timetable', 'learn', 'fees', 'community', 'rewards', 'complaints', 'profile', 'join', 'jobs'].includes(name)) name = 'home';
+  stopPlayback();
+  current = name;
+  location.hash = name === 'home' ? '' : name;
+  const routes = {
+    home: renderHome, timetable: renderTimetable, learn: renderLearn, fees: renderFees,
+    community: renderCommunity, rewards: renderRewards, complaints: renderComplaints,
+    profile: renderProfile, join: () => renderJoin(), jobs: renderJobs,
+  };
+  view(shell(serverText(name), '', '<div class="card"><p class="p sm muted">Loading…</p></div>'));
+  try { await routes[name](); } catch (e) {
+    view(shell(serverText(name), '', `<div class="card bad"><div class="stack"><h2 class="h3">Could not open this screen</h2><p class="p sm">${escape(e.message)}</p><button class="btn btn-outline btn-md" data-screen="home">Back to Home</button></div></div>`));
+    wire();
+  }
+}
+window.addEventListener('hashchange', () => { const name = location.hash.replace('#', '') || 'home'; if (name !== current) go(name); });
 
 // While the student app is not open to the public, or under maintenance, show that instead of a
 // sign-in form. Public means `sign_in_public` (Student API 0.37.0: the student_app switch is on); a
@@ -362,8 +1414,7 @@ async function renderAppearance(panel) {
 // 0.37.0 has only `sign_in_open`. If /v1/config cannot be read the form shows as before; the API
 // itself still refuses every sign-in while the app is closed.
 function notOpen(title, message) {
-  view(`<div class="card"><h1>${escape(title)}</h1>
-    <p class="muted-text">${escape(message)}</p></div>`);
+  view(`<div class="w-app"><main class="w-main"><div class="card"><h1 class="h1">${escape(title)}</h1><p class="p sm muted">${escape(message)}</p></div></main></div>`);
 }
 
 async function start() {
@@ -378,7 +1429,17 @@ async function start() {
       return;
     }
   } catch { /* The form shows; sign-in answers for itself. */ }
-  signIn();
+  // A web session lives in the API's httpOnly cookies; restore it if it is there.
+  try {
+    const me = await call('/v1/me');
+    account = me;
+    status.textContent = account?.phone_masked || 'Signed in';
+    await theme();
+    const startAt = location.hash.replace('#', '') || 'home';
+    return go(startAt);
+  } catch {
+    signIn();
+  }
 }
 
 start();

@@ -185,6 +185,8 @@ class ApiClient {
           return value is DateTime ? value : DateTime.tryParse(value);
         case 'Admission':
           return Admission.fromJson(value);
+        case 'AdmissionBatch':
+          return AdmissionBatch.fromJson(value);
         case 'AdmissionBranch':
           return AdmissionBranch.fromJson(value);
         case 'AdmissionHistory':
@@ -221,6 +223,12 @@ class ApiClient {
           return CampusHandoff.fromJson(value);
         case 'ClassItem':
           return ClassItem.fromJson(value);
+        case 'CoinSummary':
+          return CoinSummary.fromJson(value);
+        case 'CoinSummaryLedgerInner':
+          return CoinSummaryLedgerInner.fromJson(value);
+        case 'CoinSummaryStreak':
+          return CoinSummaryStreak.fromJson(value);
         case 'CommunityComment':
           return CommunityComment.fromJson(value);
         case 'CommunityCommentCreate':
@@ -241,6 +249,8 @@ class ApiClient {
           return CommunityGroupList.fromJson(value);
         case 'CommunityHide':
           return CommunityHide.fromJson(value);
+        case 'CommunityMediaUploaded':
+          return CommunityMediaUploaded.fromJson(value);
         case 'CommunityModerated':
           return CommunityModerated.fromJson(value);
         case 'CommunityPoll':
@@ -251,6 +261,8 @@ class ApiClient {
           return CommunityPost.fromJson(value);
         case 'CommunityPostCreate':
           return CommunityPostCreate.fromJson(value);
+        case 'CommunityPostMedia':
+          return CommunityPostMedia.fromJson(value);
         case 'CommunityReaction':
           return CommunityReaction.fromJson(value);
         case 'CommunityReportCreate':
@@ -259,10 +271,14 @@ class ApiClient {
           return CommunityReportQueue.fromJson(value);
         case 'CommunityReportQueueReportsInner':
           return CommunityReportQueueReportsInner.fromJson(value);
+        case 'CommunityReportWithdrawn':
+          return CommunityReportWithdrawn.fromJson(value);
         case 'CommunityReported':
           return CommunityReported.fromJson(value);
         case 'CommunityRestore':
           return CommunityRestore.fromJson(value);
+        case 'CommunityShare':
+          return CommunityShare.fromJson(value);
         case 'CommunityVote':
           return CommunityVote.fromJson(value);
         case 'CommunityWarn':
@@ -359,6 +375,14 @@ class ApiClient {
           return JobsReasonTypeTransformer().decode(value);
         case 'LanguageChoice':
           return LanguageChoice.fromJson(value);
+        case 'Leaderboard':
+          return Leaderboard.fromJson(value);
+        case 'LeaderboardBatch':
+          return LeaderboardBatch.fromJson(value);
+        case 'LeaderboardMe':
+          return LeaderboardMe.fromJson(value);
+        case 'LeaderboardRowsInner':
+          return LeaderboardRowsInner.fromJson(value);
         case 'LectureWatched':
           return LectureWatched.fromJson(value);
         case 'LinkAutomaticallyRequest':
@@ -391,8 +415,16 @@ class ApiClient {
           return MeCounts.fromJson(value);
         case 'MeOnboarding':
           return MeOnboarding.fromJson(value);
+        case 'MockAttempt':
+          return MockAttempt.fromJson(value);
+        case 'MockAttemptQuestionsInner':
+          return MockAttemptQuestionsInner.fromJson(value);
         case 'MockRoles':
           return MockRoles.fromJson(value);
+        case 'MockRolesRolesInner':
+          return MockRolesRolesInner.fromJson(value);
+        case 'MockRolesRolesInnerLastAttempt':
+          return MockRolesRolesInnerLastAttempt.fromJson(value);
         case 'MockStart':
           return MockStart.fromJson(value);
         case 'MockStarted':
@@ -445,6 +477,8 @@ class ApiClient {
           return PlaybackBeat.fromJson(value);
         case 'PlaybackBeatReply':
           return PlaybackBeatReply.fromJson(value);
+        case 'PlaybackEnd':
+          return PlaybackEnd.fromJson(value);
         case 'PlaybackEnded':
           return PlaybackEnded.fromJson(value);
         case 'PlaybackStart':
@@ -461,6 +495,18 @@ class ApiClient {
           return ProfileContactPreferences.fromJson(value);
         case 'ProfilePatch':
           return ProfilePatch.fromJson(value);
+        case 'PublicBatchFeed':
+          return PublicBatchFeed.fromJson(value);
+        case 'PublicBatchFeedDemandValue':
+          return PublicBatchFeedDemandValue.fromJson(value);
+        case 'PublicBatchFeedFamiliesInner':
+          return PublicBatchFeedFamiliesInner.fromJson(value);
+        case 'PublicBatchFeedItemsInner':
+          return PublicBatchFeedItemsInner.fromJson(value);
+        case 'PublicBatchFeedTotals':
+          return PublicBatchFeedTotals.fromJson(value);
+        case 'PublicBatchFeedWindow':
+          return PublicBatchFeedWindow.fromJson(value);
         case 'PublicBranchList':
           return PublicBranchList.fromJson(value);
         case 'PublicCourseList':
@@ -469,6 +515,10 @@ class ApiClient {
           return PublicCourseListCoursesInner.fromJson(value);
         case 'PublicCourseListCoursesInnerNextBatchesInner':
           return PublicCourseListCoursesInnerNextBatchesInner.fromJson(value);
+        case 'PublicVideoList':
+          return PublicVideoList.fromJson(value);
+        case 'PublicVideoListVideosInner':
+          return PublicVideoListVideosInner.fromJson(value);
         case 'Quiz':
           return Quiz.fromJson(value);
         case 'QuizAnswers':
@@ -537,6 +587,8 @@ class ApiClient {
           return TestScoresCoursesInner.fromJson(value);
         case 'TestScoresTestsInner':
           return TestScoresTestsInner.fromJson(value);
+        case 'TestScoresUpcomingInner':
+          return TestScoresUpcomingInner.fromJson(value);
         case 'ThemeChoice':
           return ThemeChoice.fromJson(value);
         case 'ThemePreference':

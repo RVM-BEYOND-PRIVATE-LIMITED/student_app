@@ -18,7 +18,7 @@ import '../../support/fakes.dart';
 import '../../support/screen.dart';
 
 /// student_app #102, step 14: the hand-drawn Welcome (rvm-ds@1). Dark
-/// whatever the app's theme, the photo block on top, today's words, then
+/// whatever the app's theme, the logo centred on top, today's words, then
 /// Sign in (the one fade), Change language on the shell and the Developer
 /// menu. No video and no claims until they are signed off.
 void main() {
@@ -98,7 +98,7 @@ void main() {
     );
   });
 
-  testWidgets('the design\'s order with today\'s words: photo, caption, '
+  testWidgets('the design\'s order with today\'s words: logo, caption, '
       'headline, the three facts, the line, Sign in, Change language', (
     tester,
   ) async {
@@ -106,10 +106,10 @@ void main() {
     final l10n = await l10nFor(english);
     double top(Finder finder) => tester.getRect(finder).top;
 
-    final photo = find.byKey(WelcomeScreen.photoKey);
-    expect(photo, findsOneWidget);
+    final logo = find.byKey(WelcomeScreen.logoKey);
+    expect(logo, findsOneWidget);
     final order = [
-      photo,
+      logo,
       find.text('LEARN A TRADE. BUILD A CAREER.', skipOffstage: false),
       find.text(l10n.welcomeTitle, skipOffstage: false),
       find.text('Your admission and fees', skipOffstage: false),
@@ -146,34 +146,25 @@ void main() {
     );
   });
 
-  testWidgets('the photo block is static: the photo colour, the logo 84 '
-      'wide and "Student"; no video and no claims yet', (tester) async {
+  testWidgets('the logo is centred on the black screen, with no card and '
+      'no "Student"; no video and no claims yet', (tester) async {
     await launch(tester);
-    final block = find.byKey(WelcomeScreen.photoKey);
-    final box =
-        tester
-                .widget<Container>(
-                  find
-                      .descendant(of: block, matching: find.byType(Container))
-                      .first,
-                )
-                .decoration!
-            as BoxDecoration;
-    expect(box.color, dark.photo);
-    expect(box.borderRadius, BorderRadius.circular(StudentRadii.card));
-    // The design's 330 is for the video; the still block is 234 on a 390
-    // phone.
-    expect(tester.getSize(block).height, 234);
+    final logo = find.byKey(WelcomeScreen.logoKey);
+    expect(logo, findsOneWidget);
     expect(
-      tester.getSize(
-        find.descendant(of: block, matching: find.byType(RvmMark)),
-      ),
+      tester.getSize(logo),
       within(distance: 0.1, from: const Size(84, 84 * 123.41 / 495.83)),
     );
-    expect(
-      find.descendant(of: block, matching: find.byType(StudentWordmark)),
-      findsOneWidget,
+    expect(tester.getRect(logo).center.dx, closeTo(390 / 2, 0.5));
+    expect(find.byType(StudentPhotoBlock), findsNothing);
+    expect(find.byType(StudentWordmark), findsNothing);
+    expect(find.text('Student'), findsNothing);
+    // The whole screen stays the shell's black.
+    final view = find.descendant(
+      of: find.byType(WelcomeScreen),
+      matching: find.byType(Scaffold),
     );
+    expect(tester.widget<Scaffold>(view).backgroundColor, dark.shell);
     // No play button: nothing plays until the video is signed off.
     expect(find.byType(StudentVideoCard), findsNothing);
     expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
@@ -300,16 +291,16 @@ void main() {
     (const Size(800, 600), 1.0),
   ]) {
     testWidgets('turned ${size.width.toInt()} x ${size.height.toInt()} at '
-        '${textScale}x text: the photo block beside the words', (tester) async {
+        '${textScale}x text: the logo beside the words', (tester) async {
       await launch(tester, size: size, textScale: textScale);
       final l10n = await l10nFor(english);
       expect(tester.takeException(), isNull);
-      final photo = tester.getRect(find.byKey(WelcomeScreen.photoKey));
+      final logo = tester.getRect(find.byKey(WelcomeScreen.logoKey));
       final title = tester.getRect(
         find.text(l10n.welcomeTitle, skipOffstage: false),
       );
-      expect(photo.right, lessThan(title.left));
-      expect(photo.bottom, lessThanOrEqualTo(size.height));
+      expect(logo.right, lessThan(title.left));
+      expect(logo.bottom, lessThanOrEqualTo(size.height));
       if (textScale == 1 && size.height >= 600) {
         // Sign in shows without a scroll.
         expect(
@@ -325,7 +316,9 @@ void main() {
   ) async {
     await launch(tester, size: const Size(1024, 1366));
     expect(tester.takeException(), isNull);
-    expect(tester.getSize(find.byKey(WelcomeScreen.photoKey)).width, 560);
+    final logo = find.byKey(WelcomeScreen.logoKey);
+    expect(tester.getSize(logo).width, closeTo(84, 0.1));
+    expect(tester.getRect(logo).center.dx, closeTo(1024 / 2, 0.5));
     expect(tester.getSize(find.byType(StudentFadeButton)).width, 560 - 40);
   });
 }

@@ -10,7 +10,6 @@ import 'package:rvm_student/features/modules/other_modules_screens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/states.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
-import 'package:rvm_student/widgets/student_form.dart';
 import 'package:rvm_student/widgets/student_list.dart';
 import 'package:rvm_student/widgets/student_page.dart';
 
@@ -163,7 +162,7 @@ Future<void> _openComments(
   await tester.pumpAndSettle();
   await tester.tap(author);
   await tester.pumpAndSettle();
-  expect(find.byType(BottomSheet), findsOneWidget);
+  expect(find.byType(CommunityPostScreen), findsOneWidget);
 }
 
 /// student_app #102, Community's rvm-ds@1 template pass: the groups as rows
@@ -265,8 +264,7 @@ void main() {
     final api = await _openGroup(tester, look: PageLook.hindiLarge);
     await tester.tap(find.text('नई पोस्ट'));
     await tester.pumpAndSettle();
-    expect(find.byType(ModuleDialog), findsOneWidget);
-    expect(find.byType(StudentField), findsOneWidget);
+    expect(find.byType(CommunityNewPostScreen), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'शनिवार को रिविज़न क्लास?');
     tester.view.viewInsets = const FakeViewPadding(
       bottom: PageLook.keyboardHeight,
@@ -276,22 +274,28 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(wordsSplitOnScreen(tester), isEmpty);
 
-    await tester.ensureVisible(find.text('पोल जोड़ें'));
+    await tester.ensureVisible(find.text('पोल'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('पोल जोड़ें'));
+    await tester.tap(find.text('पोल'));
     await tester.pumpAndSettle();
-    expect(find.byType(StudentField), findsNWidgets(3));
+    // The body and the poll's two options.
+    expect(find.byType(TextField), findsNWidgets(3));
+    await tester.enterText(find.byType(TextField).at(1), 'हाँ');
+    await tester.enterText(find.byType(TextField).at(2), 'नहीं');
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(wordsSplitOnScreen(tester), isEmpty);
-    await tester.tap(find.text('पोल जोड़ें'));
-    await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('पोस्ट').last);
+    final post = find.widgetWithText(StudentFadeButton, 'पोस्ट');
+    await tester.ensureVisible(post);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('पोस्ट').last);
+    await tester.tap(post);
     await tester.pumpAndSettle();
     expect(api.bodiesTo(_postsPath), [
-      {'body': 'शनिवार को रिविज़न क्लास?'},
+      {
+        'body': 'शनिवार को रिविज़न क्लास?',
+        'poll_options': ['हाँ', 'नहीं'],
+      },
     ]);
   });
 
@@ -304,9 +308,9 @@ void main() {
     );
     await tester.tap(find.text('Thanks for the notes!'));
     await tester.pumpAndSettle();
-    // The other post's comments path is not answered: an error in the sheet.
+    // The other post's comments path is not answered: an error in the screen.
     expect(find.byType(StudentSectionError), findsOneWidget);
-    await tester.tapAt(const Offset(20, 20));
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
     await tester.tap(
@@ -314,11 +318,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(SkeletonCard), findsOneWidget);
+    expect(find.byType(SkeletonCard), findsNWidgets(2));
     expect(find.byType(CircularProgressIndicator), findsNothing);
     hold.complete();
     await tester.pumpAndSettle();
-    final sheet = find.byType(BottomSheet);
+    final sheet = find.byType(CommunityPostScreen);
     expect(
       find.descendant(of: sheet, matching: find.byType(StudentListCard)),
       findsOneWidget,
@@ -392,7 +396,7 @@ void main() {
     // lies under at this size).
     expect(find.byType(ModuleDialog), findsNothing);
 
-    final sheet = find.byType(BottomSheet);
+    final sheet = find.byType(CommunityPostScreen);
     final field = find.descendant(of: sheet, matching: find.byType(TextField));
     await tester.showKeyboard(field);
     tester.view.viewInsets = const FakeViewPadding(
@@ -559,7 +563,7 @@ void main() {
     );
     expect(_scaleOf(tester, 'Me too.'), lessThan(3));
     expect(
-      wordsSplitOnScreen(tester, within: find.byType(BottomSheet)),
+      wordsSplitOnScreen(tester, within: find.byType(CommunityPostScreen)),
       isEmpty,
     );
   });
@@ -678,7 +682,7 @@ void main() {
     testWidgets('the comments fit: ${look.label}', (tester) async {
       await _openGroup(tester, look: look);
       await _openComments(tester, look: look);
-      await expectSheetFits(tester, look);
+      await expectPageFits(tester, look);
     });
 
     testWidgets('moderation fits: ${look.label}', (tester) async {

@@ -14,6 +14,7 @@ import 'core/api/models.dart';
 import 'core/api/student_api.dart';
 import 'core/app_info.dart';
 import 'core/crash/crash_log.dart';
+import 'core/deep_links/deep_links.dart';
 import 'core/env/student_env.dart';
 import 'core/push/push_service.dart';
 import 'core/version/config_version_source.dart';
@@ -34,6 +35,9 @@ void main() {
     installCrashCapture(FileCrashLogStore.inAppStorage());
     await CrashReporter.init();
     unawaited(PushService.instance.init());
+    // The link that launched the app, read before the first frame so it is
+    // not lost while the session is restored.
+    unawaited(DeepLinks.init());
     registerFontLicenses();
 
     final StudentEnv env;

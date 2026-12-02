@@ -111,223 +111,286 @@ class _ProfileTabState extends State<ProfileTab> {
     if (account == null) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;
     final hindi = Localizations.localeOf(context).languageCode == 'hi';
-    return ListView(
-      children: [
-        HomeBody(
-          children: [
-            HomeSection(
-              child: _ProfileHeader(
-                account: account,
-                stageName: _stageName(account, l10n),
-                admission: _admission,
-              ),
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ProfileHero(
+            child: _ProfileHeader(
+              account: account,
+              stageName: _stageName(account, l10n),
+              admission: _admission,
             ),
-            // LANGUAGE (`.cap`, capitals in English; Hindi has none) over
-            // the segmented tabs (C05).
-            HomeSection(
-              child: Text(
-                hindi
-                    ? l10n.profileLanguage
-                    : l10n.profileLanguage.toUpperCase(),
-                style: text.labelSmall,
-              ),
-            ),
-            HomeSection(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  // Each tab's label keeps its words whole at large text
-                  // ("Engl|ish" otherwise): both take the size at which the
-                  // wider one fits its tab beside the tick. The segmented
-                  // button asks its labels for their size before it lays
-                  // them out, so the size is worked out here, from the
-                  // row's width.
-                  const labels = ['English', 'हिन्दी'];
-                  final scaler = wholeWordsScaler(
-                    context,
-                    texts: labels,
-                    style: _segmentStyle(context),
-                    width:
-                        constraints.maxWidth / labels.length -
-                        _segmentChrome(context),
-                  );
-                  return SegmentedButton<AppLanguage>(
-                    expandedInsets: EdgeInsets.zero,
-                    segments: [
-                      ButtonSegment(
-                        value: AppLanguage.en,
-                        label: Text(labels.first, textScaler: scaler),
-                      ),
-                      ButtonSegment(
-                        value: AppLanguage.hi,
-                        label: Text(labels.last, textScaler: scaler),
-                      ),
-                    ],
-                    selected: {language},
-                    onSelectionChanged: (selection) =>
-                        _setLanguage(selection.first),
-                  );
-                },
-              ),
-            ),
-            if (theme.open)
+          ),
+          HomeBody(
+            children: [
+              // LANGUAGE (`.cap`, capitals in English; Hindi has none) over
+              // the segmented tabs (C05).
               HomeSection(
-                child: StudentCard(
-                  padding: const EdgeInsets.all(RvmSpacing.sm),
-                  child: ListenableBuilder(
-                    listenable: theme,
-                    builder: (context, _) => StudentModuleTile(
-                      icon: Icons.dark_mode_outlined,
-                      title: l10n.profileAppearance,
-                      detail: [
-                        _themeName(theme.choice, l10n),
-                        if (theme.choice == ThemeChoice.system)
-                          l10n.appearanceSystemNote,
-                      ].join(' · '),
-                      detailMaxLines: null,
-                      onTap: () => _pickTheme(theme),
+                child: Text(
+                  hindi
+                      ? l10n.profileLanguage
+                      : l10n.profileLanguage.toUpperCase(),
+                  style: text.labelSmall,
+                ),
+              ),
+              HomeSection(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Each tab's label keeps its words whole at large text
+                    // ("Engl|ish" otherwise): both take the size at which the
+                    // wider one fits its tab beside the tick. The segmented
+                    // button asks its labels for their size before it lays
+                    // them out, so the size is worked out here, from the
+                    // row's width.
+                    const labels = ['English', 'हिन्दी'];
+                    final scaler = wholeWordsScaler(
+                      context,
+                      texts: labels,
+                      style: _segmentStyle(context),
+                      width:
+                          constraints.maxWidth / labels.length -
+                          _segmentChrome(context),
+                    );
+                    return SegmentedButton<AppLanguage>(
+                      expandedInsets: EdgeInsets.zero,
+                      segments: [
+                        ButtonSegment(
+                          value: AppLanguage.en,
+                          label: Text(labels.first, textScaler: scaler),
+                        ),
+                        ButtonSegment(
+                          value: AppLanguage.hi,
+                          label: Text(labels.last, textScaler: scaler),
+                        ),
+                      ],
+                      selected: {language},
+                      onSelectionChanged: (selection) =>
+                          _setLanguage(selection.first),
+                    );
+                  },
+                ),
+              ),
+              if (theme.open)
+                HomeSection(
+                  child: StudentCard(
+                    padding: const EdgeInsets.all(RvmSpacing.sm),
+                    child: ListenableBuilder(
+                      listenable: theme,
+                      builder: (context, _) => StudentModuleTile(
+                        icon: Icons.dark_mode_outlined,
+                        title: l10n.profileAppearance,
+                        detail: [
+                          _themeName(theme.choice, l10n),
+                          if (theme.choice == ThemeChoice.system)
+                            l10n.appearanceSystemNote,
+                        ].join(' · '),
+                        detailMaxLines: null,
+                        onTap: () => _pickTheme(theme),
+                      ),
                     ),
                   ),
                 ),
+              HomeSection(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    HomeSectionTitle(title: l10n.profileContactTitle),
+                    const SizedBox(height: RvmSpacing.xs),
+                    Text(l10n.profileContactNote, style: text.bodySmall),
+                  ],
+                ),
               ),
-            HomeSection(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HomeSectionTitle(title: l10n.profileContactTitle),
-                  const SizedBox(height: RvmSpacing.xs),
-                  Text(l10n.profileContactNote, style: text.bodySmall),
-                ],
-              ),
-            ),
-            HomeSection(
-              child: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-                future: _profile,
-                builder: (context, snapshot) {
-                  final (data, failure) = snapshot.data ?? (null, null);
-                  final waiting =
-                      snapshot.connectionState == ConnectionState.waiting;
-                  final prefs = asMap(asMap(data)['contact_preferences']);
-                  bool on(String key) => prefs[key] != false;
-                  final Widget shown;
-                  if (waiting) {
-                    shown = const _RowsSkeleton(rows: 3, toggle: true);
-                  } else if (failure != null) {
-                    shown = StudentSectionError(
-                      failure: failure,
-                      onRetry: _reloadProfile,
-                    );
-                  } else {
-                    // The switches' labels keep their words whole at large
-                    // text ("WhatsA|pp" otherwise), all three at one size.
-                    final labels = [
-                      l10n.profileContactWhatsapp,
-                      l10n.profileContactSms,
-                      l10n.profileContactPush,
-                    ];
-                    Widget label(String text) =>
-                        WholeWordsText(text, fitWith: labels);
-                    shown = _RowsCard(
-                      children: [
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: label(l10n.profileContactWhatsapp),
-                          value: on('whatsapp'),
-                          onChanged: (value) =>
-                              _setContactPreference('whatsapp', value),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: label(l10n.profileContactSms),
-                          value: on('sms'),
-                          onChanged: (value) =>
-                              _setContactPreference('sms', value),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: label(l10n.profileContactPush),
-                          value: on('push'),
-                          onChanged: (value) =>
-                              _setContactPreference('push', value),
-                        ),
-                      ],
-                    );
-                  }
-                  return StudentReveal(
-                    stateKey: waiting ? 0 : (failure == null ? 1 : 2),
-                    child: shown,
-                  );
-                },
-              ),
-            ),
-            HomeSection(child: HomeSectionTitle(title: l10n.profileConsents)),
-            HomeSection(
-              child: FutureBuilder<(List<ConsentRecord>?, Failure?)>(
-                future: _consents,
-                builder: (context, snapshot) {
-                  final (data, failure) = snapshot.data ?? (null, null);
-                  final waiting =
-                      snapshot.connectionState == ConnectionState.waiting;
-                  final records = data ?? const <ConsentRecord>[];
-                  final Widget shown;
-                  if (waiting) {
-                    shown = const _RowsSkeleton(rows: 2);
-                  } else if (failure != null) {
-                    shown = StudentSectionError(
-                      failure: failure,
-                      onRetry: _reloadConsents,
-                    );
-                  } else if (records.isEmpty) {
-                    shown = StudentSectionEmpty(
-                      icon: Icons.verified_user_outlined,
-                      message: l10n.profileNoConsents,
-                    );
-                  } else {
-                    shown = _RowsCard(
-                      children: [
-                        for (final record in records)
-                          _ConsentRow(
-                            record: record,
-                            busy: _busy,
-                            onToggle: () => _withdraw(record),
+              HomeSection(
+                child: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+                  future: _profile,
+                  builder: (context, snapshot) {
+                    final (data, failure) = snapshot.data ?? (null, null);
+                    final waiting =
+                        snapshot.connectionState == ConnectionState.waiting;
+                    final prefs = asMap(asMap(data)['contact_preferences']);
+                    bool on(String key) => prefs[key] != false;
+                    final Widget shown;
+                    if (waiting) {
+                      shown = const _RowsSkeleton(rows: 3, toggle: true);
+                    } else if (failure != null) {
+                      shown = StudentSectionError(
+                        failure: failure,
+                        onRetry: _reloadProfile,
+                      );
+                    } else {
+                      // The switches' labels keep their words whole at large
+                      // text ("WhatsA|pp" otherwise), all three at one size.
+                      final labels = [
+                        l10n.profileContactWhatsapp,
+                        l10n.profileContactSms,
+                        l10n.profileContactPush,
+                      ];
+                      Widget label(String text) =>
+                          WholeWordsText(text, fitWith: labels);
+                      shown = _RowsCard(
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: label(l10n.profileContactWhatsapp),
+                            value: on('whatsapp'),
+                            onChanged: (value) =>
+                                _setContactPreference('whatsapp', value),
                           ),
-                      ],
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: label(l10n.profileContactSms),
+                            value: on('sms'),
+                            onChanged: (value) =>
+                                _setContactPreference('sms', value),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: label(l10n.profileContactPush),
+                            value: on('push'),
+                            onChanged: (value) =>
+                                _setContactPreference('push', value),
+                          ),
+                        ],
+                      );
+                    }
+                    return StudentReveal(
+                      stateKey: waiting ? 0 : (failure == null ? 1 : 2),
+                      child: shown,
                     );
-                  }
-                  return StudentReveal(
-                    stateKey: waiting ? 0 : (failure == null ? 1 : 2),
-                    child: shown,
-                  );
-                },
+                  },
+                ),
               ),
-            ),
-            // C08: Sign out, the outline pill (it can be undone), with what
-            // it does under it.
-            HomeSection(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _signOut,
-                    icon: const Icon(Icons.logout_rounded),
-                    label: Text(l10n.profileSignOut),
+              if (_admission != null)
+                HomeSection(
+                  child: FutureBuilder<(Admission?, Failure?)>(
+                    future: _admission,
+                    builder: (context, snapshot) {
+                      final admission = snapshot.data?.$1;
+                      if (admission == null) return const SizedBox.shrink();
+                      final batch = admission.batch?.name.trim() ?? '';
+                      final email = admission.email?.trim() ?? '';
+                      final date = admission.dateOfAdmission;
+                      if (batch.isEmpty && email.isEmpty && date == null) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          HomeSectionTitle(
+                            title: tr(context, 'My details', 'मेरी जानकारी'),
+                          ),
+                          const SizedBox(height: RvmSpacing.xs),
+                          Text(
+                            tr(
+                              context,
+                              'Only your centre can change these',
+                              'इन्हें सिर्फ़ सेंटर बदल सकता है',
+                            ),
+                            style: text.bodySmall,
+                          ),
+                          const SizedBox(height: RvmSpacing.sm),
+                          _RowsCard(
+                            children: [
+                              if (batch.isNotEmpty)
+                                _DetailRow(
+                                  label: tr(context, 'Batch', 'बैच'),
+                                  value: batch,
+                                ),
+                              if (email.isNotEmpty)
+                                _DetailRow(
+                                  label: tr(context, 'Email', 'ईमेल'),
+                                  value: email,
+                                ),
+                              if (date != null)
+                                _DetailRow(
+                                  label: tr(context, 'Admission', 'एडमिशन'),
+                                  value: MaterialLocalizations.of(context)
+                                      .formatMediumDate(
+                                        DateTime(
+                                          date.year,
+                                          date.month,
+                                          date.day,
+                                        ),
+                                      ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                  const SizedBox(height: RvmSpacing.sm),
-                  Text(l10n.profileSignOutNote, style: text.bodySmall),
-                ],
+                ),
+              HomeSection(child: HomeSectionTitle(title: l10n.profileConsents)),
+              HomeSection(
+                child: FutureBuilder<(List<ConsentRecord>?, Failure?)>(
+                  future: _consents,
+                  builder: (context, snapshot) {
+                    final (data, failure) = snapshot.data ?? (null, null);
+                    final waiting =
+                        snapshot.connectionState == ConnectionState.waiting;
+                    final records = data ?? const <ConsentRecord>[];
+                    final Widget shown;
+                    if (waiting) {
+                      shown = const _RowsSkeleton(rows: 2);
+                    } else if (failure != null) {
+                      shown = StudentSectionError(
+                        failure: failure,
+                        onRetry: _reloadConsents,
+                      );
+                    } else if (records.isEmpty) {
+                      shown = StudentSectionEmpty(
+                        icon: Icons.verified_user_outlined,
+                        message: l10n.profileNoConsents,
+                      );
+                    } else {
+                      shown = _RowsCard(
+                        children: [
+                          for (final record in records)
+                            _ConsentRow(
+                              record: record,
+                              busy: _busy,
+                              onToggle: () => _withdraw(record),
+                            ),
+                        ],
+                      );
+                    }
+                    return StudentReveal(
+                      stateKey: waiting ? 0 : (failure == null ? 1 : 2),
+                      child: shown,
+                    );
+                  },
+                ),
               ),
-            ),
-            // C09: the danger outline, for a step that cannot be undone.
-            HomeSection(
-              child: OutlinedButton.icon(
-                onPressed: _busy ? null : _requestDeletion,
-                style: StudentButtonStyles.dangerOutline(context),
-                icon: const Icon(Icons.delete_outline_rounded),
-                label: Text(l10n.profileDeleteRequest),
+              // C08: Sign out, the outline pill (it can be undone), with what
+              // it does under it.
+              HomeSection(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _signOut,
+                      icon: const Icon(Icons.logout_rounded),
+                      label: Text(l10n.profileSignOut),
+                    ),
+                    const SizedBox(height: RvmSpacing.sm),
+                    Text(l10n.profileSignOutNote, style: text.bodySmall),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
-      ],
+              // C09: the danger outline, for a step that cannot be undone.
+              HomeSection(
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _requestDeletion,
+                  style: StudentButtonStyles.dangerOutline(context),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: Text(l10n.profileDeleteRequest),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -592,6 +655,35 @@ class _ProfileTabState extends State<ProfileTab> {
 /// and the centre come from the admission; while it loads the name is a
 /// grey bar, and when there is none (a visitor) or it cannot be read the
 /// stage takes the name's place, as on Home.
+/// The pack's dark profile hero: the shell under the app bar, its bottom
+/// corners rounded, the student's avatar, name, phone/centre and pills.
+class _ProfileHero extends StatelessWidget {
+  const _ProfileHero({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(
+        HomeLayout.side,
+        RvmSpacing.md,
+        HomeLayout.side,
+        RvmSpacing.lg,
+      ),
+      decoration: BoxDecoration(
+        color: palette.shell,
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(StudentRadii.hero),
+        ),
+      ),
+      child: HomeWidth(child: child),
+    );
+  }
+}
+
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({
     required this.account,
@@ -653,13 +745,21 @@ class _ProfileHeader extends StatelessWidget {
                               )
                             : Semantics(
                                 header: true,
+                                container: true,
                                 child: HeadlineText(
                                   name.isEmpty ? stageName : name,
-                                  style: text.headlineSmall,
+                                  style: text.headlineSmall?.copyWith(
+                                    color: palette.onShell,
+                                  ),
                                 ),
                               ),
                       ),
-                      WholeWordsText(line, style: text.bodySmall),
+                      WholeWordsText(
+                        line,
+                        style: text.bodySmall?.copyWith(
+                          color: palette.shellMuted,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -681,6 +781,12 @@ class _ProfileHeader extends StatelessWidget {
                   color: paid ? palette.onYellow : palette.danger,
                   background: paid ? palette.yellow : palette.dangerSoft,
                 ),
+                if (found != null && found.courses.isNotEmpty)
+                  StudentPill(
+                    label: found.courses.join(' + '),
+                    color: palette.onShell,
+                    background: palette.shellSurface2,
+                  ),
                 StudentPill(
                   icon: linked ? Icons.link_rounded : Icons.link_off_rounded,
                   label: linked
@@ -690,6 +796,8 @@ class _ProfileHeader extends StatelessWidget {
                           'Admission not linked',
                           'एडमिशन जुड़ा नहीं',
                         ),
+                  color: palette.onShell,
+                  background: palette.shellSurface2,
                 ),
               ],
             ),
@@ -736,6 +844,45 @@ class _Avatar extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// One read-only detail of "My details": its label and the server's value.
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: text.bodySmall?.copyWith(color: palette.fg2),
+              ),
+            ),
+            const SizedBox(width: RvmSpacing.sm),
+            Flexible(
+              child: WholeWordsText(
+                value,
+                style: text.titleSmall,
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

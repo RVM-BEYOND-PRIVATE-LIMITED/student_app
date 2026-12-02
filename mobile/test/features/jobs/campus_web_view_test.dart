@@ -1,5 +1,10 @@
+import 'package:core_network/core_network.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_student/core/api/models.dart';
+import 'package:rvm_student/core/api/student_api.dart';
+import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/features/home/home_parts.dart';
 import 'package:rvm_student/features/jobs/campus_web_view.dart';
 import 'package:rvm_student/l10n/l10n.dart';
@@ -16,6 +21,36 @@ import '../../support/screen.dart';
 /// shell (C01), the skeleton until the page first draws (never a spinner on
 /// a blank page), a thin line while a later page loads, and the error with
 /// Try again as the full-width outline pill (C02).
+class _GateApi extends StudentApi {
+  _GateApi({this.access, this.recordList = const [], this.failure}) : super(Dio());
+
+  JobsAccess? access;
+  List<ConsentRecord> recordList;
+  Failure? failure;
+  int consentsPuts = 0;
+
+  @override
+  Future<JobsAccess> jobsAccess() async {
+    if (failure != null) throw failure!;
+    return access!;
+  }
+
+  @override
+  Future<(List<ConsentRecord>?, Failure?)> consentsResult() async =>
+      (recordList, null);
+
+  @override
+  Future<(List<ConsentRecord>?, Failure?)> setConsentsResult({
+    required bool shareProfile,
+    required bool marketingStory,
+    required int shareProfileVersion,
+    required int marketingStoryVersion,
+  }) async {
+    consentsPuts++;
+    return (recordList, null);
+  }
+}
+
 void main() {
   setUpAll(loadBundledFonts);
 
@@ -241,11 +276,25 @@ void main() {
     });
   }
 
-  testWidgets('no link: the shell app bar with "Jobs", the back button on '
-      'the shell, and the empty state in Hindi when Hindi', (tester) async {
+  testWidgets('no link, allowed: the shell app bar with Jobs, the back '
+      'button and Open Jobs in the gate', (tester) async {
+    await getIt.reset();
+    addTearDown(getIt.reset);
+    getIt.registerSingleton<StudentApi>(
+      _GateApi(
+        access: const JobsAccess(
+          allowed: true,
+          reason: null,
+          reasons: [],
+          stage: StudentStage.fullyPaid,
+          checkedAt: null,
+        ),
+      ),
+    );
     await tester.pumpWidget(
       localized(const CampusWebView(url: null), locale: hindi),
     );
+    await tester.pumpAndSettle();
     final l10n = await AppLocalizations.delegate.load(hindi);
     final bar = find.byType(AppBar);
     expect(
@@ -267,13 +316,88 @@ void main() {
       ),
       const Size(48, 48),
     );
-    expect(
-      find.descendant(
-        of: find.byType(StudentEmptyState),
-        matching: find.text(l10n.tabJobs),
+    expect(find.text(l10n.jobsOpenButton), findsOneWidget);
+  });
+
+  testWidgets('locked for fees: the reason and Pay fees in the gate', (
+    tester,
+  ) async {
+    await getIt.reset();
+    addTearDown(getIt.reset);
+    getIt.registerSingleton<StudentApi>(
+      _GateApi(
+        access: const JobsAccess(
+          allowed: false,
+          reason: JobsReason.feePending,
+          reasons: [JobsReason.feePending],
+          stage: StudentStage.registered,
+          checkedAt: null,
+        ),
       ),
-      findsOneWidget,
     );
+    await tester.pumpWidget(
+      localized(const CampusWebView(url: null)),
+    );
+    await tester.pumpAndSettle();
+    final l10n = await AppLocalizations.delegate.load(english);
+    expect(find.text(l10n.jobsReasonFeePending), findsOneWidget);
+    expect(find.text('Pay fees'), findsOneWidget);
+    expect(find.text(l10n.jobsCheckAgain), findsOneWidget);
+  });
+
+  testWidgets('locked for consent: the share-profile tick enables Open Jobs '
+      'and the consent is put', (tester) async {
+    final api = _GateApi(
+      access: const JobsAccess(
+        allowed: false,
+        reason: JobsReason.consentMissing,
+        reasons: [JobsReason.consentMissing],
+        stage: StudentStage.registered,
+        checkedAt: null,
+      ),
+      recordList: [
+        ConsentRecord(
+          purpose: 'share_profile',
+          granted: false,
+          textVersion: 1,
+          grantedAt: null,
+          withdrawnAt: null,
+        ),
+        ConsentRecord(
+          purpose: 'marketing_story',
+          granted: false,
+          textVersion: 1,
+          grantedAt: null,
+          withdrawnAt: null,
+        ),
+      ],
+    );
+    await getIt.reset();
+    addTearDown(getIt.reset);
+    getIt.registerSingleton<StudentApi>(api);
+    await tester.pumpWidget(localized(const CampusWebView(url: null)));
+    await tester.pumpAndSettle();
+    final l10n = await AppLocalizations.delegate.load(english);
+    expect(find.text(l10n.jobsReasonConsentMissing), findsOneWidget);
+    final open = find.widgetWithText(FilledButton, l10n.jobsOpenButton);
+    expect(tester.widget<FilledButton>(open).onPressed, isNull);
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(open).onPressed, isNotNull);
+  });
+
+  testWidgets('a gate that cannot be read: the error with Try again', (
+    tester,
+  ) async {
+    await getIt.reset();
+    addTearDown(getIt.reset);
+    getIt.registerSingleton<StudentApi>(
+      _GateApi(failure: const NoConnectionFailure()),
+    );
+    await tester.pumpWidget(localized(const CampusWebView(url: null)));
+    await tester.pumpAndSettle();
+    expect(find.byType(StudentErrorState), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   testWidgets('the error in the long-text locale at 320 x 568 and three '

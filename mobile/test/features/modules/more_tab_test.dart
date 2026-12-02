@@ -6,45 +6,49 @@ import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/router/app_router.dart';
 import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
-import 'package:rvm_student/widgets/fade_button.dart';
 import 'package:rvm_student/widgets/student_cards.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/long_tabs_locale.dart';
 import '../../support/screen.dart';
 
-/// student_app #102, step 17: the More tab as the rvm-ds@1 shell draws it,
-/// its name as h1 and one list card of rows (C04), each with its icon in a
-/// box, today's line and a chevron. The design's eight rows come in its
-/// order with today's words; Notifications, Visits and free lectures, and
-/// Learning stay (#102 asks before any goes).
+/// Pack 03 `student.more`: the one jobs door at the top, then Classes,
+/// Learning, Rewards and Help, each a group of rows with their icons and a
+/// chevron. A row's line is a short fixed note, not a live figure.
 void main() {
   setUpAll(loadBundledFonts);
 
   const titles = [
     'Timetable',
-    'Fees and receipts',
     'Attendance',
-    'Learning',
+    'Notices',
+    'Fees',
+    'Videos',
+    'Test marks',
+    'Interview prep',
+    'Coins',
+    'Placement and cash back',
+    'Refer and earn',
     'Complaints',
-    'Community',
-    'Announcements',
     'Notifications',
-    'Placement and referral',
-    'Visits and free lectures',
+    'All courses',
   ];
   const routes = [
     Routes.timetable,
-    Routes.fees,
     Routes.attendance,
-    Routes.learning,
-    Routes.complaints,
-    Routes.community,
     Routes.announcements,
-    Routes.notifications,
+    Routes.fees,
+    Routes.learning,
+    Routes.testMarks,
+    Routes.interviewPrep,
+    Routes.coins,
     Routes.placement,
-    Routes.visitor,
+    Routes.referral,
+    Routes.complaints,
+    Routes.notifications,
+    Routes.courses,
   ];
+  const groups = ['Classes', 'Learning', 'Rewards', 'Help'];
 
   /// More at '/', every place it opens a page that names its path.
   Widget app({Locale locale = english, ThemeData? theme}) => MaterialApp.router(
@@ -58,7 +62,11 @@ void main() {
           path: '/',
           builder: (_, _) => const Scaffold(body: MoreTab()),
         ),
-        for (final route in routes)
+        GoRoute(
+          path: Routes.jobs,
+          builder: (_, _) => Scaffold(body: Text('opened ${Routes.jobs}')),
+        ),
+        for (final route in routes.toSet())
           GoRoute(
             path: route,
             builder: (_, _) => Scaffold(body: Text('opened $route')),
@@ -69,19 +77,17 @@ void main() {
 
   final light = StudentPalette.light;
 
-  testWidgets('More as h1, then one card of rows in the design\'s order with '
-      'today\'s words; the three kept rows stay', (tester) async {
-    useSurface(tester, const Size(390, 1400));
+  testWidgets('the jobs door, then four groups of rows in the pack\'s order', (
+    tester,
+  ) async {
+    useSurface(tester, const Size(390, 1600));
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
-    final heading = find.text('More');
-    expect(heading, findsOneWidget);
-    expect(tester.widget<Text>(heading).style?.fontSize, 28);
-    expect(
-      tester.getSemantics(heading),
-      matchesSemantics(label: 'More', isHeader: true),
-    );
+    expect(find.byType(BadaBhaiCard), findsOneWidget);
+    for (final group in groups) {
+      expect(find.text(group), findsOneWidget, reason: group);
+    }
 
     final rows = find.byType(StudentModuleTile);
     expect(rows, findsNWidgets(titles.length));
@@ -92,21 +98,18 @@ void main() {
           .toList(),
       titles,
     );
+    // The jobs door sits above the first group.
     expect(
-      tester.getRect(heading).bottom,
-      lessThan(tester.getRect(rows.first).top),
+      tester.getRect(find.byType(BadaBhaiCard)).bottom,
+      lessThan(tester.getRect(find.text('Classes')).top),
     );
-    // One list card, the rows split by hairlines.
-    expect(find.byType(StudentCard), findsOneWidget);
-    expect(find.byType(Divider), findsNWidgets(titles.length - 1));
+    // Four group cards, split by hairlines inside each.
+    expect(find.byType(StudentCard), findsNWidgets(4));
+    expect(find.byType(Divider), findsNWidgets(titles.length - groups.length));
     for (final row in tester.widgetList<StudentModuleTile>(rows)) {
       final found = find.byWidget(row);
       expect(tester.getSize(found).height, greaterThanOrEqualTo(56));
-      // The icon in its box, in ink; a chevron at the end.
-      final box = tester.widget<StudentIconBox>(
-        find.descendant(of: found, matching: find.byType(StudentIconBox)),
-      );
-      expect(box.color, isNull, reason: row.title);
+      expect(row.detail, isNotEmpty);
       expect(
         find.descendant(
           of: found,
@@ -114,7 +117,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(row.detail, isNotEmpty);
     }
     final ink = tester.widget<Icon>(
       find.descendant(
@@ -123,12 +125,19 @@ void main() {
       ),
     );
     expect(ink.color, light.fg1);
-    // No main action on More: no fade.
-    expect(find.byType(StudentFadeButton), findsNothing);
+  });
+
+  testWidgets('the jobs door opens the gate', (tester) async {
+    useSurface(tester, const Size(390, 1600));
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BadaBhaiCard));
+    await tester.pumpAndSettle();
+    expect(find.text('opened ${Routes.jobs}'), findsOneWidget);
   });
 
   testWidgets('each row opens its screen', (tester) async {
-    useSurface(tester, const Size(390, 1400));
+    useSurface(tester, const Size(390, 1600));
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
@@ -142,18 +151,15 @@ void main() {
     }
   });
 
-  testWidgets('Hindi: the same rows in Hindi', (tester) async {
-    useSurface(tester, const Size(390, 1400));
+  testWidgets('Hindi: the groups and rows in Hindi', (tester) async {
+    useSurface(tester, const Size(390, 1600));
     await tester.pumpWidget(app(locale: hindi));
     await tester.pumpAndSettle();
-    final l10n = await AppLocalizations.delegate.load(hindi);
-    expect(find.text(l10n.tabMore), findsOneWidget);
-    for (final title in [
-      'फीस और रसीदें',
-      'सूचनाएँ',
-      'विज़िट और मुफ़्त लेक्चर',
-    ]) {
-      expect(find.text(title), findsOneWidget);
+    for (final heading in ['कक्षाएँ', 'लर्निंग', 'इनाम', 'मदद']) {
+      expect(find.text(heading), findsOneWidget, reason: heading);
+    }
+    for (final title in ['समय-सारिणी', 'फीस', 'वीडियो', 'शिकायतें']) {
+      expect(find.text(title), findsOneWidget, reason: title);
     }
     expect(englishOnScreen(tester), isEmpty);
   });
@@ -176,25 +182,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      // Every row is laid out (the list is one block): no title or line
-      // has a word split across lines ("Timeta|ble" before), and every
-      // row's title and line share one size, so the list stays even.
       expect(wordsSplitOnScreen(tester), isEmpty);
-      final sizes = {
-        for (final row in tester.widgetList<StudentModuleTile>(
-          find.byType(StudentModuleTile),
-        ))
-          for (final text in [row.title, row.detail!])
-            tester
-                .widget<RichText>(
-                  find.descendant(
-                    of: find.text(text),
-                    matching: find.byType(RichText),
-                  ),
-                )
-                .textScaler,
-      };
-      expect(sizes, hasLength(1));
       final last = find.byType(StudentModuleTile).last;
       await tester.ensureVisible(last);
       await tester.pumpAndSettle();
@@ -205,8 +193,6 @@ void main() {
     });
   }
 
-  // The long-text locale lengthens the tab's name; its rows are the tab's
-  // own words, in Hindi.
   for (final dark in [false, true]) {
     testWidgets('the long-text locale${dark ? ', dark' : ''} at 320 x 568 '
         'and three times text: nothing overflows and the last row can be '
@@ -222,7 +208,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text(LongTabsLocalizations().tabMore), findsOneWidget);
       expect(
         Theme.of(tester.element(find.byType(MoreTab))).brightness,
         dark ? Brightness.dark : Brightness.light,
@@ -235,12 +220,12 @@ void main() {
     });
   }
 
-  testWidgets('a tablet: the list keeps to the working area\'s width, '
+  testWidgets('a tablet: the groups keep to the working area\'s width, '
       'centred', (tester) async {
     useSurface(tester, const Size(1024, 1366));
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
-    final card = tester.getRect(find.byType(StudentCard));
+    final card = tester.getRect(find.byType(StudentCard).first);
     expect(card.width, lessThanOrEqualTo(640));
     expect(card.center.dx, closeTo(512, 0.5));
   });

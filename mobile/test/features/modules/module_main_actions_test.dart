@@ -62,27 +62,24 @@ final _complaints = {
 
 void main() {
   group('one fade button, on the main action (rvm-ds@1, #102)', () {
-    testWidgets('Complaints: New, under the list, covering no row', (
+    testWidgets('Complaints: New in the app bar, as the pack draws it', (
       tester,
     ) async {
       useSurface(tester, const Size(360, 640));
       await _pump(tester, const ComplaintsScreen(), _complaints);
 
       expect(find.byType(FloatingActionButton), findsNothing);
-      expect(find.byType(StudentFadeButton), findsOneWidget);
-      expect(_fadeWith('New'), findsOneWidget);
-
-      // The list ends above the button: its last row, scrolled to, is
-      // fully above it.
+      expect(find.byType(StudentFadeButton), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('New'),
+        ),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(find.text('CMP-8 · Classes'), 200);
       await tester.pumpAndSettle();
-      final button = tester.getRect(find.byType(StudentFadeButton));
-      final list = tester.getRect(find.byType(SingleChildScrollView));
-      expect(list.bottom, lessThanOrEqualTo(button.top));
-      expect(
-        tester.getRect(find.text('CMP-8 · Classes')).bottom,
-        lessThanOrEqualTo(button.top),
-      );
+      expect(find.text('CMP-8 · Classes'), findsOneWidget);
     });
 
     testWidgets('Complaints at 320 x 568, three times text, in Hindi', (
@@ -100,10 +97,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(_fadeWith('नई'), findsOneWidget);
       expect(
-        tester.getSize(find.byType(StudentFadeButton)).height,
-        greaterThanOrEqualTo(48),
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('नई'),
+        ),
+        findsOneWidget,
       );
     });
 
@@ -177,8 +176,16 @@ void main() {
       });
 
       expect(tester.takeException(), isNull);
-      // Two unpaid instalments, two Pay buttons, no fade.
-      expect(find.byType(StudentFadeButton), findsNothing);
+      // The hero's Pay now is the screen's one fade; each unpaid
+      // instalment row has a dark Pay.
+      expect(find.byType(StudentFadeButton), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(StudentFadeButton),
+          matching: find.text('Pay now'),
+        ),
+        findsOneWidget,
+      );
       final pays = find.widgetWithText(FilledButton, 'Pay');
       expect(pays, findsNWidgets(2));
       final palette = StudentPalette.light;

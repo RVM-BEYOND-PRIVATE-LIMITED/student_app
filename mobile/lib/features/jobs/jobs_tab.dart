@@ -30,6 +30,21 @@ import 'bloc/jobs_bloc.dart';
 /// Try again (C01). The design's steps list and its card under them are not
 /// drawn: they carry new claims that wait for sign-off (plan question
 /// Q-S10). Today's "What you can do" takes the steps' place.
+/// The jobs gate as a full screen, reached from "Bada Bhai se miliye" on
+/// Home and More (Pack 03: there is no Jobs tab). It is the same gate and
+/// hand-off the old tab used, with the shell's app bar above it.
+class JobsScreen extends StatelessWidget {
+  const JobsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(tr(context, 'Bada Bhai', 'बड़ा भाई'))),
+      body: const JobsTab(),
+    );
+  }
+}
+
 class JobsTab extends StatelessWidget {
   const JobsTab({super.key});
 

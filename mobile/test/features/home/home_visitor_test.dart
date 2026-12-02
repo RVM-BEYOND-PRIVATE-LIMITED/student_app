@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,8 @@ import 'package:rvm_student/features/home/student_tab_bar.dart';
 import 'package:rvm_student/features/home/visitor_sections.dart';
 import 'package:rvm_student/features/join/join_screen.dart';
 import 'package:rvm_student/features/linking/already_paid_screen.dart';
+import 'package:rvm_student/features/visitor/free_lessons_screen.dart';
+import 'package:rvm_student/features/visitor/placement_stories_screen.dart';
 import 'package:rvm_student/features/visitor/visitor_quiz_screen.dart';
 import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
@@ -19,12 +22,13 @@ import '../../support/bundled_fonts.dart';
 import '../../support/screen.dart';
 import 'home_harness.dart';
 
-/// student_app #103, step 16: the visitor's Home, the parts with a backend
-/// today. The summary block with the two doors (C10 the light pill, C11 the
-/// fade), N02 free lessons and "Before you join" with N03 (the course quiz)
-/// and N04 (a visit). Each part loads on its own, with a skeleton, an error
-/// with Try again and an empty state, and hides when the server switches
-/// the visitor module off. N01, N05 and N06 are not built.
+/// student_app #103: the visitor's Home. The summary block with the story
+/// circles (N01), the two doors (C10 the light pill, C11 the fade), N02
+/// free lessons, "Before you join" with N03 (the course quiz) and N04 (a
+/// visit), N05 next batches with a seat request, and N06 placement
+/// stories. Each part loads on its own, with a skeleton, an error with Try
+/// again and an empty state, and hides when the server switches its module
+/// or library off.
 void main() {
   setUpAll(loadBundledFonts);
 
@@ -36,6 +40,8 @@ void main() {
     Reply? lectures,
     Reply? quizzes,
     Reply? branches,
+    Reply? batches,
+    Reply? videos,
   }) => {
     lecturesPath:
         lectures ??
@@ -87,6 +93,26 @@ void main() {
           'branches': [
             {'id': 1, 'name': 'Faridabad'},
           ],
+        }),
+    StudentApi.publicBatchesPath:
+        batches ??
+        const Reply.ok({
+          'enabled': false,
+          'version': 0,
+          'built_at': null,
+          'window': null,
+          'items': <Object>[],
+          'families': <Object>[],
+          'demand': <String, Object>{},
+          'totals': null,
+        }),
+    StudentApi.publicVideosPath:
+        videos ??
+        const Reply.ok({
+          'enabled': false,
+          'version': 0,
+          'built_at': null,
+          'videos': <Object>[],
         }),
     StudentApi.placementPromptsPath: const Reply.ok({'prompts': <Object>[]}),
     StudentApi.consentRequestsPath: const Reply.ok({'requests': <Object>[]}),
@@ -217,9 +243,8 @@ void main() {
     });
   });
 
-  testWidgets('nothing without a backend: no story circles, next batches '
-      'or placement stories, no claim, and no call to routes that do not '
-      'exist', (tester) async {
+  testWidgets('the library switches off: no story circles, next batches or '
+      'placement stories, no claim, and no error', (tester) async {
     final adapter = await launchSignedIn(
       tester,
       account: visitor,
@@ -234,10 +259,306 @@ void main() {
     ]) {
       expect(find.text(absent), findsNothing, reason: absent);
     }
-    for (final request in adapter.seen) {
-      expect(request.uri.path, isNot(contains('/public/batches')));
-      expect(request.uri.path, isNot(contains('/public/videos')));
-    }
+    expect(find.byType(StudentSectionError), findsNothing);
+    expect(
+      adapter.seen.where((r) => r.uri.path == StudentApi.publicBatchesPath),
+      isNotEmpty,
+    );
+    expect(
+      adapter.seen.where((r) => r.uri.path == StudentApi.publicVideosPath),
+      isNotEmpty,
+    );
+  });
+
+  group('N05 next batches', () {
+    const realBatch = {
+      'batch_id': 'b1',
+      'projected': false,
+      'family': 'solidworks',
+      'family_name': 'SolidWorks',
+      'centre_id': 1,
+      'centre': 'Faridabad',
+      'start_date': '2026-11-23',
+      'joining_closes': '2026-11-26',
+      'days': [1, 2, 3, 4, 5],
+      'start_time': '11:00',
+      'end_time': '13:00',
+      'mode': 'offline',
+      'created_at': '2026-11-20T06:10:00Z',
+      'is_new': true,
+      'full': false,
+      'filling': true,
+      'seats_left': 2,
+    };
+    const regular = {
+      'batch_id': null,
+      'projected': true,
+      'label': 'Regular timing',
+      'family': 'cnc',
+      'family_name': 'CNC',
+      'centre_id': 1,
+      'centre': 'Faridabad',
+      'start_date': '2026-11-30',
+      'days': [1, 2, 3, 4, 5],
+      'start_time': '10:00',
+      'end_time': '12:00',
+      'mode': 'offline',
+      'is_new': false,
+      'full': false,
+      'filling': false,
+      'seats_left': null,
+    };
+    Reply feed({bool enabled = true}) => Reply.ok({
+      'enabled': enabled,
+      'version': 12,
+      'built_at': '2026-11-25T09:05:00Z',
+      'window': {'from': '2026-11-22', 'to': '2026-12-25'},
+      'items': enabled
+          ? [realBatch, regular]
+          : <Object>[],
+      'families': <Object>[],
+      'demand': <String, Object>{},
+      'totals': null,
+    });
+
+    testWidgets('the website\'s rows and badges, every number from the '
+        'server', (tester) async {
+      await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: replies(batches: feed()),
+      );
+      await scrollTo(tester, find.text('Next batches'));
+      expect(find.text('Next batches'), findsOneWidget);
+      expect(find.text('SolidWorks'), findsOneWidget);
+      expect(find.text('Faridabad'), findsWidgets);
+      expect(find.text('Starts Nov 23, 2026'), findsOneWidget);
+      expect(find.text('Joining closes Nov 26, 2026'), findsOneWidget);
+      expect(
+        find.text('Mon, Tue, Wed, Thu, Fri · 11:00–13:00'),
+        findsOneWidget,
+      );
+      expect(find.text('New'), findsOneWidget);
+      expect(find.text('Filling fast'), findsOneWidget);
+      expect(find.text('Only 2 seats left'), findsOneWidget);
+      // The projected row is the centre's regular timing, with no request.
+      expect(find.text('Regular timing'), findsOneWidget);
+      expect(find.text('CNC'), findsOneWidget);
+      expect(find.text('Request this seat'), findsOneWidget);
+    });
+
+    testWidgets('"Request this seat" sends the seat_request enquiry with the '
+        'batch and the person\'s answers', (tester) async {
+      final answers = replies(batches: feed())
+        ..[StudentApi.publicEnquiriesPath] = const Reply(
+          202,
+          {'id': 'e1', 'status': 'received'},
+        );
+      final adapter = await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: answers,
+      );
+      await scrollTo(tester, find.text('Request this seat'));
+      await tester.tap(find.text('Request this seat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Request this seat'), findsNWidgets(2));
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Asha Verma');
+      await tester.enterText(fields.at(1), '9876543210');
+      await tester.pumpAndSettle();
+
+      final dropdowns = find.byType(DropdownButtonFormField<String>);
+      await tester.tap(dropdowns.at(0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Morning').last);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdowns.at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('This week').last);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdowns.at(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Diploma').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Send request'));
+      await tester.pumpAndSettle();
+      final sent = adapter.seen.lastWhere(
+        (r) => r.uri.path == StudentApi.publicEnquiriesPath,
+      );
+      expect(sent.method, 'POST');
+      final body = sent.options.data is String
+          ? json.decode(sent.options.data as String) as Map<String, dynamic>
+          : sent.options.data as Map<String, dynamic>;
+      expect(body['name'], 'Asha Verma');
+      expect(body['phone'], '9876543210');
+      expect(body['form_type'], 'seat_request');
+      expect(body['source'], 'student_app');
+      expect(body['batch_id'], 'b1');
+      expect(body['location_id'], 1);
+      expect(body['preferred_slot'], 'morning');
+      expect(body['start_when'], 'this_week');
+      expect(body['qualification'], 'diploma');
+      expect(find.text('Request sent. The centre will call you.'), findsOneWidget);
+    });
+
+    testWidgets('closing the form sends nothing', (tester) async {
+      final adapter = await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: replies(batches: feed()),
+      );
+      await scrollTo(tester, find.text('Request this seat'));
+      await tester.tap(find.text('Request this seat'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        adapter.seen.where(
+          (r) =>
+              r.method == 'POST' &&
+              r.uri.path == StudentApi.publicEnquiriesPath,
+        ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('N01 story circles and N06 placement stories', () {
+    const stories = {
+      'enabled': true,
+      'version': 3,
+      'built_at': '2026-11-25T10:20:00Z',
+      'videos': [
+        {
+          'id': 'v1',
+          'platform': 'youtube',
+          'video_id': 'abc',
+          'is_short': true,
+          'title': 'From ITI to CNC programmer',
+          'caption': null,
+          'poster_url': null,
+          'url': 'https://www.youtube.com/shorts/abc',
+          'embed_url': 'https://www.youtube-nocookie.com/embed/abc',
+          'tags': ['story'],
+          'families': ['cnc'],
+          'centre_ids': [1],
+          'pinned': true,
+        },
+        {
+          'id': 'v2',
+          'platform': 'youtube',
+          'video_id': 'def',
+          'is_short': true,
+          'title': 'Pune workshop tour',
+          'caption': null,
+          'poster_url': null,
+          'url': 'https://www.youtube.com/shorts/def',
+          'embed_url': 'https://www.youtube-nocookie.com/embed/def',
+          'tags': ['story'],
+          'families': ['solidworks'],
+          'centre_ids': [2],
+          'pinned': false,
+        },
+        {
+          'id': 'v3',
+          'platform': 'youtube',
+          'video_id': 'ghi',
+          'is_short': true,
+          'title': 'Placed at a CNC shop',
+          'caption': 'A real story',
+          'poster_url': null,
+          'url': 'https://www.youtube.com/shorts/ghi',
+          'embed_url': 'https://www.youtube-nocookie.com/embed/ghi',
+          'tags': ['placement'],
+          'families': ['cnc'],
+          'centre_ids': [1],
+          'pinned': false,
+        },
+        {
+          'id': 'v4',
+          'platform': 'youtube',
+          'video_id': 'jkl',
+          'is_short': true,
+          'title': 'From the floor to the office',
+          'caption': null,
+          'poster_url': null,
+          'url': 'https://www.youtube.com/shorts/jkl',
+          'embed_url': 'https://www.youtube-nocookie.com/embed/jkl',
+          'tags': ['placement'],
+          'families': ['cnc'],
+          'centre_ids': [2],
+          'pinned': false,
+        },
+      ],
+    };
+    const twoBranches = Reply.ok({
+      'branches': [
+        {'id': 1, 'name': 'Faridabad'},
+        {'id': 2, 'name': 'Pune'},
+        {'id': 3, 'name': 'Lucknow'},
+      ],
+    });
+
+    testWidgets('a story circle per centre with a video, and only those '
+        'centres', (tester) async {
+      await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: replies(branches: twoBranches, videos: const Reply.ok(stories)),
+      );
+      expect(inHero(find.text('Faridabad')), findsOneWidget);
+      expect(inHero(find.text('Pune')), findsOneWidget);
+      // Lucknow has no video: no circle.
+      expect(inHero(find.text('Lucknow')), findsNothing);
+      await tester.tap(inHero(find.text('Pune')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('N06 shows the placement videos, and See all opens the '
+        'rest', (tester) async {
+      await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: replies(branches: twoBranches, videos: const Reply.ok(stories)),
+      );
+      await scrollTo(tester, find.text('Placement stories'));
+      expect(find.text('Placement stories'), findsOneWidget);
+      expect(find.text('See all'), findsOneWidget);
+      expect(find.text('Placed at a CNC shop'), findsOneWidget);
+      expect(find.text('From the floor to the office'), findsOneWidget);
+      // A story that is not a placement is not in N06.
+      expect(find.text('From ITI to CNC programmer'), findsNothing);
+      await tester.tap(find.text('See all'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlacementStoriesScreen), findsOneWidget);
+      expect(find.text('Placed at a CNC shop'), findsOneWidget);
+      expect(find.text('From the floor to the office'), findsOneWidget);
+    });
+
+    testWidgets('the stories library switched off hides both parts', (
+      tester,
+    ) async {
+      await launchSignedIn(
+        tester,
+        account: visitor,
+        replies: replies(
+          branches: twoBranches,
+          videos: const Reply.ok({
+            'enabled': false,
+            'version': 0,
+            'built_at': null,
+            'videos': <Object>[],
+          }),
+        ),
+      );
+      await scrollTo(tester, find.text('Explore'));
+      expect(inHero(find.text('Faridabad')), findsNothing);
+      expect(find.text('Placement stories'), findsNothing);
+      expect(find.text('See all'), findsNothing);
+    });
   });
 
   group('N02 free lessons', () {
@@ -277,6 +598,21 @@ void main() {
       await scrollTo(tester, inLessons(find.text('AutoCAD basics')));
       expect(
         inLessons(find.text('AutoCAD · 20 min · Watched')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('All lessons opens the pack free-lessons screen: its topic '
+        'chips, the lessons and Book a free demo class', (tester) async {
+      await launchSignedIn(tester, account: visitor, replies: replies());
+      await scrollTo(tester, find.text('All lessons'));
+      await tester.tap(find.text('All lessons'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FreeLessonsScreen), findsOneWidget);
+      expect(find.text('All'), findsOneWidget);
+      expect(find.text('CNC'), findsWidgets);
+      expect(
+        find.widgetWithText(StudentFadeButton, 'Book a free demo class'),
         findsOneWidget,
       );
     });

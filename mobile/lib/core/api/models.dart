@@ -296,6 +296,234 @@ class Branch {
   }
 }
 
+/// `GET /v1/public/batches`: the batches people can still join, with the
+/// website's badges. [enabled] false means the `website_batches` switch is
+/// off: hide the section rather than show an empty or error state. Every
+/// number and flag is the server's; the app computes nothing.
+class PublicBatchFeed {
+  const PublicBatchFeed({
+    required this.enabled,
+    required this.version,
+    required this.items,
+    required this.families,
+  });
+
+  factory PublicBatchFeed.fromJson(Map<String, dynamic> json) =>
+      PublicBatchFeed(
+        enabled: asBool(json['enabled']),
+        version: asInt(json['version']),
+        items: [
+          for (final row in asList(json['items']))
+            PublicBatch.fromJson(asMap(row)),
+        ],
+        families: [
+          for (final row in asList(json['families']))
+            PublicBatchFamily.fromJson(asMap(row)),
+        ],
+      );
+
+  final bool enabled;
+  final int version;
+  final List<PublicBatch> items;
+  final List<PublicBatchFamily> families;
+}
+
+/// One row of `GET /v1/public/batches`. [projected] is a centre's regular
+/// weekly timing for a week with no batch yet: it has [label] and no batch
+/// id, seat count or demand badge.
+class PublicBatch {
+  const PublicBatch({
+    required this.batchId,
+    required this.projected,
+    required this.label,
+    required this.family,
+    required this.familyName,
+    required this.centreId,
+    required this.centre,
+    required this.startDate,
+    required this.joiningCloses,
+    required this.days,
+    required this.startTime,
+    required this.endTime,
+    required this.mode,
+    required this.isNew,
+    required this.full,
+    required this.filling,
+    required this.seatsLeft,
+  });
+
+  factory PublicBatch.fromJson(Map<String, dynamic> json) => PublicBatch(
+    batchId: asStringOrNull(json['batch_id']),
+    projected: asBool(json['projected']),
+    label: asStringOrNull(json['label']),
+    family: asString(json['family']),
+    familyName: asString(json['family_name']),
+    centreId: asInt(json['centre_id']),
+    centre: asStringOrNull(json['centre']),
+    startDate: _dateOnly(json['start_date']),
+    joiningCloses: _dateOnly(json['joining_closes']),
+    days: [
+      for (final day in asList(json['days']))
+        if (day is num) day.toInt(),
+    ],
+    startTime: asStringOrNull(json['start_time']),
+    endTime: asStringOrNull(json['end_time']),
+    mode: asString(json['mode']),
+    isNew: asBool(json['is_new']),
+    full: asBool(json['full']),
+    filling: asBool(json['filling']),
+    seatsLeft: json['seats_left'] is num ? asInt(json['seats_left']) : null,
+  );
+
+  final String? batchId;
+  final bool projected;
+  final String? label;
+  final String family;
+  final String familyName;
+  final int centreId;
+  final String? centre;
+  final DateTime? startDate;
+  final DateTime? joiningCloses;
+  final List<int> days;
+  final String? startTime;
+  final String? endTime;
+  final String mode;
+
+  /// The batch was created in the last few days (the server's flag).
+  final bool isNew;
+  final bool full;
+
+  /// At least half the seats are taken (the server's setting).
+  final bool filling;
+
+  /// Only at three or fewer free seats; null otherwise.
+  final int? seatsLeft;
+
+  /// A batch a person can ask for a seat in. A regular timing is a plan,
+  /// not a batch, so it carries no id for the enquiry.
+  bool get requestable => batchId != null && !projected;
+}
+
+class PublicBatchFamily {
+  const PublicBatchFamily({
+    required this.slug,
+    required this.name,
+    required this.defaultCourseId,
+  });
+
+  factory PublicBatchFamily.fromJson(Map<String, dynamic> json) =>
+      PublicBatchFamily(
+        slug: asString(json['slug']),
+        name: asString(json['name']),
+        defaultCourseId: asStringOrNull(json['default_course_id']),
+      );
+
+  final String slug;
+  final String name;
+  final String? defaultCourseId;
+}
+
+/// `GET /v1/public/videos`: the website's video library. [enabled] false
+/// means the `website_content` switch is off: hide the sections.
+class PublicVideoFeed {
+  const PublicVideoFeed({
+    required this.enabled,
+    required this.version,
+    required this.videos,
+  });
+
+  factory PublicVideoFeed.fromJson(Map<String, dynamic> json) =>
+      PublicVideoFeed(
+        enabled: asBool(json['enabled']),
+        version: asInt(json['version']),
+        videos: [
+          for (final row in asList(json['videos']))
+            PublicVideo.fromJson(asMap(row)),
+        ],
+      );
+
+  final bool enabled;
+  final int version;
+  final List<PublicVideo> videos;
+}
+
+/// One video of `GET /v1/public/videos`. [url] is where it plays (YouTube,
+/// a Short or an Instagram reel); [embedUrl] is the player to embed.
+class PublicVideo {
+  const PublicVideo({
+    required this.id,
+    required this.platform,
+    required this.videoId,
+    required this.isShort,
+    required this.title,
+    required this.caption,
+    required this.posterUrl,
+    required this.url,
+    required this.embedUrl,
+    required this.tags,
+    required this.families,
+    required this.centreIds,
+    required this.pinned,
+  });
+
+  factory PublicVideo.fromJson(Map<String, dynamic> json) => PublicVideo(
+    id: asString(json['id']),
+    platform: asString(json['platform']),
+    videoId: asString(json['video_id']),
+    isShort: asBool(json['is_short']),
+    title: asString(json['title']),
+    caption: asStringOrNull(json['caption']),
+    posterUrl: asStringOrNull(json['poster_url']),
+    url: asString(json['url']),
+    embedUrl: asString(json['embed_url']),
+    tags: [
+      for (final tag in asList(json['tags']))
+        if (tag is String) tag,
+    ],
+    families: [
+      for (final family in asList(json['families']))
+        if (family is String) family,
+    ],
+    centreIds: [
+      for (final centre in asList(json['centre_ids']))
+        if (centre is num) centre.toInt(),
+    ],
+    pinned: asBool(json['pinned']),
+  );
+
+  final String id;
+  final String platform;
+  final String videoId;
+  final bool isShort;
+  final String title;
+  final String? caption;
+  final String? posterUrl;
+  final String url;
+  final String embedUrl;
+  final List<String> tags;
+  final List<String> families;
+  final List<int> centreIds;
+  final bool pinned;
+
+  bool get isPlacement => tags.contains('placement');
+
+  Uri? get uri => Uri.tryParse(url);
+}
+
+/// A date the contract sends as `yyyy-mm-dd` (no time and no zone). Read
+/// as UTC midnight, so showing it in IST keeps the same day whatever
+/// timezone the phone is set to.
+DateTime? _dateOnly(Object? value) {
+  if (value is! String) return null;
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(value.trim());
+  if (match == null) return null;
+  return DateTime.utc(
+    int.parse(match.group(1)!),
+    int.parse(match.group(2)!),
+    int.parse(match.group(3)!),
+  );
+}
+
 /// `POST /v1/me/link/auto` and `/v1/me/link/request`.
 class LinkResult {
   const LinkResult({required this.state, required this.account});
@@ -334,10 +562,14 @@ class Admission {
     required this.totalPaidPaise,
     required this.remainingDuePaise,
     required this.plan,
+    this.dateOfAdmission,
+    this.email,
+    this.batch,
   });
 
   factory Admission.fromJson(Map<String, dynamic> json) {
     final branch = asMap(json['branch']);
+    final rawBatch = json['batch'];
     return Admission(
       admissionNumber: asString(json['admission_number']),
       name: asString(json['name']),
@@ -354,6 +586,13 @@ class Admission {
         for (final row in asList(json['plan']))
           Installment.fromJson(asMap(row)),
       ],
+      // Contract 0.42.0. A missing or null value stays null: the app never
+      // invents an admission date, an email or a batch.
+      dateOfAdmission: _dateOnly(json['date_of_admission']),
+      email: asStringOrNull(json['email']),
+      batch: rawBatch is Map<String, dynamic>
+          ? AdmissionBatch.fromJson(rawBatch)
+          : null,
     );
   }
 
@@ -368,7 +607,40 @@ class Admission {
   final int remainingDuePaise;
   final List<Installment> plan;
 
+  /// The day the admission was made (0.42.0), null when the Scheduler has
+  /// no date on it.
+  final DateTime? dateOfAdmission;
+
+  /// The registration email (0.42.0); null for a centre-made or old-portal
+  /// admission with no registration.
+  final String? email;
+
+  /// The student's batch (0.42.0), null when the admission has none.
+  final AdmissionBatch? batch;
+
   bool get figuresAreLegacy => paidFigures == 'legacy';
+}
+
+/// The batch on an [Admission] (contract 0.42.0).
+class AdmissionBatch {
+  const AdmissionBatch({
+    required this.id,
+    required this.name,
+    required this.startDate,
+    required this.endDate,
+  });
+
+  factory AdmissionBatch.fromJson(Map<String, dynamic> json) => AdmissionBatch(
+    id: asString(json['id']),
+    name: asString(json['name']),
+    startDate: _dateOnly(json['start_date']),
+    endDate: _dateOnly(json['end_date']),
+  );
+
+  final String id;
+  final String name;
+  final DateTime? startDate;
+  final DateTime? endDate;
 }
 
 class Installment {
@@ -618,6 +890,12 @@ class TodayClass {
     required this.endTime,
     required this.facultyName,
     required this.courses,
+    this.batchName,
+    this.mode,
+    this.canJoin = false,
+    this.joinReason,
+    this.joinLink,
+    this.startsInMin,
   });
 
   factory TodayClass.fromJson(Map<String, dynamic> json) => TodayClass(
@@ -627,6 +905,14 @@ class TodayClass {
     endTime: asString(json['end_time']),
     facultyName: asStringOrNull(json['faculty_name']),
     courses: [for (final course in asList(json['courses'])) '$course'],
+    batchName: asStringOrNull(json['batch_name']),
+    mode: asStringOrNull(json['mode']),
+    canJoin: asBool(json['can_join']),
+    joinReason: asStringOrNull(json['join_reason']),
+    joinLink: asStringOrNull(json['join_link']),
+    startsInMin: json['starts_in_min'] is num
+        ? asInt(json['starts_in_min'])
+        : null,
   );
 
   final String date;
@@ -635,6 +921,25 @@ class TodayClass {
   final String endTime;
   final String? facultyName;
   final List<String> courses;
+
+  /// Contract 0.42.0: the batch's name, the mode, whether Join on Meet may
+  /// be used now (and why not, when it may not), the Meet link and the
+  /// minutes to the start. Each is null when the server does not send it.
+  final String? batchName;
+  final String? mode;
+  final bool canJoin;
+  final String? joinReason;
+  final String? joinLink;
+  final int? startsInMin;
+
+  /// The link only when the server allows joining; a reason is never
+  /// turned into a link on the phone.
+  Uri? get joinUri {
+    if (!canJoin) return null;
+    final link = joinLink;
+    if (link == null || link.trim().isEmpty) return null;
+    return Uri.tryParse(link);
+  }
 }
 
 class FeeHold {
@@ -722,17 +1027,34 @@ class JoiningCourse {
     required this.id,
     required this.name,
     required this.pricePaise,
+    this.shortName,
+    this.family,
+    this.familyName,
   });
 
   factory JoiningCourse.fromJson(Map<String, dynamic> json) => JoiningCourse(
     id: asString(json['id']),
     name: asString(json['name']),
     pricePaise: asInt(json['price_paise']),
+    shortName: asStringOrNull(json['short_name']),
+    family: asStringOrNull(json['family']),
+    familyName: asStringOrNull(json['family_name']),
   );
 
   final String id;
   final String name;
   final int pricePaise;
+
+  /// Contract 0.42.0: a short label (null means use [name]), and the
+  /// course family's slug and name (null when the course is in no family).
+  final String? shortName;
+  final String? family;
+  final String? familyName;
+
+  String get label {
+    final short = shortName?.trim();
+    return short == null || short.isEmpty ? name : short;
+  }
 }
 
 /// `/v1/undertaking/current`.
@@ -1050,4 +1372,242 @@ class PaymentOrderCreated {
   final String status;
 
   bool get isDryRun => mode == 'dry_run';
+}
+
+/// One course of `GET /v1/public/courses` (contract 0.42.0): its name and
+/// short label, price, the course family, and the next batches. A missing
+/// short name means use [name]; a missing family leaves the course out of
+/// the family chips rather than guessing one.
+class PublicCourse {
+  const PublicCourse({
+    required this.id,
+    required this.name,
+    required this.pricePaise,
+    required this.shortName,
+    required this.summary,
+    required this.duration,
+    required this.family,
+    required this.familyName,
+    required this.nextBatches,
+  });
+
+  factory PublicCourse.fromJson(Map<String, dynamic> json) => PublicCourse(
+    id: asString(json['id']),
+    name: asString(json['name']),
+    pricePaise: asInt(json['price_paise']),
+    shortName: asStringOrNull(json['short_name']),
+    summary: asStringOrNull(json['summary']),
+    duration: asStringOrNull(json['duration']),
+    family: asStringOrNull(json['family']),
+    familyName: asStringOrNull(json['family_name']),
+    nextBatches: [
+      for (final row in asList(json['next_batches']))
+        PublicCourseBatch.fromJson(asMap(row)),
+    ],
+  );
+
+  final String id;
+  final String name;
+  final int pricePaise;
+  final String? shortName;
+  final String? summary;
+  final String? duration;
+  final String? family;
+  final String? familyName;
+  final List<PublicCourseBatch> nextBatches;
+
+  String get label {
+    final short = shortName?.trim();
+    return short == null || short.isEmpty ? name : short;
+  }
+
+  /// The family shown on a chip: its name when the server sends one, else
+  /// its slug. Null when the course is in no family.
+  String? get familyLabel {
+    final name = familyName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    final slug = family?.trim();
+    return slug == null || slug.isEmpty ? null : slug;
+  }
+}
+
+class PublicCourseBatch {
+  const PublicCourseBatch({
+    required this.branch,
+    required this.startDate,
+    required this.days,
+    required this.startTime,
+    required this.endTime,
+  });
+
+  factory PublicCourseBatch.fromJson(Map<String, dynamic> json) =>
+      PublicCourseBatch(
+        branch: asStringOrNull(json['branch']),
+        startDate: asStringOrNull(json['start_date']),
+        days: [
+          for (final day in asList(json['days']))
+            if (day is num) day.toInt(),
+        ],
+        startTime: asStringOrNull(json['start_time']),
+        endTime: asStringOrNull(json['end_time']),
+      );
+
+  final String? branch;
+  final String? startDate;
+  final List<int> days;
+  final String? startTime;
+  final String? endTime;
+}
+
+/// `GET /v1/me/coins` (contract 0.42.0): the balance and level, the streak
+/// and the ledger. Every value is the server's; a missing part is null and
+/// the screen leaves it out rather than inventing a number.
+class CoinSummary {
+  const CoinSummary({
+    required this.balance,
+    required this.level,
+    required this.levelName,
+    required this.nextLevelPoints,
+    required this.streak,
+    required this.ledger,
+  });
+
+  factory CoinSummary.fromJson(Map<String, dynamic> json) {
+    final rawStreak = json['streak'];
+    return CoinSummary(
+      balance: asInt(json['balance']),
+      level: asInt(json['level'], 1),
+      levelName: asString(json['level_name']),
+      nextLevelPoints: json['next_level_points'] is num
+          ? asInt(json['next_level_points'])
+          : null,
+      streak: rawStreak is Map<String, dynamic>
+          ? CoinStreak.fromJson(rawStreak)
+          : null,
+      ledger: [
+        for (final row in asList(json['ledger']))
+          CoinLedgerEntry.fromJson(asMap(row)),
+      ],
+    );
+  }
+
+  final int balance;
+  final int level;
+  final String levelName;
+  final int? nextLevelPoints;
+  final CoinStreak? streak;
+  final List<CoinLedgerEntry> ledger;
+}
+
+class CoinStreak {
+  const CoinStreak({
+    required this.days,
+    required this.todayAnswered,
+    required this.todayCorrect,
+  });
+
+  factory CoinStreak.fromJson(Map<String, dynamic> json) => CoinStreak(
+    days: asInt(json['days']),
+    todayAnswered: asBool(json['today_answered']),
+    todayCorrect: asBool(json['today_correct']),
+  );
+
+  final int days;
+  final bool todayAnswered;
+  final bool todayCorrect;
+}
+
+class CoinLedgerEntry {
+  const CoinLedgerEntry({
+    required this.id,
+    required this.reason,
+    required this.points,
+    required this.createdAt,
+  });
+
+  factory CoinLedgerEntry.fromJson(Map<String, dynamic> json) =>
+      CoinLedgerEntry(
+        id: asString(json['id']),
+        reason: asString(json['reason']),
+        points: asInt(json['points']),
+        createdAt: asDateOrNull(json['created_at']),
+      );
+
+  final String id;
+  final String reason;
+  final int points;
+  final DateTime? createdAt;
+}
+
+/// `GET /v1/me/leaderboard` (contract 0.42.0): the week in the student's
+/// batch, the top rows and the student's own rank when the server sends it.
+class Leaderboard {
+  const Leaderboard({
+    required this.weekStart,
+    required this.batch,
+    required this.rows,
+    required this.me,
+  });
+
+  factory Leaderboard.fromJson(Map<String, dynamic> json) {
+    final rawBatch = json['batch'];
+    final rawMe = json['me'];
+    return Leaderboard(
+      weekStart: _dateOnly(json['week_start']),
+      batch: rawBatch is Map<String, dynamic>
+          ? LeaderboardBatch.fromJson(rawBatch)
+          : null,
+      rows: [
+        for (final row in asList(json['rows']))
+          LeaderboardRow.fromJson(asMap(row)),
+      ],
+      me: rawMe is Map<String, dynamic> ? LeaderboardMe.fromJson(rawMe) : null,
+    );
+  }
+
+  final DateTime? weekStart;
+  final LeaderboardBatch? batch;
+  final List<LeaderboardRow> rows;
+  final LeaderboardMe? me;
+}
+
+class LeaderboardBatch {
+  const LeaderboardBatch({required this.id, required this.name});
+
+  factory LeaderboardBatch.fromJson(Map<String, dynamic> json) =>
+      LeaderboardBatch(id: asString(json['id']), name: asString(json['name']));
+
+  final String id;
+  final String name;
+}
+
+class LeaderboardRow {
+  const LeaderboardRow({
+    required this.rank,
+    required this.name,
+    required this.points,
+    required this.isMe,
+  });
+
+  factory LeaderboardRow.fromJson(Map<String, dynamic> json) => LeaderboardRow(
+    rank: asInt(json['rank']),
+    name: asString(json['name']),
+    points: asInt(json['points']),
+    isMe: asBool(json['is_me']),
+  );
+
+  final int rank;
+  final String name;
+  final int points;
+  final bool isMe;
+}
+
+class LeaderboardMe {
+  const LeaderboardMe({required this.rank, required this.points});
+
+  factory LeaderboardMe.fromJson(Map<String, dynamic> json) =>
+      LeaderboardMe(rank: asInt(json['rank']), points: asInt(json['points']));
+
+  final int rank;
+  final int points;
 }

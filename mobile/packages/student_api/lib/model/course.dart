@@ -15,37 +15,69 @@ class Course {
   Course({
     required this.id,
     required this.name,
+    required this.shortName,
     required this.pricePaise,
+    required this.family,
+    required this.familyName,
   });
 
   String id;
 
   String name;
 
+  /// A short label for the long-course card; null means use name.
+  String? shortName;
+
   /// Minimum value: 0
   int pricePaise;
+
+  /// The course family slug (0.42.0), null when the course is in no family.
+  String? family;
+
+  String? familyName;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is Course &&
     other.id == id &&
     other.name == name &&
-    other.pricePaise == pricePaise;
+    other.shortName == shortName &&
+    other.pricePaise == pricePaise &&
+    other.family == family &&
+    other.familyName == familyName;
 
   @override
   int get hashCode =>
     // ignore: unnecessary_parenthesis
     (id.hashCode) +
     (name.hashCode) +
-    (pricePaise.hashCode);
+    (shortName == null ? 0 : shortName!.hashCode) +
+    (pricePaise.hashCode) +
+    (family == null ? 0 : family!.hashCode) +
+    (familyName == null ? 0 : familyName!.hashCode);
 
   @override
-  String toString() => 'Course[id=$id, name=$name, pricePaise=$pricePaise]';
+  String toString() => 'Course[id=$id, name=$name, shortName=$shortName, pricePaise=$pricePaise, family=$family, familyName=$familyName]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'id'] = this.id;
       json[r'name'] = this.name;
+    if (this.shortName != null) {
+      json[r'short_name'] = this.shortName;
+    } else {
+      json[r'short_name'] = null;
+    }
       json[r'price_paise'] = this.pricePaise;
+    if (this.family != null) {
+      json[r'family'] = this.family;
+    } else {
+      json[r'family'] = null;
+    }
+    if (this.familyName != null) {
+      json[r'family_name'] = this.familyName;
+    } else {
+      json[r'family_name'] = null;
+    }
     return json;
   }
 
@@ -64,15 +96,21 @@ class Course {
         assert(json[r'id'] != null, 'Required key "Course[id]" has a null value in JSON.');
         assert(json.containsKey(r'name'), 'Required key "Course[name]" is missing from JSON.');
         assert(json[r'name'] != null, 'Required key "Course[name]" has a null value in JSON.');
+        assert(json.containsKey(r'short_name'), 'Required key "Course[short_name]" is missing from JSON.');
         assert(json.containsKey(r'price_paise'), 'Required key "Course[price_paise]" is missing from JSON.');
         assert(json[r'price_paise'] != null, 'Required key "Course[price_paise]" has a null value in JSON.');
+        assert(json.containsKey(r'family'), 'Required key "Course[family]" is missing from JSON.');
+        assert(json.containsKey(r'family_name'), 'Required key "Course[family_name]" is missing from JSON.');
         return true;
       }());
 
       return Course(
         id: mapValueOfType<String>(json, r'id')!,
         name: mapValueOfType<String>(json, r'name')!,
+        shortName: mapValueOfType<String>(json, r'short_name'),
         pricePaise: mapValueOfType<int>(json, r'price_paise')!,
+        family: mapValueOfType<String>(json, r'family'),
+        familyName: mapValueOfType<String>(json, r'family_name'),
       );
     }
     return null;
@@ -122,7 +160,10 @@ class Course {
   static const requiredKeys = <String>{
     'id',
     'name',
+    'short_name',
     'price_paise',
+    'family',
+    'family_name',
   };
 }
 

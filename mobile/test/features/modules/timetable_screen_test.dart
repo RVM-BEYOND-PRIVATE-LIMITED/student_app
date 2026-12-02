@@ -57,9 +57,15 @@ const _practice = {
   ],
 };
 
-ModuleApi _api({ModuleReply? timetable, ModuleReply? practice}) => ModuleApi({
+ModuleApi _api({
+  ModuleReply? timetable,
+  ModuleReply? practice,
+  ModuleReply? online,
+}) => ModuleApi({
   _timetablePath: timetable ?? const ModuleReply.ok(_timetable),
   _practicePath: practice ?? const ModuleReply.ok(_practice),
+  '/v1/me/online-classes':
+      online ?? const ModuleReply.ok({'classes': <Object>[]}),
 });
 
 /// student_app #102, the timetable's rvm-ds@1 template pass: each class as
@@ -80,6 +86,7 @@ void main() {
       '02/12/2026 · 10:00–12:00',
       '02/12/2026 · 14:00–17:00',
       '03/12/2026 · 10:00–13:00',
+      'Quiz of the day',
     ]);
     expect(rows.first.lines, ['Ravi Kumar', 'AutoCAD, SolidWorks']);
     expect(rows[1].lines, ['AutoCAD']);
@@ -108,6 +115,36 @@ void main() {
     await tester.tap(find.text('Call'));
     await tester.pumpAndSettle();
     expect(calls, ['tel:0000000001']);
+  });
+
+  testWidgets('the Now card joins the online class that can be joined', (
+    tester,
+  ) async {
+    await openModule(
+      tester,
+      const TimetableScreen(),
+      _api(
+        online: const ModuleReply.ok({
+          'classes': [
+            {
+              'id': 'o1',
+              'batch_id': 'b1',
+              'batch_name': 'CAD Mon-Wed-Fri',
+              'date': '2026-12-01',
+              'start': '10:00',
+              'end': '12:00',
+              'status': 'scheduled',
+              'can_join': true,
+              'reason': null,
+              'link': 'https://meet.example.org/abc-defg-hij',
+            },
+          ],
+        }),
+      ),
+    );
+    expect(find.text('Now'), findsOneWidget);
+    expect(find.text('CAD Mon-Wed-Fri'), findsOneWidget);
+    expect(find.text('Join on Meet'), findsOneWidget);
   });
 
   testWidgets('a pull that starts on the blank space under one class reads '

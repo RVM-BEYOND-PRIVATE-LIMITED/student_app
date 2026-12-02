@@ -109,7 +109,9 @@ Future<void> _payAndAccept(
   String pay = 'Pay',
   String go = 'Continue',
 }) async {
-  await tester.tap(find.text(pay));
+  await tester.ensureVisible(find.text(pay).first);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(pay).first);
   await tester.pumpAndSettle();
   await tester.tap(find.byType(StudentCheckRow));
   await tester.pumpAndSettle();
@@ -123,12 +125,17 @@ void main() {
   ) async {
     final api = await _open(tester, _FakeApi());
 
-    await tester.tap(find.text('Pay'));
+    await tester.ensureVisible(find.text('Pay').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay').first);
     await tester.pumpAndSettle();
     expect(api.termsReads, 1);
     expect(find.text('Server terms, version 4.'), findsOneWidget);
     expect(
-      find.textContaining('non-refundable and non-transferable'),
+      find.descendant(
+        of: find.byType(ModuleDialog),
+        matching: find.textContaining('non-refundable and non-transferable'),
+      ),
       findsNothing,
     );
 
@@ -158,7 +165,9 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Pay'));
+    await tester.ensureVisible(find.text('Pay').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay').first);
     await tester.pumpAndSettle();
 
     expect(
@@ -178,7 +187,9 @@ void main() {
       _FakeApi(termsFailure: const NoConnectionFailure()),
     );
 
-    await tester.tap(find.text('Pay'));
+    await tester.ensureVisible(find.text('Pay').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay').first);
     await tester.pumpAndSettle();
 
     expect(find.byType(ModuleDialog), findsNothing);
@@ -214,7 +225,9 @@ void main() {
     api.terms = _terms(5, 'New terms, version 5.');
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pay'));
+    await tester.ensureVisible(find.text('Pay').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay').first);
     await tester.pumpAndSettle();
     expect(api.termsReads, 2);
     expect(find.text('New terms, version 5.'), findsOneWidget);

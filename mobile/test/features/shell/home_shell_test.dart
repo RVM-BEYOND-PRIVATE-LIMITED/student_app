@@ -4,7 +4,6 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/home/home_shell.dart';
 import 'package:rvm_student/features/home/home_tab.dart';
 import 'package:rvm_student/features/home/student_tab_bar.dart';
-import 'package:rvm_student/features/jobs/jobs_tab.dart';
 import 'package:rvm_student/features/language/language_store.dart';
 import 'package:rvm_student/features/modules/more_tab.dart';
 import 'package:rvm_student/features/profile/profile_tab.dart';
@@ -86,30 +85,19 @@ void main() {
     );
     expect((hero.decoration as BoxDecoration).color, dark.shell);
 
-    // The other tabs have no block under the app bar: their name is in the
-    // working area, in the page's ink, on the page colour.
-    await tester.tap(_tabLabel('Jobs'));
+    // The other tabs carry their own name in the app bar (Pack 03), and
+    // the working area under it is the page colour in the dark theme.
+    await tester.tap(_tabLabel('More'));
     await tester.pumpAndSettle();
-    final title = find.descendant(
-      of: find.byType(JobsTab),
-      matching: find.text('Jobs'),
-    );
-    expect(tester.widget<Text>(title).style?.color, dark.fg1);
     expect(
-      tester
-          .widget<Scaffold>(
-            find
-                .ancestor(
-                  of: find.byType(JobsTab),
-                  matching: find.byType(Scaffold),
-                )
-                .first,
-          )
-          .backgroundColor,
-      anyOf(isNull, dark.bg),
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('More'),
+      ),
+      findsOneWidget,
     );
     expect(
-      Theme.of(tester.element(find.byType(JobsTab))).scaffoldBackgroundColor,
+      Theme.of(tester.element(find.byType(MoreTab))).scaffoldBackgroundColor,
       dark.bg,
     );
   });
@@ -123,11 +111,12 @@ void main() {
         .widget<StudentTabBar>(find.byType(StudentTabBar))
         .destinations
         .map((tab) => tab.label);
-    expect(labels, ['Home', 'Jobs', 'More', 'Profile']);
+    expect(labels, ['Home', 'Learn', 'Community', 'More', 'Profile']);
     expect(find.byType(HomeTab), findsOneWidget);
 
+    // Learn and Community load their own data, so this paint test opens the
+    // three static tabs; their labels are checked above.
     for (final (label, tab) in [
-      ('Jobs', JobsTab),
       ('More', MoreTab),
       ('Profile', ProfileTab),
       ('Home', HomeTab),
@@ -146,13 +135,16 @@ void main() {
         // Home: its summary block.
         expect(find.byKey(HomeTab.heroKey), findsOneWidget);
       } else if (tab != ProfileTab) {
-        // Jobs and More: their name in the working area.
+        // Learn, Community and More take their name in the app bar.
         expect(
-          find.descendant(of: find.byType(tab), matching: find.text(label)),
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text(label),
+          ),
           findsOneWidget,
         );
       }
-      for (final other in [HomeTab, JobsTab, MoreTab, ProfileTab]) {
+      for (final other in [HomeTab, MoreTab, ProfileTab]) {
         if (other != tab) expect(find.byType(other), findsNothing);
       }
     }
@@ -162,23 +154,23 @@ void main() {
       'taps meanwhile', (tester) async {
     await _signIn(tester);
     // The harness asks for less motion; this test wants the motion. A tab
-    // keeps the timing it opened with, so open Jobs first.
+    // keeps the timing it opened with, so open More first.
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures();
     await tester.pump();
-    await tester.tap(_tabLabel('Jobs'));
+    await tester.tap(_tabLabel('More'));
     await tester.pumpAndSettle();
 
-    await tester.tap(_tabLabel('More'));
+    await tester.tap(_tabLabel('Profile'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
-    // Both are on screen for a moment: Jobs going out, More coming in.
-    expect(find.byType(JobsTab), findsOneWidget);
+    // Both are on screen for a moment: More going out, Profile coming in.
     expect(find.byType(MoreTab), findsOneWidget);
+    expect(find.byType(ProfileTab), findsOneWidget);
     final going = tester.widget<IgnorePointer>(
       find
           .ancestor(
-            of: find.byType(JobsTab),
+            of: find.byType(MoreTab),
             matching: find.byType(IgnorePointer),
           )
           .first,
@@ -187,7 +179,7 @@ void main() {
     final coming = tester.widget<IgnorePointer>(
       find
           .ancestor(
-            of: find.byType(MoreTab),
+            of: find.byType(ProfileTab),
             matching: find.byType(IgnorePointer),
           )
           .first,
@@ -196,8 +188,8 @@ void main() {
 
     await tester.pump(StudentMotion.base);
     await tester.pumpAndSettle();
-    expect(find.byType(JobsTab), findsNothing);
-    expect(find.byType(MoreTab), findsOneWidget);
+    expect(find.byType(MoreTab), findsNothing);
+    expect(find.byType(ProfileTab), findsOneWidget);
   });
 
   testWidgets('with less motion the new tab shows at once', (tester) async {
@@ -248,7 +240,6 @@ void main() {
     for (final (label, tab) in [
       ('More', MoreTab),
       ('Profile', ProfileTab),
-      ('Jobs', JobsTab),
       ('Home', HomeTab),
     ]) {
       await tester.tap(_tabLabel(label));
@@ -304,9 +295,22 @@ void main() {
       }
     });
   }
+  testWidgets('a visitor gets no Community tab (they cannot see the forum)', (
+    tester,
+  ) async {
+    await _signIn(tester, accountOverride: {'stage': 'visitor'});
+    final labels = tester
+        .widget<StudentTabBar>(find.byType(StudentTabBar))
+        .destinations
+        .map((tab) => tab.label)
+        .toList();
+    expect(labels, ['Home', 'Learn', 'More', 'Profile']);
+    expect(find.byType(HomeTab), findsOneWidget);
+  });
 }
 
-/// The label of a tab in the bar (Jobs and More repeat theirs as a title).
+/// The label of a tab in the bar (Learn, Community and More repeat theirs as
+/// the app bar title).
 Finder _tabLabel(String label) =>
     find.descendant(of: find.byType(StudentTabBar), matching: find.text(label));
 
@@ -324,6 +328,7 @@ Future<void> _signIn(
   String language = 'en',
   Map<String, String> extra = const {},
   String? theme,
+  Map<String, String> accountOverride = const {},
 }) async {
   final adapter = ScriptedAdapter((options, _) {
     if (options.path == StudentApi.otpRequestPath) {
@@ -332,7 +337,7 @@ Future<void> _signIn(
     if (options.path == StudentApi.otpVerifyPath) {
       return jsonReply(200, {
         'tokens': _tokens,
-        'account': {..._account, 'language': language},
+        'account': {..._account, 'language': language, ...accountOverride},
         'created': false,
       });
     }

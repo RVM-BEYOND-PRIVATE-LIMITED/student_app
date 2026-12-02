@@ -47,6 +47,21 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Community post share links (Pack 03 item 45). Android opens
+                 https://app.rvmcad.org/community/... in the app once the site
+                 publishes /.well-known/assetlinks.json with this build's
+                 signing certificate; until then the browser handles the link
+                 and the in-app route still opens from a push or an in-app
+                 link. Only /community is accepted, never an arbitrary path. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="https"
+                    android:host="app.rvmcad.org"
+                    android:pathPrefix="/community"/>
+            </intent-filter>
         </activity>
         <!-- The flavor this build runs as, dev or prod (android/app/build.gradle.kts,
              from the FLAVOR dart-define). Nothing reads it at run time:

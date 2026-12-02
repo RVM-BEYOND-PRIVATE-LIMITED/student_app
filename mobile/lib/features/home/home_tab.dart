@@ -3,10 +3,11 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/models.dart';
 import '../../core/api/student_api.dart';
-import '../../core/format/display_format.dart';
+import '../../core/format/server_text.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
@@ -20,7 +21,9 @@ import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
 import 'bloc/home_bloc.dart';
+import '../modules/more_tab.dart';
 import 'home_copy.dart';
+import 'home_pack.dart';
 import 'home_parts.dart';
 import 'visitor_sections.dart';
 
@@ -80,10 +83,11 @@ class _HomeView extends StatelessWidget {
 
 /* ── Visitor (#103: step 16) ───────────────────────────────────────────── */
 
-/// Home for a visitor (not linked to an admission): the summary block with
-/// the two doors, the free lessons and "Before you join", each loading on
-/// its own (visitor_sections.dart), then the server's cards and the Explore
-/// list kept from today's Home.
+/// Home for a visitor (not linked to an admission): the story circles, the
+/// summary block with the two doors, the free lessons, "Before you join",
+/// the next batches and the placement stories, each loading on its own
+/// (visitor_sections.dart), then the server's cards and the Explore list
+/// kept from today's Home.
 class _VisitorHome extends StatelessWidget {
   const _VisitorHome();
 
@@ -97,6 +101,8 @@ class _VisitorHome extends StatelessWidget {
           children: [
             FreeLessonsSection(),
             BeforeYouJoinSection(),
+            NextBatchesSection(),
+            PlacementStoriesSection(),
             // The visitor's Home draws no cards; when the server sends one
             // it shows here, after the drawn parts, with no skeleton.
             _Cards(fade: false, quietWhileLoading: true),
@@ -136,18 +142,59 @@ class _LinkedHome extends StatelessWidget {
               LoadBloc<AttendanceOverall>(() => orThrow(api.attendanceResult()))
                 ..add(const LoadRequested()),
         ),
+        BlocProvider(
+          create: (_) =>
+              LoadBloc<HomeExtras>(() => loadHomeExtras(api))
+                ..add(const LoadRequested()),
+        ),
       ],
       child: ListView(
         padding: const EdgeInsets.only(bottom: RvmSpacing.md),
         children: [
-          _LinkedHero(account: account),
-          // N09 "Continue watching" is not built: recorded videos have no
-          // last-position field yet (Scheduler_Backend#698).
-          const HomeBody(
-            children: [_Cards(fade: true), _Shortcuts(), _Explore()],
-          ),
+          account.isAlumni
+              ? _AlumniHero(account: account)
+              : _LinkedHero(account: account),
+          const HomeBody(children: [_HomeExtrasBody(), _Cards(fade: true)]),
         ],
       ),
+    );
+  }
+}
+
+/// The parts under the summary block, each from the real routes and each
+/// left out when it has nothing (Pack 03 Home).
+class _HomeExtrasBody extends StatelessWidget {
+  const _HomeExtrasBody();
+
+  @override
+  Widget build(BuildContext context) {
+    final extras = context.watch<LoadBloc<HomeExtras>>().state.data;
+    if (extras == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (extras.totalDue > 0 || extras.onHold)
+          HomeSection(child: HomeFeeCard(extras: extras, fade: false)),
+        const HomeSection(child: BadaBhaiCard()),
+        if (extras.quiz != null)
+          HomeSection(child: HomeQuizCard(quiz: extras.quiz)),
+        const HomeSection(child: HomeTileGrid()),
+        if (extras.communityPost != null)
+          HomeSection(
+            child: HomeCommunityCard(
+              post: extras.communityPost,
+              groupName: extras.communityGroupName,
+            ),
+          ),
+        if (extras.referral != null &&
+            '${extras.referral!['code'] ?? ''}'.isNotEmpty &&
+            context.select(
+              (AuthBloc bloc) => bloc.state.account?.isAlumni ?? false,
+            ))
+          HomeSection(
+            child: HomeReferralCard(code: '${extras.referral!['code']}'),
+          ),
+      ],
     );
   }
 }
@@ -161,6 +208,7 @@ class _LinkedHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final palette = context.palette;
+    final extras = context.watch<LoadBloc<HomeExtras>>().state.data;
     return HomeHero(
       key: HomeLayout.heroKey,
       children: [
@@ -168,6 +216,7 @@ class _LinkedHero extends StatelessWidget {
           main: _Greeting(account: account),
           end: _FeePill(account: account),
         ),
+        if (extras != null) HomeSection(child: HomeCoinsPill(extras: extras)),
         if (account.linkState == LinkState.requested)
           HomeSection(
             child: Text(
@@ -179,6 +228,30 @@ class _LinkedHero extends StatelessWidget {
           ),
         const _TodayClass(),
         const HomeSection(child: _HeroNumbers()),
+      ],
+    );
+  }
+}
+
+/// The alumnus summary block (Pack 03): the greeting and the Alumni pill,
+/// then the "Got a job?" cash-back card.
+class _AlumniHero extends StatelessWidget {
+  const _AlumniHero({required this.account});
+
+  final StudentAccount account;
+
+  @override
+  Widget build(BuildContext context) {
+    final extras = context.watch<LoadBloc<HomeExtras>>().state.data;
+    return HomeHero(
+      key: HomeLayout.heroKey,
+      children: [
+        HomeEndOrBelow(
+          main: _Greeting(account: account),
+          end: _FeePill(account: account),
+        ),
+        if (extras != null) HomeSection(child: HomeCoinsPill(extras: extras)),
+        const HomeSection(child: HomeAlumniCta()),
       ],
     );
   }
@@ -219,7 +292,7 @@ class _Greeting extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          l10n.homeHello,
+          tr(context, 'Namaste', 'नमस्ते'),
           style: text.bodySmall?.copyWith(color: palette.shellMuted),
         ),
         const SizedBox(height: 2),
@@ -277,7 +350,7 @@ class _FeePill extends StatelessWidget {
     return StudentPill(
       icon: paid ? Icons.verified_rounded : Icons.schedule_rounded,
       label: paid
-          ? tr(context, 'Fee paid', 'फीस जमा')
+          ? tr(context, 'Fully paid', 'पूरी फीस जमा')
           : tr(context, 'Fee balance', 'फीस बाकी'),
       // Good news is a yellow fill with ink on it; yellow is never text. On
       // the shell a balance is the shell pill with the shell's danger text
@@ -415,8 +488,10 @@ class _TodayClass extends StatelessWidget {
   }
 }
 
-/// One of today's classes: its courses (h2), the time in mono and who
-/// teaches it.
+/// One of today's classes: its courses (h2), the time in mono, the batch
+/// and mode, who teaches it, the minutes to the start, and Join on Meet when
+/// the server allows it (or why it does not). Every line is drawn only when
+/// the server sends it.
 class _ClassLines extends StatelessWidget {
   const _ClassLines({required this.session});
 
@@ -431,6 +506,12 @@ class _ClassLines extends StatelessWidget {
       session.startTime,
       session.endTime,
     ].where((part) => part.isNotEmpty).join(' – ');
+    final batchLine = [
+      session.batchName,
+      _modeName(context, session.mode),
+    ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
+    final startsIn = session.startsInMin;
+    final joinUri = session.joinUri;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -440,6 +521,13 @@ class _ClassLines extends StatelessWidget {
               : session.courses.join(', '),
           style: text.headlineSmall?.copyWith(color: palette.onShell),
         ),
+        if (batchLine.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            batchLine,
+            style: text.bodySmall?.copyWith(color: palette.shellMuted),
+          ),
+        ],
         if (time.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(time, style: StudentType.data(color: palette.shellMuted)),
@@ -449,9 +537,64 @@ class _ClassLines extends StatelessWidget {
             tr(context, 'with $faculty', '$faculty के साथ'),
             style: text.bodySmall?.copyWith(color: palette.shellMuted),
           ),
+        if (startsIn != null)
+          Text(
+            startsIn > 0
+                ? tr(context, 'in $startsIn min', '$startsIn मिनट में')
+                : tr(context, 'Started', 'शुरू हो गई'),
+            style: text.bodySmall?.copyWith(color: palette.shellMuted),
+          ),
+        if (joinUri != null) ...[
+          const SizedBox(height: RvmSpacing.sm),
+          FilledButton.icon(
+            style: StudentButtonStyles.darkOnShell(
+              context,
+              size: StudentButtonSize.md,
+              expand: false,
+            ),
+            onPressed: () =>
+                launchUrl(joinUri, mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.videocam_rounded),
+            label: Text(tr(context, 'Join on Meet', 'Meet पर जुड़ें')),
+          ),
+        ] else if (session.joinReason != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            _joinReason(context, session.joinReason!),
+            style: text.bodySmall?.copyWith(color: palette.dangerOnShell),
+          ),
+        ],
       ],
     );
   }
+
+  static String? _modeName(BuildContext context, String? mode) =>
+      switch (mode) {
+        'online' => tr(context, 'Online', 'ऑनलाइन'),
+        'offline' => tr(context, 'Offline', 'ऑफ़लाइन'),
+        'hybrid' => tr(context, 'Hybrid', 'हाइब्रिड'),
+        _ => null,
+      };
+
+  static String _joinReason(BuildContext context, String reason) =>
+      switch (reason) {
+        'fee_hold' => tr(
+          context,
+          'Join opens when the fee is paid.',
+          'फीस जमा होने पर जुड़ पाएँगे।',
+        ),
+        'cancelled' => tr(
+          context,
+          'This class is cancelled.',
+          'यह क्लास रद्द है।',
+        ),
+        'not_ready' => tr(
+          context,
+          'Join opens a little before the class.',
+          'क्लास से थोड़ा पहले जुड़ पाएँगे।',
+        ),
+        _ => serverText(context, reason),
+      };
 }
 
 /// The numbers under today's class (N08): attendance from
@@ -468,13 +611,14 @@ class _HeroNumbers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final attendance = context.watch<LoadBloc<AttendanceOverall>>().state;
-    final admission = context.watch<LoadBloc<Admission>>().state;
+    final extras = context.watch<LoadBloc<HomeExtras>>().state;
     bool loading(LoadState<Object> state) =>
         state.data == null &&
         (state.status == LoadStatus.initial ||
             state.status == LoadStatus.loading);
     final percent = attendance.data?.percent;
-    final due = admission.data?.remainingDuePaise;
+    final score = extras.data?.testScore;
+    final streak = extras.data?.streakDays;
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -490,10 +634,18 @@ class _HeroNumbers extends StatelessWidget {
           ),
           Expanded(
             child: _HeroNumber(
-              value: due == null ? null : MoneyText.fromPaise(due),
-              loading: loading(admission),
-              label: HomeCopy.feesDue(context),
-              onTap: () => context.push(Routes.fees),
+              value: score == null ? null : '$score',
+              loading: loading(extras),
+              label: tr(context, 'Test score', 'टेस्ट स्कोर'),
+              onTap: () => context.push(Routes.testMarks),
+            ),
+          ),
+          Expanded(
+            child: _HeroNumber(
+              value: streak == null ? null : '$streak',
+              loading: loading(extras),
+              label: tr(context, 'Day streak', 'दिन की लय'),
+              onTap: () => context.push(Routes.coins),
             ),
           ),
         ],
@@ -793,90 +945,6 @@ class _ConsentCard extends StatelessWidget {
 // stay, after the drawn parts, until the design owner says whether Home
 // drops them (as #102 asks for the More tab's Notifications, Visits and
 // Learning).
-
-/// Today's shortcuts for a linked student: Fees, Attendance, Timetable and
-/// Notifications.
-class _Shortcuts extends StatelessWidget {
-  const _Shortcuts();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final items = [
-      (
-        icon: Icons.receipt_long_rounded,
-        title: tr(context, 'Fees and receipts', 'फीस और रसीदें'),
-        detail: tr(
-          context,
-          'Pay and download receipts',
-          'भुगतान और रसीद डाउनलोड',
-        ),
-        route: Routes.fees,
-        tone: palette.accentDark,
-      ),
-      (
-        icon: Icons.fact_check_outlined,
-        title: tr(context, 'Attendance', 'उपस्थिति'),
-        detail: tr(context, 'Your class record', 'आपका क्लास रिकॉर्ड'),
-        route: Routes.attendance,
-        tone: palette.accentDark,
-      ),
-      (
-        icon: Icons.calendar_month_outlined,
-        title: tr(context, 'Timetable', 'समय-सारिणी'),
-        detail: tr(
-          context,
-          'This week at a glance',
-          'इस हफ़्ते का पूरा शेड्यूल',
-        ),
-        route: Routes.timetable,
-        tone: palette.info,
-      ),
-      (
-        icon: Icons.notifications_outlined,
-        title: tr(context, 'Notifications', 'सूचनाएँ'),
-        detail: tr(context, 'Alerts and updates', 'अलर्ट और अपडेट'),
-        route: Routes.notifications,
-        tone: palette.info,
-      ),
-    ];
-    return HomeSection(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          StudentSectionHeading(
-            eyebrow: tr(context, 'Shortcuts', 'शॉर्टकट'),
-            title: tr(context, 'Get there faster', 'सीधे पहुँचें'),
-          ),
-          const SizedBox(height: RvmSpacing.sm + 2),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const gap = RvmSpacing.sm + 2;
-              final width = (constraints.maxWidth - gap) / 2;
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final item in items)
-                    SizedBox(
-                      width: width,
-                      child: StudentActionTile(
-                        icon: item.icon,
-                        title: item.title,
-                        detail: item.detail,
-                        tone: item.tone,
-                        onTap: () => context.push(item.route),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// Today's Explore list: Learning, Placement and referral, Community, and
 /// Visits and free lectures, as list rows in a card.

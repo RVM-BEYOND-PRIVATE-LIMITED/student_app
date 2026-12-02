@@ -11,17 +11,22 @@ import '../features/dev_menu/dev_menu_screen.dart';
 import '../features/dev_menu/states_gallery_screen.dart';
 import '../features/home/home_shell.dart';
 import '../features/jobs/campus_web_view.dart';
+import '../features/jobs/jobs_tab.dart';
 import '../features/language/bloc/language_bloc.dart';
 import '../features/language/language_screen.dart';
 import '../features/linking/already_paid_screen.dart';
 import '../features/onboarding/consent_screen.dart';
+import '../features/join/batch_choice_screen.dart';
 import '../features/join/join_screen.dart';
 import '../features/modules/core_modules_screens.dart';
+import '../features/modules/coins_screen.dart';
 import '../features/modules/other_modules_screens.dart';
+import '../features/modules/pack_screens.dart';
 import '../features/security/device_refused_screen.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/startup/bloc/startup_bloc.dart';
 import '../features/update_required/update_required_screen.dart';
+import '../features/visitor/free_lessons_screen.dart';
 import '../features/welcome/welcome_screen.dart';
 
 abstract final class Routes {
@@ -35,6 +40,7 @@ abstract final class Routes {
   static const home = '/home';
   static const alreadyPaid = '/already-paid';
   static const joinHolding = '/join';
+  static const chooseBatch = '/choose-batch';
   static const fees = '/fees';
   static const attendance = '/attendance';
   static const timetable = '/timetable';
@@ -42,9 +48,20 @@ abstract final class Routes {
   static const notifications = '/notifications';
   static const complaints = '/complaints';
   static const community = '/community';
+  static const communityPost = '/community/posts/:id';
+  static const communityShared = '/community/shared/:token';
   static const visitor = '/visitor';
+  static const freeLessons = '/free-lessons';
   static const placement = '/placement';
   static const learning = '/learning';
+  static const jobs = '/jobs';
+  static const courses = '/courses';
+  static const testMarks = '/test-marks';
+  static const interviewPrep = '/interview-prep';
+  static const referral = '/referral';
+  static const coins = '/coins';
+  static const dailyQuiz = '/quiz-of-the-day';
+  static const mockQuiz = '/mock-quiz';
   static const deviceRefused = '/device-refused';
   static const campus = '/jobs/campus';
   static const sessionError = '/session-error';
@@ -204,6 +221,10 @@ GoRouter createRouter({
         builder: (context, state) => const AlreadyPaidScreen(),
       ),
       GoRoute(
+        path: Routes.chooseBatch,
+        builder: (context, state) => const BatchChoiceScreen(),
+      ),
+      GoRoute(
         path: Routes.joinHolding,
         builder: (context, state) => const JoinScreen(),
       ),
@@ -232,12 +253,29 @@ GoRouter createRouter({
         builder: (context, state) => const ComplaintsScreen(),
       ),
       GoRoute(
+        path: Routes.communityPost,
+        builder: (context, state) => CommunityPostLinkScreen(
+          postId: state.pathParameters['id'],
+          token: state.uri.queryParameters['share'],
+        ),
+      ),
+      GoRoute(
+        path: Routes.communityShared,
+        builder: (context, state) => CommunityPostLinkScreen(
+          token: state.pathParameters['token'],
+        ),
+      ),
+      GoRoute(
         path: Routes.community,
         builder: (context, state) => const CommunityScreen(),
       ),
       GoRoute(
         path: Routes.visitor,
         builder: (context, state) => const VisitorScreen(),
+      ),
+      GoRoute(
+        path: Routes.freeLessons,
+        builder: (context, state) => const FreeLessonsScreen(),
       ),
       GoRoute(
         path: Routes.placement,
@@ -247,6 +285,42 @@ GoRouter createRouter({
       GoRoute(
         path: Routes.learning,
         builder: (context, state) => const LearningScreen(),
+      ),
+      GoRoute(
+        path: Routes.jobs,
+        builder: (context, state) => const JobsScreen(),
+      ),
+      GoRoute(
+        path: Routes.courses,
+        builder: (context, state) => const CoursesScreen(),
+      ),
+      GoRoute(
+        path: Routes.testMarks,
+        builder: (context, state) => const TestMarksScreen(),
+      ),
+      GoRoute(
+        path: Routes.interviewPrep,
+        builder: (context, state) => const InterviewPrepScreen(),
+      ),
+      GoRoute(
+        path: Routes.referral,
+        builder: (context, state) => const ReferralScreen(),
+      ),
+      GoRoute(
+        path: Routes.coins,
+        builder: (context, state) => const CoinsScreen(),
+      ),
+      GoRoute(
+        path: Routes.dailyQuiz,
+        builder: (context, state) => const DailyQuizLauncherScreen(),
+      ),
+      GoRoute(
+        path: Routes.mockQuiz,
+        builder: (context, state) => MockQuizLauncherScreen(
+          role: state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : null,
+        ),
       ),
       GoRoute(
         path: Routes.deviceRefused,

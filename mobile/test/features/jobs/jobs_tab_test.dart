@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/models.dart';
 import 'package:rvm_student/core/api/student_api.dart';
+import 'package:go_router/go_router.dart';
 import 'package:rvm_student/features/home/home_parts.dart';
-import 'package:rvm_student/features/home/student_tab_bar.dart';
+import 'package:rvm_student/features/home/home_shell.dart';
 import 'package:rvm_student/features/jobs/jobs_tab.dart';
+import 'package:rvm_student/router/app_router.dart';
 import 'package:rvm_student/injection.dart';
 import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/theme/student_theme.dart';
@@ -83,13 +85,11 @@ void main() {
   Finder inJobs(Finder finder) =>
       find.descendant(of: find.byType(JobsTab), matching: finder);
 
-  Future<void> openJobs(WidgetTester tester, {String label = 'Jobs'}) async {
-    await tester.tap(
-      find.descendant(
-        of: find.byType(StudentTabBar),
-        matching: find.text(label),
-      ),
-    );
+  // Pack 03 has no Jobs tab: the one jobs door is "Bada Bhai se miliye" on
+  // Home and More, which opens the gate as its own screen.
+  Future<void> openJobs(WidgetTester tester, {String? label}) async {
+    final context = tester.element(find.byType(HomeShell));
+    unawaited(GoRouter.of(context).push(Routes.jobs));
     await tester.pumpAndSettle();
   }
 

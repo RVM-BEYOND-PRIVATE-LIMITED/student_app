@@ -1060,7 +1060,7 @@ class _JoinScreenState extends State<JoinScreen> {
               children: [
                 for (final (i, course) in courses.indexed)
                   StudentCheckRow(
-                    fitTitlesWith: [for (final c in courses) c.name],
+                    fitTitlesWith: [for (final c in courses) c.label],
                     fitDetailsWith: [
                       for (final c in courses) money(c.pricePaise),
                     ],
@@ -1072,7 +1072,7 @@ class _JoinScreenState extends State<JoinScreen> {
                         _courses.remove(course.id);
                       }
                     }),
-                    title: course.name,
+                    title: course.label,
                     detail: money(course.pricePaise),
                     showDivider: i < courses.length - 1,
                   ),
@@ -1269,7 +1269,20 @@ class _JoinScreenState extends State<JoinScreen> {
       if (batches.isNotEmpty)
         StudentStack(
           children: [
-            StudentSectionTitle(tr(context, 'Choose a batch', 'बैच चुनें')),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: StudentSectionTitle(
+                    tr(context, 'Choose a batch', 'बैच चुनें'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push(Routes.chooseBatch),
+                  child: Text(tr(context, 'See all', 'सभी देखें')),
+                ),
+              ],
+            ),
             StudentCard(
               padding: const EdgeInsets.all(RvmSpacing.sm),
               child: Column(

@@ -4,6 +4,48 @@ Additive changes stay in v1: new paths, new optional fields, new enum values the
 tolerates. A breaking change is never made in place: it gets a new path and a raised minimum
 app version, and the old path keeps working until that version is enforced.
 
+## 0.42.0 (1 Dec 2026)
+
+Copied from Scheduler_Backend at commit `712aa87` (PR #795, the Pack 03 work of #784, promoted by
+#803). Additive; older apps ignore what they do not know.
+
+- `GET /v1/me/coins` (balance, level, day streak and the ledger) and
+  `GET /v1/me/leaderboard` (the week in my batch).
+- `ClassItem` gains `batch_name`, `mode`, `can_join`, `join_reason`, `join_link` and
+  `starts_in_min`. `VideoLibrary` gains `access_ends_on`. `TestScores` gains `tests_taken`,
+  `tests_planned` and `upcoming`. `MockRoles` gains `question_count`, `minutes`, `attempts` and
+  `last_attempt`, with `GET /v1/quizzes/mock/attempts/{id}` and
+  `GET /v1/interview-packs/{id}/download`.
+- `Course` and `PublicCourseList` gain `family`, `family_name` and `short_name`. `Admission`
+  gains `date_of_admission`, `email` and `batch`.
+- Community gains a photo upload and `media` on a post, a share link and
+  `GET /v1/community/shared/{token}`, `my_report`/`can_moderate`, undo report and
+  `GET /v1/community/posts/{id}`.
+
+The generated Dart client is regenerated.
+
+## 0.41.0 (26 Nov 2026)
+
+Copied from Scheduler_Backend at commit 8f975af (releases #709, #710 and the seat-request work). Additive; older
+apps ignore what they do not know.
+
+- 0.41.0 (Scheduler_Backend #696): `EnquiryCreate.form_type` gains `seat_request`, `demo_class` and `centre_visit`,
+  with optional `batch_id`, `preferred_slot`, `start_when`, `qualification` and `preferred_date`. They are stored on
+  the enquiry and carried into the Sales CRM lead.
+- 0.40.0 (Scheduler_Backend #697): `GET /v1/public/videos`, the website's videos (student stories, placement and
+  course videos, Shorts and reels) with their tags, course families, centres, poster and links. Switch
+  `website_content` off: `enabled: false` and no videos.
+- 0.39.0 (Scheduler_Backend #695): `GET /v1/public/batches`, the website's joinable batches with the same badges
+  (joining closes, last seats, filling fast, full, regular timing) and per-family demand counts. Switch
+  `website_batches` off: `enabled: false` and no items. `PublicCourse.next_batches` rows gain an optional `batch_id`.
+- 0.38.0 (Scheduler_Backend #698): "Continue watching". `VideoLibrary` items gain `last_position_s` and
+  `last_watched_at`, `PlaybackStarted` gains `last_position_s`, and `GET /v1/me/videos/continue` lists the started,
+  unfinished videos. `POST /v1/playback/sessions/{id}/end` takes an optional `{ position_s }`.
+- 0.37.0 and 0.36.0 (Scheduler_Backend #686): `Config` gains `sign_in_public` and `sign_in_open`, so the app and web
+  version know whether the `student_app` switch is open to everyone or only to a pilot.
+
+The generated Dart client is regenerated.
+
 ## 0.35.1 (21 Nov 2026)
 
 Copied from Scheduler_Backend at commit 3528c4b (release #662, live in production). All additions; older apps ignore them.

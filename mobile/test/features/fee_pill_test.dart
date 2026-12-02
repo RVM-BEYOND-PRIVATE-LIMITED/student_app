@@ -197,7 +197,7 @@ void main() {
         );
         _expectPill(
           tester,
-          'Fee paid',
+          where == 'Home' ? 'Fully paid' : 'Fee paid',
           background: p.yellow,
           where: '$name $where',
         );

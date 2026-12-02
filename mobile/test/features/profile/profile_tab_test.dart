@@ -646,6 +646,46 @@ void main() {
       expect(find.text(long.consentWithdraw), findsOneWidget);
     });
   }
+
+  testWidgets('My details: the admission date, email and batch from the '
+      'server', (tester) async {
+    await launchSignedIn(
+      tester,
+      account: accountJson(),
+      replies: replies(
+        admissionReply: const Reply.ok({
+          'admission_number': 'RVM-0001',
+          'name': 'Asha Verma',
+          'courses': ['CNC Programming'],
+          'branch': {'id': 3, 'name': 'Faridabad'},
+          'date_of_admission': '2026-11-14',
+          'email': 'asha@example.org',
+          'batch': {
+            'id': 'b1',
+            'name': 'VMC Morning 14',
+            'start_date': '2026-11-16',
+            'end_date': null,
+          },
+          'paid_figures': 'current',
+          'total_fees_paise': 3000000,
+          'total_paid_paise': 1000000,
+          'remaining_due_paise': 2000000,
+          'plan': <Object>[],
+        }),
+      ),
+      size: const Size(390, 2000),
+    );
+    await openProfile(tester);
+
+    expect(inProfile(find.text('My details')), findsOneWidget);
+    expect(
+      inProfile(find.text('Only your centre can change these')),
+      findsOneWidget,
+    );
+    expect(inProfile(find.text('VMC Morning 14')), findsOneWidget);
+    expect(inProfile(find.text('asha@example.org')), findsOneWidget);
+    expect(inProfile(find.textContaining('Nov 14')), findsOneWidget);
+  });
 }
 
 /// Profile alone (for the long-text locale, which the app cannot launch

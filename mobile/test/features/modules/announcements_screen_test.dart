@@ -64,8 +64,8 @@ void main() {
       );
     }
     expect(
-      topOf(tester, find.text('Holiday on Friday')),
-      lessThan(topOf(tester, find.text('25/11/2026'))),
+      topOf(tester, find.text('25/11/2026')),
+      lessThan(topOf(tester, find.text('Holiday on Friday'))),
     );
     expect(
       topOf(tester, find.text('25/11/2026')),

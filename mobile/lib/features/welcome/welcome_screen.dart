@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,28 +13,26 @@ import '../../theme/student_tokens.dart';
 import '../../widgets/brand_mark.dart';
 import '../../widgets/fade_button.dart';
 import '../../widgets/headline_text.dart';
-import '../../widgets/photo_block.dart';
 
 /// Where the app lands after the language choice: the hand-drawn rvm-ds@1
 /// Welcome (student_app #102). It is dark whatever the app's theme: the
-/// whole screen is the shell, with the photo block on top, the words, then
-/// Sign in (the one fade), Change language and, in a dev build, the
-/// Developer menu.
+/// whole screen is the shell, with the rvm logo centred at the top, the
+/// words, then Sign in (the one fade), Change language and, in a dev
+/// build, the Developer menu.
 ///
-/// It keeps today's words. The design's shop-floor video, its three
+/// It keeps today's words. The design's shop-floor video and its three
 /// claims (4 centres, the starting pay, free placement) and their Hindi
-/// wait for sign-off (student_app #102); until then the photo block is
-/// the plain block with the logo and "Student", and today's three
-/// benefits stand where the claims will go.
+/// wait for sign-off (student_app #102); until then today's three benefits
+/// stand where the claims will go.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
   static final _dark = StudentTheme.dark();
   static final _darkHindi = StudentTheme.dark(devanagari: true);
 
-  /// The photo block (for tests).
+  /// The centred logo (for tests).
   @visibleForTesting
-  static const photoKey = ValueKey('welcome-photo');
+  static const logoKey = ValueKey('welcome-logo');
 
   @override
   Widget build(BuildContext context) {
@@ -80,14 +76,14 @@ class _WelcomeView extends StatelessWidget {
               );
               // The words, then the footer: at the bottom when there is
               // room, after the words when there is not.
-              List<Widget> wordsAndFooter({Widget? photo}) => [
+              List<Widget> wordsAndFooter({Widget? logo}) => [
                 SliverToBoxAdapter(
                   child: centred(
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ?photo,
-                        const SizedBox(height: _side),
+                        ?logo,
+                        if (logo == null) const SizedBox(height: _side),
                         const _Words(),
                       ],
                     ),
@@ -102,12 +98,11 @@ class _WelcomeView extends StatelessWidget {
                 ),
               ];
 
-              // A turned phone or a wide screen: the photo block on the
-              // left, the words and the actions beside it, so Sign in is
-              // not pushed under a short screen's fold.
+              // A turned phone or a wide screen: the logo on the left,
+              // the words and the actions beside it, so Sign in is not
+              // pushed under a short screen's fold.
               if (constraints.maxWidth >= _twoColumns &&
                   constraints.maxWidth > constraints.maxHeight) {
-                final height = constraints.maxHeight - 2 * _side;
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -120,7 +115,7 @@ class _WelcomeView extends StatelessWidget {
                           0,
                           _side,
                         ),
-                        child: _Photo(height: height),
+                        child: const Center(child: _Logo()),
                       ),
                     ),
                     Expanded(
@@ -131,19 +126,11 @@ class _WelcomeView extends StatelessWidget {
                 );
               }
 
-              // A phone held upright: the design's block on top. It is 330
-              // high on a 390 phone in the design, sized for the video.
-              // Until the video is signed off the block is still (no
-              // picture), so it is shorter: 234 on a 390 phone, never more
-              // than about a third of the height. Sign in and Change
-              // language then both show on a common phone without a
-              // scroll.
-              final width = math.min(constraints.maxWidth, _maxWidth);
-              final photo = math
-                  .min(width * 0.6, constraints.maxHeight * 0.32)
-                  .clamp(96.0, 300.0);
+              // A phone held upright: the centred logo on top, then the
+              // words. Sign in and Change language both show on a common
+              // phone without a scroll.
               return CustomScrollView(
-                slivers: wordsAndFooter(photo: _Photo(height: photo)),
+                slivers: wordsAndFooter(logo: const _Logo()),
               );
             },
           ),
@@ -153,41 +140,22 @@ class _WelcomeView extends StatelessWidget {
   }
 }
 
-/// The photo block, static for now: the logo top left (84 wide) and the
-/// product name at its foot, the brand lockup the header used to carry.
-// TODO(student_app#102): the silent shop-floor video plays here once it,
-// its Hindi and the claims below have sign-off.
-class _Photo extends StatelessWidget {
-  const _Photo({required this.height});
-
-  final double height;
+/// The rvm logo alone, centred, on the black screen: no card and no
+/// product name. The picture is excluded from the reading, so the name is
+/// given to the screen reader here.
+class _Logo extends StatelessWidget {
+  const _Logo();
 
   @override
   Widget build(BuildContext context) {
-    return StudentPhotoBlock(
-      key: WelcomeScreen.photoKey,
-      height: height,
-      child: Stack(
-        children: [
-          const Positioned(
-            top: _WelcomeView._side,
-            left: _WelcomeView._side,
-            child: RvmMark(size: 84),
-          ),
-          Positioned(
-            left: _WelcomeView._side,
-            right: _WelcomeView._side,
-            bottom: RvmSpacing.md,
-            // The name is part of the logo lockup: it shrinks to fit the
-            // block rather than wrap or spill at large text.
-            height: math.min(40, height / 4),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.bottomStart,
-              child: StudentWordmark(size: 26, color: context.palette.onPhoto),
-            ),
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: RvmSpacing.xl),
+      child: Center(
+        child: Semantics(
+          label: context.l10n.appTitle,
+          image: true,
+          child: const RvmMark(key: WelcomeScreen.logoKey, size: 84),
+        ),
       ),
     );
   }

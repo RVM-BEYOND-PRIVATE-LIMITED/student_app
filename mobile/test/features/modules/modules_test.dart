@@ -113,12 +113,12 @@ void main() {
 
   testWidgets('the More tab lists the modules in English and Hindi', (tester) async {
     await tester.pumpWidget(localized(const Scaffold(body: MoreTab())));
-    expect(find.text('Fees and receipts'), findsOneWidget);
+    expect(find.text('Fees'), findsOneWidget);
     expect(find.text('Complaints'), findsOneWidget);
 
     await tester.pumpWidget(localized(const Scaffold(body: MoreTab()), locale: hindi));
     await tester.pumpAndSettle();
-    expect(find.text('फीस और रसीदें'), findsOneWidget);
+    expect(find.text('फीस'), findsOneWidget);
     expect(find.text('शिकायतें'), findsOneWidget);
   });
 }

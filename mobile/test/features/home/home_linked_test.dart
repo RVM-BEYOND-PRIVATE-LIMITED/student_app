@@ -6,6 +6,7 @@ import 'package:rvm_student/core/api/student_api.dart';
 import 'package:rvm_student/features/home/home_tab.dart';
 import 'package:rvm_student/features/home/student_tab_bar.dart';
 import 'package:rvm_student/features/modules/core_modules_screens.dart';
+import 'package:rvm_student/features/modules/pack_screens.dart';
 import 'package:rvm_student/theme/student_theme.dart';
 import 'package:rvm_student/theme/student_tokens.dart';
 import 'package:rvm_student/widgets/fade_button.dart';
@@ -133,7 +134,7 @@ void main() {
     expect(tester.getRect(hero).top, StudentSizes.appBar);
 
     for (final text in [
-      'Welcome back',
+      'Namaste',
       'Asha Verma',
       'AutoCAD · Faridabad',
       'TODAY',
@@ -143,8 +144,8 @@ void main() {
       'Full timetable',
       '90%',
       'Attendance',
-      '₹20,000',
-      'Fees due',
+      'Test score',
+      'Day streak',
     ]) {
       expect(inHero(find.text(text)), findsOneWidget, reason: text);
     }
@@ -154,12 +155,12 @@ void main() {
     );
     // The order drawn: greeting, today's class, the numbers.
     double top(String text) => tester.getRect(inHero(find.text(text))).top;
-    expect(top('Welcome back'), lessThan(top('Asha Verma')));
+    expect(top('Namaste'), lessThan(top('Asha Verma')));
     expect(top('Asha Verma'), lessThan(top('TODAY')));
     expect(top('Full timetable'), lessThan(top('90%')));
-    expect(top('90%'), top('₹20,000'));
-    // The two labels line up.
-    expect(top('Attendance'), top('Fees due'));
+    // The three labels line up.
+    expect(top('Attendance'), top('Test score'));
+    expect(top('Test score'), top('Day streak'));
 
     // The fee pill: a balance is danger on its tint.
     final pill = find.widgetWithText(StudentPill, 'Fee balance');
@@ -187,7 +188,7 @@ void main() {
     );
 
     // N08 has no "Videos left": the server sends no total.
-    expect(find.textContaining('Videos'), findsNothing);
+    expect(inHero(find.textContaining('Videos')), findsNothing);
     // N09 is not built.
     expect(find.text('Continue watching'), findsNothing);
   });
@@ -234,12 +235,12 @@ void main() {
       lessThan(top(find.text('A company is asking'))),
     );
     await tester.scrollUntilVisible(
-      find.text('Explore'),
+      find.text('Bada Bhai se miliye'),
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Get there faster'), findsOneWidget);
-    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Bada Bhai se miliye'), findsOneWidget);
+    expect(find.text('Timetable'), findsOneWidget);
   });
 
   testWidgets('loading: shell-grey bars in the block and a skeleton in the '
@@ -254,7 +255,7 @@ void main() {
         today: Reply(200, const <String, Object>{}, hold: hold),
       ),
     );
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Namaste'), findsOneWidget);
     final bars = tester.widgetList<ShimmerBox>(inHero(find.byType(ShimmerBox)));
     expect(bars, isNotEmpty);
     expect(bars.every((bar) => bar.onShell), isTrue);
@@ -264,7 +265,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a refused admission and attendance: the stage line and two '
+  testWidgets('a refused admission and attendance: the stage line and three '
       'dashes, read out by their labels; the rest stays', (tester) async {
     final semantics = tester.ensureSemantics();
     await launchSignedIn(
@@ -276,9 +277,10 @@ void main() {
       ),
     );
     expect(inHero(find.text('Registered student')), findsOneWidget);
-    expect(inHero(find.text('—')), findsNWidgets(2));
+    expect(inHero(find.text('—')), findsNWidgets(3));
     expect(find.semantics.byLabel('Attendance'), findsOne);
-    expect(find.semantics.byLabel('Fees due'), findsOne);
+    expect(find.semantics.byLabel('Test score'), findsOne);
+    expect(find.semantics.byLabel('Day streak'), findsOne);
     expect(inHero(find.text('TODAY')), findsOneWidget);
     expect(find.text('You were selected'), findsOneWidget);
     semantics.dispose();
@@ -306,6 +308,8 @@ void main() {
       ..[StudentApi.placementPromptsPath] =
           fresh[StudentApi.placementPromptsPath]!
       ..[admissionPath] = fresh[admissionPath]!;
+    await tester.ensureVisible(find.text('Try again'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.byType(StudentSectionError), findsNothing);
@@ -373,9 +377,9 @@ void main() {
     expect(find.byType(AttendanceScreen), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('₹20,000'));
+    await tester.tap(find.text('Test score'));
     await tester.pumpAndSettle();
-    expect(find.byType(FeesScreen), findsOneWidget);
+    expect(find.byType(TestMarksScreen), findsOneWidget);
   });
 
   testWidgets('a paid fee is the yellow pill; a pending link says so', (
@@ -391,7 +395,7 @@ void main() {
       replies: replies(),
     );
     final pill = tester.widget<StudentPill>(
-      find.widgetWithText(StudentPill, 'Fee paid'),
+      find.widgetWithText(StudentPill, 'Fully paid'),
     );
     expect(pill.background, light.yellow);
     expect(pill.color, light.onYellow);
@@ -577,5 +581,78 @@ void main() {
           .first,
     );
     expect(card.width, 640);
+  });
+
+  testWidgets('today\'s class: batch, mode, "in N min" and Join on Meet when '
+      'the server allows it', (tester) async {
+    final launched = recordLaunches(tester);
+    await launchSignedIn(
+      tester,
+      account: accountJson(),
+      replies: replies(
+        today: const Reply.ok({
+          'date': '2026-12-01',
+          'classes': [
+            {
+              'date': '2026-12-01',
+              'batch_id': 'b1',
+              'start_time': '10:00',
+              'end_time': '12:00',
+              'faculty_name': 'Ravi',
+              'courses': ['AutoCAD'],
+              'batch_name': 'CAD Mon-Wed-Fri',
+              'mode': 'hybrid',
+              'can_join': true,
+              'join_reason': null,
+              'join_link': 'https://meet.example.org/abc-defg-hij',
+              'starts_in_min': 15,
+            },
+          ],
+          'fee_hold': {'on_hold': false, 'since': null},
+        }),
+      ),
+    );
+
+    expect(inHero(find.text('CAD Mon-Wed-Fri · Hybrid')), findsOneWidget);
+    expect(inHero(find.text('in 15 min')), findsOneWidget);
+    final join = find.text('Join on Meet');
+    expect(inHero(join), findsOneWidget);
+    await tester.tap(join);
+    await tester.pumpAndSettle();
+    expect(launched, ['https://meet.example.org/abc-defg-hij']);
+  });
+
+  testWidgets('today\'s class: the server\'s join reason when it cannot be '
+      'joined', (tester) async {
+    await launchSignedIn(
+      tester,
+      account: accountJson(),
+      replies: replies(
+        today: const Reply.ok({
+          'date': '2026-12-01',
+          'classes': [
+            {
+              'date': '2026-12-01',
+              'batch_id': 'b1',
+              'start_time': '10:00',
+              'end_time': '12:00',
+              'courses': ['AutoCAD'],
+              'mode': 'online',
+              'can_join': false,
+              'join_reason': 'fee_hold',
+              'join_link': null,
+              'starts_in_min': 0,
+            },
+          ],
+          'fee_hold': {'on_hold': false, 'since': null},
+        }),
+      ),
+    );
+    expect(inHero(find.text('Join on Meet')), findsNothing);
+    expect(
+      inHero(find.text('Join opens when the fee is paid.')),
+      findsOneWidget,
+    );
+    expect(inHero(find.text('Started')), findsOneWidget);
   });
 }

@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/features/modules/core_modules_screens.dart';
 import 'package:rvm_student/widgets/states.dart';
-import 'package:rvm_student/widgets/student_list.dart';
+import 'package:rvm_student/widgets/student_cards.dart';
 
 import '../../support/bundled_fonts.dart';
 import '../../support/page_looks.dart';
@@ -54,27 +54,22 @@ void main() {
     await openModule(tester, const NotificationsScreen(), _api());
 
     final rows = tester
-        .widgetList<StudentListRow>(find.byType(StudentListRow))
+        .widgetList<StudentModuleTile>(find.byType(StudentModuleTile))
         .toList();
     expect(rows.map((row) => row.title), [
       'Fee due on 1 December',
       'Class moved',
     ]);
-    expect(rows.first.lines, [
+    expect(
+      rows.first.detail,
       'Your next instalment of ₹10,000 is due on 1 December.',
-      '25/11/2026',
-    ]);
+    );
     expect(rows.every((row) => row.onTap != null), isTrue);
-    expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
-    // Read all is in the working area, after the list, not on the app bar.
+    // Read all is on the app bar, as the pack draws it.
     final readAll = find.widgetWithText(TextButton, 'Read all');
     expect(
       find.descendant(of: find.byType(AppBar), matching: readAll),
-      findsNothing,
-    );
-    expect(
-      topOf(tester, readAll),
-      greaterThan(tester.getRect(find.text('24/11/2026')).bottom),
+      findsOneWidget,
     );
   });
 

@@ -2,27 +2,31 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../core/api/models.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/tr.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/brand_mark.dart';
 import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
-import '../jobs/jobs_tab.dart';
 import '../modules/more_tab.dart';
+import '../modules/community_tab.dart';
+import '../modules/learn_tab.dart';
 import '../profile/profile_tab.dart';
 import 'home_tab.dart';
 import 'student_tab_bar.dart';
 
-/// The signed-in shell (student_app #2, item 6): Home, Jobs, More and Profile.
-/// The server's stage decides what each tab says; the Alumni label comes
-/// from `Me.is_alumni`.
+/// The signed-in shell (student_app #2, item 6; Pack 03): Home, Learn,
+/// Community, More and Profile. The server's stage decides what each tab
+/// says, and a visitor gets no Community tab (they cannot see the forum).
+/// The Alumni label comes from `Me.is_alumni`.
+///
+/// The jobs door is not a tab: Bada Bhai se miliye on Home and More is the
+/// only way in, behind the full-fee check (Akshit, 24 Nov 2026).
 ///
 /// rvm-ds@1 (#102): the dark app bar on top, the floating tab bar below and
-/// the open tab between them. Each tab draws its own top: Home its summary
-/// block, Jobs and More their name in the working area, Profile the student.
-///
-/// Only the selected tab is built, so the Jobs gate runs again every time
-/// the tab opens, as the contract asks.
+/// the open tab between them. Home's app bar carries the logo and
+/// "Student"; every other tab carries its own name, as the pack draws it.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -41,16 +45,51 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final alumni = context.select(
-      (AuthBloc bloc) => bloc.state.account?.isAlumni ?? false,
-    );
+    final account = context.select((AuthBloc bloc) => bloc.state.account);
+    final alumni = account?.isAlumni ?? false;
+    final visitor = account?.stage == StudentStage.visitor;
+    final tabs = <_ShellTab>[
+      _ShellTab(
+        icon: Icons.home_outlined,
+        label: l10n.tabHome,
+        title: null,
+        body: const HomeTab(),
+      ),
+      _ShellTab(
+        icon: Icons.school_outlined,
+        label: tr(context, 'Learn', 'लर्निंग'),
+        title: tr(context, 'Learn', 'लर्निंग'),
+        body: const LearnTab(),
+      ),
+      if (!visitor)
+        _ShellTab(
+          icon: Icons.chat_bubble_outline_rounded,
+          label: tr(context, 'Community', 'समुदाय'),
+          title: tr(context, 'Community', 'समुदाय'),
+          body: const CommunityTab(),
+        ),
+      _ShellTab(
+        icon: Icons.grid_view_outlined,
+        label: l10n.tabMore,
+        title: l10n.tabMore,
+        body: const MoreTab(),
+      ),
+      _ShellTab(
+        icon: Icons.person_outline_rounded,
+        label: l10n.tabProfile,
+        title: l10n.tabProfile,
+        body: const ProfileTab(),
+      ),
+    ];
+    final index = _index < tabs.length ? _index : 0;
     return Scaffold(
       // The shell app bar (rvm-ds@1 `.appbar`): the logo and "Student" on
-      // the shell, 56 high, light status-bar icons (the app bar theme).
+      // Home, the tab's own name elsewhere; light status-bar icons come from
+      // the app bar theme.
       appBar: AppBar(
         automaticallyImplyLeading: false,
         titleSpacing: RvmSpacing.md,
-        title: const _ShellTitle(),
+        title: _ShellTitle(title: tabs[index].title),
         actions: [
           if (alumni)
             Padding(
@@ -68,41 +107,57 @@ class _HomeShellState extends State<HomeShell> {
             ),
         ],
       ),
-      body: _TabBody(index: _index),
+      body: _TabBody(index: index, tabs: tabs),
       bottomNavigationBar: StudentTabBar(
-        selectedIndex: _index,
+        selectedIndex: index,
         onSelected: _select,
         destinations: [
-          StudentTabDestination(icon: Icons.home_outlined, label: l10n.tabHome),
-          StudentTabDestination(
-            icon: Icons.work_outline_rounded,
-            label: l10n.tabJobs,
-          ),
-          StudentTabDestination(
-            icon: Icons.grid_view_outlined,
-            label: l10n.tabMore,
-          ),
-          StudentTabDestination(
-            icon: Icons.person_outline_rounded,
-            label: l10n.tabProfile,
-          ),
+          for (final tab in tabs)
+            StudentTabDestination(icon: tab.icon, label: tab.label),
         ],
       ),
     );
   }
 
-  /// Flutter's own limit for an app bar title's text size.
+  /// The Flutter text scale an app bar title keeps within.
   static const _appBarTextScale = 1.34;
 }
 
-/// The app bar's title: the rvm logo (60 wide, at least the logo's 56) and
-/// "Student", read out together as the app's name.
+/// One tab of the shell: its icon and label in the bar, the app bar's title
+/// (null means the logo lockup, on Home) and the body it opens.
+class _ShellTab {
+  const _ShellTab({
+    required this.icon,
+    required this.label,
+    required this.title,
+    required this.body,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? title;
+  final Widget body;
+}
+
+/// The app bar's title: on Home the rvm logo (60 wide, at least the logo's
+/// 56) and "Student", read out together as the app's name; on the other tabs
+/// the tab's own name, as the pack draws it.
 class _ShellTitle extends StatelessWidget {
-  const _ShellTitle();
+  const _ShellTitle({this.title});
+
+  /// The tab's name; null on Home, which shows the logo lockup.
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final name = title;
+    if (name != null) {
+      return Semantics(
+        header: true,
+        child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
+    }
     return Semantics(
       header: true,
       label: l10n.appTitle,
@@ -133,9 +188,10 @@ class _ShellTitle extends StatelessWidget {
 /// to the screen reader meanwhile, then the new one fades in and rises
 /// 12 px into place. When the phone asks for less motion it just appears.
 class _TabBody extends StatelessWidget {
-  const _TabBody({required this.index});
+  const _TabBody({required this.index, required this.tabs});
 
   final int index;
+  final List<_ShellTab> tabs;
 
   // Both tabs fill the space as the tab alone did inside Expanded (the
   // switcher's own Stack lays them out loosely and centred, so a tab
@@ -166,12 +222,7 @@ class _TabBody extends StatelessWidget {
       layoutBuilder: _fill,
       child: KeyedSubtree(
         key: ValueKey(index),
-        child: switch (index) {
-          1 => const JobsTab(),
-          2 => const MoreTab(),
-          3 => const ProfileTab(),
-          _ => const HomeTab(),
-        },
+        child: tabs[index].body,
       ),
     );
   }

@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
@@ -204,15 +207,15 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'Complaints', 'शिकायतें'))),
-      // The screen's one main action, full width under the list (rvm-ds@1
-      // has no floating button), so it stays in reach and covers no row.
-      bottomNavigationBar: StudentBottomAction(
-        child: StudentFadeButton(
-          onPressed: _raise,
-          icon: Icons.add_rounded,
-          child: Text(tr(context, 'New', 'नई')),
-        ),
+      appBar: AppBar(
+        title: Text(tr(context, 'Complaints', 'शिकायतें')),
+        actions: [
+          TextButton.icon(
+            onPressed: _raise,
+            icon: const Icon(Icons.add_rounded),
+            label: Text(tr(context, 'New', 'नई')),
+          ),
+        ],
       ),
       body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
         future: _future,
@@ -254,6 +257,7 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
     ];
     return StudentPageBody(
       children: [
+        _ComplaintStats(rows: rows),
         StudentListCard(
           children: [
             for (final (i, row) in rows.indexed)
@@ -273,6 +277,74 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The pack's strip above the complaint list: how many are open, how many
+/// closed, and the centre's reply time (24 hours, the contract's rule).
+class _ComplaintStats extends StatelessWidget {
+  const _ComplaintStats({required this.rows});
+
+  final List<Map<String, dynamic>> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = rows
+        .where(
+          (row) => const {'open', 'in_progress'}.contains('${row['status']}'),
+        )
+        .length;
+    final closed = rows
+        .where(
+          (row) => const {'resolved', 'closed'}.contains('${row['status']}'),
+        )
+        .length;
+    return StudentCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _Stat(value: '$open', label: tr(context, 'Open', 'खुली')),
+          ),
+          Expanded(
+            child: _Stat(value: '$closed', label: tr(context, 'Closed', 'बंद')),
+          ),
+          Expanded(
+            child: _Stat(
+              value: tr(context, '24 h', '24 घं'),
+              label: tr(context, 'Reply time', 'जवाब का समय'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: RvmSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          WholeWordsText(value, style: text.headlineSmall),
+          const SizedBox(height: 2),
+          WholeWordsText(
+            label,
+            style: text.bodySmall?.copyWith(color: palette.fg2),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -441,11 +513,15 @@ class _ComplaintDetailState extends State<_ComplaintDetail> {
 /// with its icon box, its name and a chevron (rvm-ds@1's list row), and
 /// Moderation as the icon action on the app bar.
 class CommunityScreen extends StatelessWidget {
-  const CommunityScreen({super.key});
+  const CommunityScreen({super.key, this.embedded = false});
+
+  /// Draws the forum as a tab body under the shell's app bar.
+  final bool embedded;
   @override
   Widget build(BuildContext context) {
     return ApiListScreen(
       title: tr(context, 'Community', 'समुदाय'),
+      embedded: embedded,
       path: '/v1/community/groups',
       listKey: 'groups',
       emptyText: tr(context, 'No groups yet.', 'अभी कोई समूह नहीं।'),
@@ -470,7 +546,7 @@ class CommunityScreen extends StatelessWidget {
                   title: '${group['name'] ?? ''}',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => _GroupPosts(
+                      builder: (_) => GroupPosts(
                         groupId: '${group['id']}',
                         name: '${group['name'] ?? ''}',
                       ),
@@ -494,15 +570,24 @@ class CommunityScreen extends StatelessWidget {
 /// while there are no posts yet: a read after a reaction, a vote, a
 /// report, a new post or a pull keeps the posts on screen, where the
 /// student had scrolled, until the new ones come (as the sheets do).
-class _GroupPosts extends StatefulWidget {
-  const _GroupPosts({required this.groupId, required this.name});
+class GroupPosts extends StatefulWidget {
+  const GroupPosts({
+    super.key,
+    required this.groupId,
+    required this.name,
+    this.embedded = false,
+  });
   final String groupId;
   final String name;
+
+  /// Draws the feed as a tab body under the shell's app bar (the pack's
+  /// Community tab), with no Scaffold of its own.
+  final bool embedded;
   @override
-  State<_GroupPosts> createState() => _GroupPostsState();
+  State<GroupPosts> createState() => GroupPostsState();
 }
 
-class _GroupPostsState extends State<_GroupPosts> {
+class GroupPostsState extends State<GroupPosts> {
   List<Map<String, dynamic>> _posts = [];
   String? _next;
   bool _loading = true;
@@ -573,67 +658,15 @@ class _GroupPostsState extends State<_GroupPosts> {
   }
 
   Future<void> _post() async {
-    final body = TextEditingController();
-    final options = [TextEditingController(), TextEditingController()];
-    var withPoll = false;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialog) => ModuleDialog(
-          title: tr(context, 'New post', 'नई पोस्ट'),
-          cancel: tr(context, 'Cancel', 'रद्द'),
-          confirm: tr(context, 'Post', 'पोस्ट'),
-          children: [
-            StudentField(
-              label: tr(context, 'Post', 'पोस्ट'),
-              child: TextField(controller: body, minLines: 2, maxLines: 5),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(tr(context, 'Add a poll', 'पोल जोड़ें')),
-              value: withPoll,
-              onChanged: (value) => setDialog(() => withPoll = value),
-            ),
-            if (withPoll)
-              for (var i = 0; i < options.length; i++)
-                StudentField(
-                  label: '${tr(context, 'Option', 'विकल्प')} ${i + 1}',
-                  child: TextField(controller: options[i]),
-                ),
-            if (withPoll && options.length < 6)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () =>
-                      setDialog(() => options.add(TextEditingController())),
-                  icon: const Icon(Icons.add_rounded),
-                  label: Text(tr(context, 'Add option', 'विकल्प जोड़ें')),
-                ),
-              ),
-          ],
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CommunityNewPostScreen(
+          groupId: widget.groupId,
+          groupName: widget.name,
         ),
       ),
     );
-    if (ok != true || body.text.trim().isEmpty) return;
-    final poll = options
-        .map((controller) => controller.text.trim())
-        .where((text) => text.isNotEmpty)
-        .toList();
-    if (withPoll && poll.length < 2) {
-      if (!mounted) return;
-      showFailureSnackBar(context, const UnknownFailure());
-      return;
-    }
-    final (_, failure) = await getIt<StudentApi>().tryPostJson(
-      '/v1/community/groups/${widget.groupId}/posts',
-      {'body': body.text.trim(), if (withPoll) 'poll_options': poll},
-    );
-    if (!mounted) return;
-    if (failure != null) {
-      showFailureSnackBar(context, failure);
-      return;
-    }
-    await _load();
+    if (created == true && mounted) await _load();
   }
 
   Future<void> _react(Map<String, dynamic> post) async {
@@ -701,13 +734,134 @@ class _GroupPostsState extends State<_GroupPosts> {
   }
 
   Future<void> _open(Map<String, dynamic> post) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      sheetAnimationStyle: StudentTheme.sheetAnimation(context),
-      builder: (_) => _PostComments(postId: '${post['id']}'),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CommunityPostScreen(
+          groupId: widget.groupId,
+          groupName: widget.name,
+          post: post,
+        ),
+      ),
     );
+  }
+
+  /// The post's share link (contract 0.42.0), handed to the phone's share
+  /// sheet. The link only opens for a signed-in member of the group.
+  Future<void> _share(Map<String, dynamic> post) async {
+    final (json, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/${post['id']}/share',
+    );
+    if (!mounted) return;
+    if (failure != null || json == null) {
+      showFailureSnackBar(context, failure ?? const UnknownFailure());
+      return;
+    }
+    final url = '${json['url'] ?? ''}'.trim();
+    final path = '${json['path'] ?? ''}'.trim();
+    final link = url.isNotEmpty ? url : path;
+    if (link.isEmpty) {
+      showFailureSnackBar(context, const UnknownFailure());
+      return;
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        text: tr(
+          context,
+          'A post from my RVM group: $link',
+          'मेरे RVM समूह की एक पोस्ट: $link',
+        ),
+        subject: tr(context, 'RVM Community post', 'RVM समुदाय पोस्ट'),
+      ),
+    );
+  }
+
+  /// Withdraws my own report, which also restores the post when the report
+  /// was what hid it.
+  Future<void> _undoReport(Map<String, dynamic> post) async {
+    final (_, failure) = await getIt<StudentApi>().tryDeletePath(
+      '/v1/community/posts/${post['id']}/report',
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _hide(Map<String, dynamic> post) async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => ModuleDialog(
+        title: tr(context, 'Hide post', 'पोस्ट छिपाएँ'),
+        cancel: tr(context, 'Cancel', 'रद्द'),
+        confirm: tr(context, 'Hide', 'छिपाएँ'),
+        children: [
+          TextField(
+            controller: reason,
+            decoration: InputDecoration(
+              hintText: tr(context, 'Why?', 'क्यों?'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/mod/posts/${post['id']}/hide',
+      {'reason': reason.text.trim()},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _restore(Map<String, dynamic> post) async {
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/mod/posts/${post['id']}/restore',
+      {},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _warn(Map<String, dynamic> post) async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => ModuleDialog(
+        title: tr(context, 'Warn member', 'सदस्य को चेतावनी'),
+        cancel: tr(context, 'Cancel', 'रद्द'),
+        confirm: tr(context, 'Warn', 'चेतावनी'),
+        children: [
+          TextField(
+            controller: reason,
+            decoration: InputDecoration(
+              hintText: tr(context, 'Why?', 'क्यों?'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/mod/members/${post['author_account_id']}/warn',
+      {'reason': reason.text.trim(), 'post_id': post['id']},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _load();
   }
 
   @override
@@ -727,17 +881,31 @@ class _GroupPostsState extends State<_GroupPosts> {
       ),
       _ => ('posts', _content()),
     };
+    final body = StudentReveal(stateKey: state, child: shown);
+    final action = StudentBottomAction(
+      child: StudentFadeButton(
+        onPressed: _post,
+        icon: Icons.add_rounded,
+        child: Text(
+          widget.embedded
+              ? tr(context, 'Ask or post', 'पूछें या पोस्ट करें')
+              : tr(context, 'New post', 'नई पोस्ट'),
+        ),
+      ),
+    );
+    if (widget.embedded) {
+      return Column(
+        children: [
+          Expanded(child: body),
+          action,
+        ],
+      );
+    }
     return Scaffold(
       appBar: AppBar(title: Text(widget.name)),
       // The group's one main action, full width under the posts.
-      bottomNavigationBar: StudentBottomAction(
-        child: StudentFadeButton(
-          onPressed: _post,
-          icon: Icons.add_rounded,
-          child: Text(tr(context, 'New post', 'नई पोस्ट')),
-        ),
-      ),
-      body: StudentReveal(stateKey: state, child: shown),
+      bottomNavigationBar: action,
+      body: body,
     );
   }
 
@@ -754,8 +922,26 @@ class _GroupPostsState extends State<_GroupPosts> {
                   post: post,
                   onOpen: () => _open(post),
                   onReact: () => _react(post),
-                  onReport: post['mine'] == true ? null : () => _report(post),
+                  onReport: post['mine'] == true || post['my_report'] == true
+                      ? null
+                      : () => _report(post),
                   onVote: _vote,
+                  onShare: () => _share(post),
+                  onUndoReport: post['my_report'] == true
+                      ? () => _undoReport(post)
+                      : null,
+                  onHide: post['can_moderate'] == true && post['hidden'] != true
+                      ? () => _hide(post)
+                      : null,
+                  onRestore:
+                      post['can_moderate'] == true && post['hidden'] == true
+                      ? () => _restore(post)
+                      : null,
+                  onWarn:
+                      post['can_moderate'] == true &&
+                          '${post['author_account_id'] ?? ''}'.isNotEmpty
+                      ? () => _warn(post)
+                      : null,
                 ),
             ],
           ),
@@ -787,10 +973,10 @@ class _GroupPostsState extends State<_GroupPosts> {
   }
 }
 
-/// One post as a card that opens its comments (it ends in a chevron, as
-/// every card that opens something): the author, the post, its poll, and
-/// the comment and reaction counts with React and Report at the end (under
-/// them at large text).
+/// One post as a card that opens its comments: the author, the post, its
+/// photo when the server sends one, its poll, and the counts with React,
+/// Share, Report (or Undo report) and the moderator's Hide, Restore and
+/// Warn at the end.
 class _PostCard extends StatelessWidget {
   const _PostCard({
     required this.post,
@@ -798,27 +984,102 @@ class _PostCard extends StatelessWidget {
     required this.onReact,
     required this.onReport,
     required this.onVote,
+    this.onShare,
+    this.onUndoReport,
+    this.onHide,
+    this.onRestore,
+    this.onWarn,
   });
 
   final Map<String, dynamic> post;
   final VoidCallback onOpen;
   final VoidCallback onReact;
 
-  /// Null for the student's own post.
+  /// Null for the student's own post or when a report is already open.
   final VoidCallback? onReport;
   final Future<void> Function(Map<String, dynamic>, String) onVote;
+
+  /// Contract 0.42.0: share, withdraw my report, and the moderator's tools.
+  final VoidCallback? onShare;
+  final VoidCallback? onUndoReport;
+  final VoidCallback? onHide;
+  final VoidCallback? onRestore;
+  final VoidCallback? onWarn;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final media = asMap(post['media']);
+    final mediaUrl = asStringOrNull(media['url']);
+    final moderators = [
+      if (onHide != null)
+        TextButton(
+          onPressed: onHide,
+          child: Text(tr(context, 'Hide', 'छिपाएँ')),
+        ),
+      if (onRestore != null)
+        TextButton(
+          onPressed: onRestore,
+          child: Text(tr(context, 'Restore', 'बहाल करें')),
+        ),
+      if (onWarn != null)
+        TextButton(
+          onPressed: onWarn,
+          child: Text(tr(context, 'Warn', 'चेतावनी')),
+        ),
+    ];
     return ModuleCard(
       onTap: onOpen,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           WholeWordsText('${post['author'] ?? ''}', style: text.labelMedium),
+          if (post['hidden'] == true) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: StudentPill(
+                label: tr(context, 'Hidden for review', 'समीक्षा के लिए छिपा'),
+                tone: StudentPillTone.bad,
+              ),
+            ),
+          ],
           const SizedBox(height: RvmSpacing.xs),
           WholeWordsText('${post['body'] ?? ''}', style: text.bodyLarge),
+          if (mediaUrl != null && mediaUrl.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(StudentRadii.md),
+              child: Image.network(
+                mediaUrl,
+                height: 180,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stack) => Container(
+                  height: 120,
+                  alignment: Alignment.center,
+                  color: palette.surface2,
+                  child: Icon(
+                    Icons.image_not_supported_outlined,
+                    color: palette.fg2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (post['my_report'] == true) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Text(
+              tr(
+                context,
+                'You reported this post. It is hidden while a moderator '
+                    'checks it.',
+                'आपने इस पोस्ट को रिपोर्ट किया। मॉडरेटर के जाँचने तक यह छिपी है।',
+              ),
+              style: text.bodySmall?.copyWith(color: palette.fg2),
+            ),
+          ],
           if (asMap(post['poll']).isNotEmpty) ...[
             const SizedBox(height: RvmSpacing.sm),
             _Poll(post: post, onVote: onVote),
@@ -842,14 +1103,35 @@ class _PostCard extends StatelessWidget {
                     size: 18,
                   ),
                 ),
-                IconButton(
-                  tooltip: tr(context, 'Report', 'रिपोर्ट'),
-                  onPressed: onReport,
-                  icon: const Icon(Icons.flag_outlined, size: 18),
-                ),
+                if (onShare != null)
+                  IconButton(
+                    tooltip: tr(context, 'Share', 'साझा करें'),
+                    onPressed: onShare,
+                    icon: const Icon(Icons.share_outlined, size: 18),
+                  ),
+                if (onUndoReport != null)
+                  IconButton(
+                    tooltip: tr(context, 'Undo report', 'रिपोर्ट हटाएँ'),
+                    onPressed: onUndoReport,
+                    icon: const Icon(Icons.flag_rounded, size: 18),
+                  )
+                else
+                  IconButton(
+                    tooltip: tr(context, 'Report', 'रिपोर्ट'),
+                    onPressed: onReport,
+                    icon: const Icon(Icons.flag_outlined, size: 18),
+                  ),
               ],
             ),
           ),
+          if (moderators.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Wrap(
+              spacing: RvmSpacing.sm,
+              runSpacing: RvmSpacing.xs,
+              children: moderators,
+            ),
+          ],
         ],
       ),
     );
@@ -973,8 +1255,13 @@ class _PollOption extends StatelessWidget {
 /// as a row in one card with Report at its end, and the comment box; a
 /// failed read says why, with Try again.
 class _PostComments extends StatefulWidget {
-  const _PostComments({required this.postId});
+  const _PostComments({required this.postId, this.embedded = false});
   final String postId;
+
+  /// Draws as a section of a screen (Pack 03 `student.community_post`)
+  /// rather than inside the comments sheet: no sheet padding and no scroll
+  /// of its own, so the screen's page scrolls it with the post above.
+  final bool embedded;
   @override
   State<_PostComments> createState() => _PostCommentsState();
 }
@@ -1044,67 +1331,75 @@ class _PostCommentsState extends State<_PostComments> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: _sheetPadding(context),
-      child: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-        future: _future,
-        builder: (context, snapshot) {
-          final (data, failure) = snapshot.data ?? (null, null);
-          // Grey blocks only while there are no comments to keep: a read
-          // after a comment keeps them on screen until the new ones come,
-          // and Try again shows the blocks, not the old refusal.
-          if (data == null &&
-              snapshot.connectionState == ConnectionState.waiting) {
-            return const _SheetSkeleton();
-          }
-          if (failure != null) {
-            return SingleChildScrollView(
-              child: StudentSectionError(
-                failure: failure,
-                onRetry: _reloadComments,
-              ),
+    final content = FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+      future: _future,
+      builder: (context, snapshot) {
+        final (data, failure) = snapshot.data ?? (null, null);
+        // Grey blocks only while there are no comments to keep: a read
+        // after a comment keeps them on screen until the new ones come,
+        // and Try again shows the blocks, not the old refusal.
+        if (data == null &&
+            snapshot.connectionState == ConnectionState.waiting) {
+          if (widget.embedded) {
+            return const Column(
+              children: [
+                SkeletonCard(),
+                SizedBox(height: StudentPageBody.gap),
+                SkeletonCard(),
+              ],
             );
           }
-          final comments = (data?['comments'] as List<dynamic>? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .toList();
-          final bodies = [
-            for (final comment in comments) '${comment['body'] ?? ''}',
-          ];
-          // Every part built at once, so the comment box is there at any
-          // text size, under the comments.
-          return SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (comments.isNotEmpty) ...[
-                  StudentListCard(
-                    children: [
-                      for (final (i, comment) in comments.indexed)
-                        _CommentRow(
-                          body: '${comment['body'] ?? ''}',
-                          onReport: comment['mine'] == true
-                              ? null
-                              : () => _report(comment),
-                          showDivider: i < comments.length - 1,
-                          fitWith: bodies,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
-                ],
-                _Composer(
-                  controller: _body,
-                  hint: tr(context, 'Write a comment', 'टिप्पणी लिखें'),
-                  onSend: _send,
-                ),
-              ],
-            ),
+          return const _SheetSkeleton();
+        }
+        if (failure != null) {
+          final error = StudentSectionError(
+            failure: failure,
+            onRetry: _reloadComments,
           );
-        },
-      ),
+          if (widget.embedded) return error;
+          return SingleChildScrollView(child: error);
+        }
+        final comments = (data?['comments'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        final bodies = [
+          for (final comment in comments) '${comment['body'] ?? ''}',
+        ];
+        // Every part built at once, so the comment box is there at any
+        // text size, under the comments.
+        final column = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (comments.isNotEmpty) ...[
+              StudentListCard(
+                children: [
+                  for (final (i, comment) in comments.indexed)
+                    _CommentRow(
+                      body: '${comment['body'] ?? ''}',
+                      onReport: comment['mine'] == true
+                          ? null
+                          : () => _report(comment),
+                      showDivider: i < comments.length - 1,
+                      fitWith: bodies,
+                    ),
+                ],
+              ),
+              const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+            ],
+            _Composer(
+              controller: _body,
+              hint: tr(context, 'Write a comment', 'टिप्पणी लिखें'),
+              onSend: _send,
+            ),
+          ],
+        );
+        if (widget.embedded) return column;
+        return SingleChildScrollView(child: column);
+      },
     );
+    if (widget.embedded) return content;
+    return Padding(padding: _sheetPadding(context), child: content);
   }
 }
 
@@ -1672,7 +1967,10 @@ class _VisitorScreenState extends State<VisitorScreen> {
   /// runs and its next batches, with Join at the end (the text button, as
   /// before; the visitor's one fade is a quiz's Submit).
   Widget _coursesPart(List<Map<String, dynamic>> courses) {
-    String name(Map<String, dynamic> course) => '${course['name'] ?? ''}';
+    String name(Map<String, dynamic> course) {
+      final short = '${course['short_name'] ?? ''}'.trim();
+      return short.isEmpty ? '${course['name'] ?? ''}' : short;
+    }
     List<String> lines(Map<String, dynamic> course) => [
       money((course['price_paise'] as num?)?.toInt() ?? 0),
       if (course['summary'] != null) '${course['summary']}',
@@ -2386,7 +2684,12 @@ class LearningData {
 }
 
 class LearningScreen extends StatefulWidget {
-  const LearningScreen({super.key});
+  const LearningScreen({super.key, this.embedded = false});
+
+  /// Draws Learn as a tab body under the shell's app bar, with no Scaffold
+  /// or app bar of its own.
+  final bool embedded;
+
   @override
   State<LearningScreen> createState() => _LearningScreenState();
 }
@@ -2450,31 +2753,33 @@ class _LearningScreenState extends State<LearningScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final body = FutureBuilder<LearningData>(
+      future: _future,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final error = snapshot.error;
+        final (String state, Widget shown) = switch (snapshot) {
+          _ when snapshot.connectionState == ConnectionState.waiting => (
+            'loading',
+            const SkeletonList(count: 4),
+          ),
+          _ when snapshot.hasError => (
+            'failure',
+            StudentErrorState(
+              failure: error is Failure ? error : const UnknownFailure(),
+              onRetry: _reload,
+            ),
+          ),
+          _ when data != null && !data.anyAvailable => _closed(data),
+          _ => ('learning', _content(data!)),
+        };
+        return StudentReveal(stateKey: state, child: shown);
+      },
+    );
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Learning', 'लर्निंग'))),
-      body: FutureBuilder<LearningData>(
-        future: _future,
-        builder: (context, snapshot) {
-          final data = snapshot.data;
-          final error = snapshot.error;
-          final (String state, Widget shown) = switch (snapshot) {
-            _ when snapshot.connectionState == ConnectionState.waiting => (
-              'loading',
-              const SkeletonList(count: 4),
-            ),
-            _ when snapshot.hasError => (
-              'failure',
-              StudentErrorState(
-                failure: error is Failure ? error : const UnknownFailure(),
-                onRetry: _reload,
-              ),
-            ),
-            _ when data != null && !data.anyAvailable => _closed(data),
-            _ => ('learning', _content(data!)),
-          };
-          return StudentReveal(stateKey: state, child: shown);
-        },
-      ),
+      body: body,
     );
   }
 
@@ -2654,8 +2959,14 @@ class _LearningScreenState extends State<LearningScreen> {
         .toList();
     if (rows.isEmpty) return null;
     String title(Map<String, dynamic> video) => '${video['title'] ?? ''}';
-    String line(Map<String, dynamic> video) =>
-        '${tr(context, 'Views left', 'बचे व्यू')}: ${video['views_left'] ?? 0}';
+    String line(Map<String, dynamic> video) {
+      final views =
+          '${tr(context, 'Views left', 'बचे व्यू')}: ${video['views_left'] ?? 0}';
+      final accessEnd = _mediumDate(context, video['access_ends_on']);
+      return accessEnd.isEmpty
+          ? views
+          : '$views · ${tr(context, 'Open till $accessEnd', '$accessEnd तक खुला')}';
+    }
     return _section(tr(context, 'Videos', 'वीडियो'), [
       for (final (i, video) in rows.indexed)
         StudentListRow(
@@ -2674,6 +2985,12 @@ class _LearningScreenState extends State<LearningScreen> {
     ]);
   }
 
+  String _mediumDate(BuildContext context, Object? raw) {
+    final parsed = DateTime.tryParse('${raw ?? ''}');
+    if (parsed == null) return '';
+    return MaterialLocalizations.of(context).formatMediumDate(parsed);
+  }
+
   Future<void> _play(Map<String, dynamic> video) async {
     if (!await confirmCountedPlay(context, video)) return;
     if (!mounted) return;
@@ -2686,17 +3003,45 @@ class _LearningScreenState extends State<LearningScreen> {
   /// The test scores: the overall share, then each course and each test,
   /// one row each.
   Widget _scoresPart(Map<String, dynamic> scores) {
+    String testsLabel(Map<String, dynamic> row) {
+      final done = row['tests_taken'];
+      final total = row['tests_planned'];
+      if (done is num && total is num) {
+        return '${done.toInt()} ${tr(context, 'of', 'में से')} '
+            '${total.toInt()} ${tr(context, 'tests', 'टेस्ट')}';
+      }
+      return '${(done ?? row['tests']) ?? 0} ${tr(context, 'tests', 'टेस्ट')}';
+    }
+
+    final planned = scores['tests_planned'];
+    final taken = scores['tests_taken'];
     final titles = [
-      '${tr(context, 'Overall', 'कुल')}: ${scores['overall_pct'] ?? 0}%',
+      [
+        '${tr(context, 'Overall', 'कुल')}: ${scores['overall_pct'] ?? 0}%',
+        if (taken is num && planned is num)
+          tr(
+            context,
+            '$taken of $planned tests',
+            '$planned में से $taken टेस्ट',
+          ),
+      ].join(' · '),
       for (final course
           in (scores['courses'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>())
         '${course['name'] ?? ''} · ${course['score_pct'] ?? 0}%'
-            ' · ${course['tests'] ?? 0} ${tr(context, 'tests', 'टेस्ट')}',
+            ' · ${testsLabel(course)}',
       for (final test
           in (scores['tests'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>())
         '${test['module_name'] ?? ''} · ${test['marks'] ?? 0}/${test['max_marks'] ?? 0}',
+      for (final test
+          in (scores['upcoming'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>())
+        tr(
+          context,
+          'Coming up: ${test['module_name'] ?? ''}',
+          'आने वाला: ${test['module_name'] ?? ''}',
+        ),
     ];
     return _section(tr(context, 'Test scores', 'टेस्ट स्कोर'), [
       for (final (i, title) in titles.indexed)
@@ -2761,10 +3106,40 @@ class _LearningScreenState extends State<LearningScreen> {
         .toList();
     if (roles.isEmpty) return null;
     String name(Map<String, dynamic> role) => '${role['name'] ?? ''}';
+    String facts(Map<String, dynamic> role) {
+      final questions = role['question_count'];
+      final minutes = role['minutes'];
+      final attempts = role['attempts'];
+      final last = asMap(role['last_attempt']);
+      return [
+        if (questions is num)
+          tr(
+            context,
+            '${questions.toInt()} questions',
+            '${questions.toInt()} सवाल',
+          ),
+        if (minutes is num)
+          tr(context, '${minutes.toInt()} min', '${minutes.toInt()} मिनट'),
+        if (attempts is num && attempts > 0)
+          tr(
+            context,
+            '${attempts.toInt()} attempt${attempts == 1 ? '' : 's'}',
+            '${attempts.toInt()} बार',
+          ),
+        if (last['score'] is num && last['max_score'] is num)
+          tr(
+            context,
+            'Last: ${(last['score'] as num).toInt()} of ${(last['max_score'] as num).toInt()}',
+            'पिछला: ${(last['score'] as num).toInt()} में से ${(last['max_score'] as num).toInt()}',
+          ),
+      ].join(' · ');
+    }
+
     return _section(tr(context, 'Mock interview', 'मॉक इंटरव्यू'), [
       for (final (i, role) in roles.indexed)
         StudentListRow(
           title: name(role),
+          lines: [if (facts(role).isNotEmpty) facts(role)],
           onTap: () => Navigator.of(
             context,
           ).push(MaterialPageRoute(builder: (_) => MockQuizScreen(role: role))),
@@ -2819,5 +3194,702 @@ class _LearningScreenState extends State<LearningScreen> {
               ),
       ),
     ]);
+  }
+}
+
+/* ── Pack 03 community screens (standalone) ────────────────────────────── */
+
+/// Pack 03 `student.community_new_post` as its own screen: ask a question,
+/// share a post, start a poll or add one photo in one of the student's
+/// groups. Only the student's groups are offered. A photo goes to
+/// `/v1/community/media` first (one JPEG or PNG, 5 MB at most) and its id
+/// is sent with the post (contract 0.42.0).
+class CommunityNewPostScreen extends StatefulWidget {
+  const CommunityNewPostScreen({
+    super.key,
+    required this.groupId,
+    required this.groupName,
+  });
+
+  final String groupId;
+  final String groupName;
+
+  @override
+  State<CommunityNewPostScreen> createState() => _CommunityNewPostScreenState();
+}
+
+class _CommunityNewPostScreenState extends State<CommunityNewPostScreen> {
+  final _body = TextEditingController();
+  final _options = <TextEditingController>[
+    TextEditingController(),
+    TextEditingController(),
+  ];
+  String _kind = 'question';
+  late String _groupId = widget.groupId;
+  late String _groupName = widget.groupName;
+  List<(String, String)> _groups = const [];
+  bool _sending = false;
+  bool _uploading = false;
+  String? _mediaId;
+  String? _mediaPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGroups();
+  }
+
+  @override
+  void dispose() {
+    _body.dispose();
+    for (final option in _options) {
+      option.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadGroups() async {
+    final (json, failure) = await getIt<StudentApi>().tryGetJsonResult(
+      '/v1/community/groups',
+    );
+    if (!mounted || failure != null) return;
+    final groups = [
+      for (final row in asList(json?['groups']))
+        (asString(asMap(row)['id']), asString(asMap(row)['name'])),
+    ];
+    setState(() {
+      _groups = groups;
+      if (groups.isNotEmpty && !groups.any((g) => g.$1 == _groupId)) {
+        _groupId = groups.first.$1;
+        _groupName = groups.first.$2;
+      }
+    });
+  }
+
+  bool get _isPoll => _kind == 'poll';
+
+  List<String> get _pollOptions => [
+    for (final controller in _options)
+      if (controller.text.trim().isNotEmpty) controller.text.trim(),
+  ];
+
+  bool get _canPost =>
+      _body.text.trim().isNotEmpty && (!_isPoll || _pollOptions.length >= 2);
+
+  /// One photo, camera or gallery (Pack 03 item 44), uploaded as a JPEG or
+  /// PNG (5 MB at most) to `/v1/community/media` (contract 0.42.0); the
+  /// returned id is sent as the post's `media_id`.
+  Future<void> _pickPhoto() async {
+    if (_uploading) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(tr(context, 'Take a photo', 'फ़ोटो खींचें')),
+              onTap: () => Navigator.of(sheet).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text(
+                tr(context, 'Choose from gallery', 'गैलरी से चुनें'),
+              ),
+              onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 88,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                context,
+                'The camera could not open. Try the gallery.',
+                'कैमरा नहीं खुल सका। गैलरी से कोशिश करें।',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final path = picked.path;
+    final name = picked.name.toLowerCase();
+    final isImage = [name, path.toLowerCase()].any(
+      (value) => value.endsWith('.jpg') ||
+          value.endsWith('.jpeg') ||
+          value.endsWith('.png'),
+    );
+    if (!isImage) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              context,
+              'Choose a JPEG or PNG photo.',
+              'JPEG या PNG फ़ोटो चुनें।',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    final size = await File(path).length();
+    if (!mounted) return;
+    if (size > 5 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              context,
+              'The photo is larger than 5 MB. Choose a smaller one.',
+              'फ़ोटो 5 MB से बड़ी है। छोटी फ़ोटो चुनें।',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _uploading = true);
+    try {
+      final (json, failure) = await getIt<StudentApi>().tryUploadMultipart(
+        path: '/v1/community/media',
+        fields: const {},
+        filePath: path,
+      );
+      if (!mounted) return;
+      if (failure != null || json == null) {
+        showFailureSnackBar(context, failure ?? const UnknownFailure());
+        return;
+      }
+      final id = asString(json['id']);
+      if (id.isEmpty) {
+        showFailureSnackBar(context, const UnknownFailure());
+        return;
+      }
+      setState(() {
+        _mediaId = id;
+        _mediaPath = path;
+      });
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  void _removePhoto() {
+    setState(() {
+      _mediaId = null;
+      _mediaPath = null;
+    });
+  }
+
+  Future<void> _send() async {
+    if (!_canPost || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final poll = _pollOptions;
+      final (_, failure) = await getIt<StudentApi>()
+          .tryPostJson('/v1/community/groups/$_groupId/posts', {
+            'body': _body.text.trim(),
+            if (_isPoll) 'poll_options': poll,
+            if (_mediaId != null) 'media_id': _mediaId,
+          });
+      if (!mounted) return;
+      if (failure != null) {
+        showFailureSnackBar(context, failure);
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(tr(context, 'New post', 'नई पोस्ट'))),
+      bottomNavigationBar: StudentBottomAction(
+        child: StudentFadeButton(
+          onPressed: _canPost && !_sending ? _send : null,
+          busy: _sending,
+          icon: Icons.send_rounded,
+          child: Text(tr(context, 'Post', 'पोस्ट')),
+        ),
+      ),
+      body: StudentPageBody(
+        children: [
+          if (_groups.length > 1)
+            StudentField(
+              label: tr(context, 'Group', 'समूह'),
+              child: DropdownButtonFormField<String>(
+                initialValue: _groupId,
+                isExpanded: true,
+                itemHeight: null,
+                items: [
+                  for (final group in _groups)
+                    DropdownMenuItem(
+                      value: group.$1,
+                      child: WholeWordsText(group.$2),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  final picked = _groups.firstWhere((g) => g.$1 == value);
+                  setState(() {
+                    _groupId = picked.$1;
+                    _groupName = picked.$2;
+                  });
+                },
+              ),
+            )
+          else
+            Text(_groupName, style: Theme.of(context).textTheme.titleSmall),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: [
+              for (final kind in const [
+                ('question', 'Question', 'सवाल'),
+                ('post', 'Post', 'पोस्ट'),
+                ('poll', 'Poll', 'पोल'),
+              ])
+                ChoiceChip(
+                  selected: _kind == kind.$1,
+                  onSelected: (_) => setState(() {
+                    _kind = kind.$1;
+                    if (_isPoll && _options.length < 2) {
+                      _options.add(TextEditingController());
+                    }
+                  }),
+                  label: Text(tr(context, kind.$2, kind.$3)),
+                ),
+            ],
+          ),
+          StudentField(
+            label: tr(context, 'Write here', 'यहाँ लिखें'),
+            child: TextField(
+              controller: _body,
+              minLines: 5,
+              maxLines: 10,
+              maxLength: 1000,
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          if (_mediaPath != null)
+            Stack(
+              alignment: AlignmentDirectional.topEnd,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(StudentRadii.md),
+                  child: Image.file(
+                    File(_mediaPath!),
+                    height: 160,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stack) => Container(
+                      height: 120,
+                      alignment: Alignment.center,
+                      color: context.palette.surface2,
+                      child: Icon(
+                        Icons.image_not_supported_outlined,
+                        color: context.palette.fg2,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(RvmSpacing.xs),
+                  child: IconButton.filledTonal(
+                    tooltip: tr(context, 'Remove photo', 'फ़ोटो हटाएँ'),
+                    onPressed: _removePhoto,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+              ],
+            )
+          else
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                onPressed: _uploading ? null : _pickPhoto,
+                icon: _uploading
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.add_photo_alternate_outlined),
+                label: Text(tr(context, 'Add a photo', 'फ़ोटो जोड़ें')),
+              ),
+            ),
+          if (_isPoll) ...[
+            for (var i = 0; i < _options.length; i++)
+              StudentField(
+                label: '${tr(context, 'Option', 'विकल्प')} ${i + 1}',
+                child: TextField(
+                  controller: _options[i],
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            if (_options.length < 4)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      setState(() => _options.add(TextEditingController())),
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(tr(context, 'Add an option', 'विकल्प जोड़ें')),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Pack 03 `student.community_post` as its own screen: one post with its
+/// photo, comments (reusing the same comments section and comment box), the
+/// post's poll and counts, React, Share, Report or Undo report, and a
+/// comment box that writes through the real endpoint. A moderator also gets
+/// Hide, Restore and Warn here when the post carries `can_moderate`.
+class CommunityPostScreen extends StatefulWidget {
+  const CommunityPostScreen({
+    super.key,
+    required this.groupId,
+    required this.groupName,
+    required this.post,
+  });
+
+  final String groupId;
+  final String groupName;
+  final Map<String, dynamic> post;
+
+  @override
+  State<CommunityPostScreen> createState() => _CommunityPostScreenState();
+}
+
+class _CommunityPostScreenState extends State<CommunityPostScreen> {
+  late Map<String, dynamic> _post = widget.post;
+
+  String get _postId => '${_post['id']}';
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  /// The post from its own route (contract 0.42.0), falling back to the
+  /// group's feed while a server without it answers.
+  Future<void> _reload() async {
+    final (one, failure) = await getIt<StudentApi>().tryGetJsonResult(
+      '/v1/community/posts/$_postId',
+    );
+    if (!mounted) return;
+    if (failure == null && one != null) {
+      setState(() => _post = one);
+      return;
+    }
+    final (json, feedFailure) = await getIt<StudentApi>().tryGetJsonResult(
+      '/v1/community/groups/${widget.groupId}/posts',
+    );
+    if (!mounted) return;
+    if (feedFailure != null) {
+      if (failure != null) showFailureSnackBar(context, feedFailure);
+      return;
+    }
+    final found = [
+      for (final row in asList(json?['posts']))
+        if (asString(asMap(row)['id']) == _postId) asMap(row),
+    ];
+    if (found.isNotEmpty) setState(() => _post = found.first);
+  }
+
+  Future<void> _react() async {
+    final failure = _post['reacted'] == true
+        ? (await getIt<StudentApi>().tryDeletePath(
+            '/v1/community/posts/$_postId/reaction',
+          )).$2
+        : (await getIt<StudentApi>().tryPutJson(
+            '/v1/community/posts/$_postId/reaction',
+          )).$2;
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _reload();
+  }
+
+  Future<void> _vote(Map<String, dynamic> post, String optionId) async {
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/$_postId/vote',
+      {'option_id': optionId},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _reload();
+  }
+
+  Future<void> _report() async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => ModuleDialog(
+        title: tr(context, 'Report post', 'पोस्ट रिपोर्ट करें'),
+        cancel: tr(context, 'Cancel', 'रद्द'),
+        confirm: tr(context, 'Report', 'रिपोर्ट'),
+        children: [
+          TextField(
+            controller: reason,
+            decoration: InputDecoration(
+              hintText: tr(context, 'Why?', 'क्यों?'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/$_postId/report',
+      {'reason': reason.text.trim()},
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr(context, 'Reported.', 'रिपोर्ट कर दिया।'))),
+    );
+    await _reload();
+  }
+
+  Future<void> _undoReport() async {
+    final (_, failure) = await getIt<StudentApi>().tryDeletePath(
+      '/v1/community/posts/$_postId/report',
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _reload();
+  }
+
+  Future<void> _share() async {
+    final (json, failure) = await getIt<StudentApi>().tryPostJson(
+      '/v1/community/posts/$_postId/share',
+    );
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    final link = '${json?['url'] ?? json?['path'] ?? ''}'.trim();
+    if (link.isEmpty) {
+      showFailureSnackBar(context, const UnknownFailure());
+      return;
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        text: tr(
+          context,
+          'A post from my RVM group: $link',
+          'मेरे RVM समूह की एक पोस्ट: $link',
+        ),
+        subject: tr(context, 'RVM Community post', 'RVM समुदाय पोस्ट'),
+      ),
+    );
+  }
+
+  Future<void> _moderate(String action, {bool askReason = false}) async {
+    String reason = '';
+    if (askReason) {
+      final controller = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => ModuleDialog(
+          title: action == 'hide'
+              ? tr(context, 'Hide post', 'पोस्ट छिपाएँ')
+              : tr(context, 'Warn member', 'सदस्य को चेतावनी'),
+          cancel: tr(context, 'Cancel', 'रद्द'),
+          confirm: tr(context, 'Send', 'भेजें'),
+          children: [TextField(controller: controller)],
+        ),
+      );
+      if (ok != true) return;
+      reason = controller.text.trim();
+    }
+    final path = action == 'warn'
+        ? '/v1/community/mod/members/${_post['author_account_id']}/warn'
+        : '/v1/community/mod/posts/$_postId/$action';
+    final (_, failure) = await getIt<StudentApi>().tryPostJson(path, {
+      if (reason.isNotEmpty) 'reason': reason,
+      if (action == 'warn') 'post_id': _postId,
+    });
+    if (!mounted) return;
+    if (failure != null) {
+      showFailureSnackBar(context, failure);
+      return;
+    }
+    await _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.groupName)),
+      body: StudentPageBody(
+        children: [
+          _PostCard(
+            post: _post,
+            onOpen: () {},
+            onReact: _react,
+            onReport: _post['mine'] == true || _post['my_report'] == true
+                ? null
+                : _report,
+            onVote: _vote,
+            onShare: _share,
+            onUndoReport: _post['my_report'] == true ? _undoReport : null,
+            onHide: _post['can_moderate'] == true && _post['hidden'] != true
+                ? () => _moderate('hide', askReason: true)
+                : null,
+            onRestore: _post['can_moderate'] == true && _post['hidden'] == true
+                ? () => _moderate('restore')
+                : null,
+            onWarn:
+                _post['can_moderate'] == true &&
+                    '${_post['author_account_id'] ?? ''}'.isNotEmpty
+                ? () => _moderate('warn', askReason: true)
+                : null,
+          ),
+          _PostComments(postId: _postId, embedded: true),
+        ],
+      ),
+    );
+  }
+}
+
+/// A post opened from a link (Pack 03 item 45): either a share token
+/// (`GET /v1/community/shared/{token}`) or a post id (`GET
+/// /v1/community/posts/{id}`). The server only answers a signed-in member of
+/// the post's group; the screen then draws the same post screen the feed uses.
+class CommunityPostLinkScreen extends StatefulWidget {
+  const CommunityPostLinkScreen({super.key, this.postId, this.token});
+
+  final String? postId;
+  final String? token;
+
+  @override
+  State<CommunityPostLinkScreen> createState() =>
+      _CommunityPostLinkScreenState();
+}
+
+class _CommunityPostLinkScreenState extends State<CommunityPostLinkScreen> {
+  bool _loading = true;
+  Failure? _failure;
+  Map<String, dynamic>? _post;
+  String _groupName = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failure = null;
+    });
+    final api = getIt<StudentApi>();
+    final token = (widget.token ?? '').trim();
+    final postId = (widget.postId ?? '').trim();
+    if (token.isEmpty && postId.isEmpty) {
+      setState(() {
+        _loading = false;
+        _failure = const UnknownFailure();
+      });
+      return;
+    }
+    final path = token.isNotEmpty
+        ? '/v1/community/shared/${Uri.encodeComponent(token)}'
+        : '/v1/community/posts/${Uri.encodeComponent(postId)}';
+    final (json, failure) = await api.tryGetJsonResult(path);
+    if (!mounted) return;
+    if (failure != null || json == null) {
+      setState(() {
+        _loading = false;
+        _failure = failure ?? const UnknownFailure();
+      });
+      return;
+    }
+    final post = asMap(json);
+    final groupId = asString(post['group_id']);
+    var groupName = '';
+    if (groupId.isNotEmpty) {
+      final (groups, _) = await api.tryGetJsonResult('/v1/community/groups');
+      for (final row in asList(groups?['groups'])) {
+        final group = asMap(row);
+        if (asString(group['id']) == groupId) {
+          groupName = asString(group['name']);
+          break;
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _post = post;
+      _groupName = groupName.isNotEmpty
+          ? groupName
+          : tr(context, 'Community', 'समुदाय');
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return Scaffold(
+        appBar: AppBar(title: Text(tr(context, 'Community', 'समुदाय'))),
+        body: const StudentPageBody(children: [SkeletonList(count: 3)]),
+      );
+    }
+    final post = _post;
+    if (post == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(tr(context, 'Community', 'समुदाय'))),
+        body: StudentErrorState(
+          failure: _failure ?? const UnknownFailure(),
+          onRetry: _load,
+        ),
+      );
+    }
+    return CommunityPostScreen(
+      groupId: asString(post['group_id']),
+      groupName: _groupName,
+      post: post,
+    );
   }
 }

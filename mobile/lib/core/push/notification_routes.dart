@@ -25,6 +25,13 @@ abstract final class NotificationRoutes {
     if (path == Routes.complaints || path.startsWith('${Routes.complaints}/')) {
       return Routes.complaints;
     }
+    // A post keeps its own route (Pack 03 item 45), with the share token when
+    // the link carries one; other community routes still open the feed.
+    if (path.startsWith('/community/posts/') ||
+        path.startsWith('/community/shared/')) {
+      final share = Uri.tryParse(route)?.queryParameters['share'];
+      return share == null || share.isEmpty ? path : '$path?share=$share';
+    }
     if (path == Routes.community || path.startsWith('${Routes.community}/')) {
       return Routes.community;
     }
