@@ -1,0 +1,685 @@
+import 'package:core_network/core_network.dart';
+import 'package:core_ui/core_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/api/student_api.dart';
+import '../../core/async/observed_future.dart';
+import '../../injection.dart';
+import '../../l10n/tr.dart';
+import '../../router/app_router.dart';
+import '../../theme/student_theme.dart';
+import '../../theme/student_tokens.dart';
+import '../../widgets/photo_block.dart';
+import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
+import '../../widgets/student_list.dart';
+import '../../widgets/student_page.dart';
+import '../../widgets/student_reveal.dart';
+import '../home/home_parts.dart';
+import 'api_list_screen.dart';
+import 'video_player_screen.dart';
+
+/// Learn (Pack 03 `student.learning`), the shell's Learn tab: the dark
+/// block with the Videos / Tests / Interview prep switch and the video
+/// counts, then the quiz of the day, this week's videos, the tests and the
+/// interview packs.
+///
+/// "Open till" is the contract's `access_ends_on`, drawn only when the
+/// server sends it (null while the course has no end date). The Video cards
+/// use the last position to tell watched from unwatched.
+class LearnTab extends StatefulWidget {
+  const LearnTab({super.key});
+
+  @override
+  State<LearnTab> createState() => _LearnTabState();
+}
+
+class _LearnTabState extends State<LearnTab> {
+  int _tab = 0;
+  late Future<_LearnData> _future = _load().observed();
+
+  Future<_LearnData> _load() async {
+    final api = getIt<StudentApi>();
+    Future<Map<String, dynamic>?> read(String path) async =>
+        (await api.tryGetJsonResult(path)).$1;
+    final values = await Future.wait([
+      read('/v1/me/videos'),
+      read('/v1/me/test-scores'),
+      read('/v1/interview-packs'),
+      read('/v1/quizzes/daily'),
+      read('/v1/quizzes/mock/roles'),
+    ]);
+    return _LearnData(
+      videos: values[0],
+      scores: values[1],
+      packs: values[2],
+      daily: values[3],
+      mock: values[4],
+    );
+  }
+
+  void _reload() => setState(() => _future = _load().observed());
+
+  Future<void> _play(Map<String, dynamic> video) async {
+    if (!await confirmCountedPlay(context, video)) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => VideoPlaybackScreen(video: video)),
+    );
+    if (mounted) _reload();
+  }
+
+  Future<void> _openPack(Map<String, dynamic> pack) async {
+    final id = '${pack['id'] ?? ''}';
+    if (id.isEmpty) return;
+    // Opening the pack is the review screen's job in the older flow; here
+    // we open the signed link the contract sends.
+    final reply = await getIt<StudentApi>().tryGetJson(
+      '/v1/interview-packs/$id/file',
+    );
+    if (!mounted) return;
+    final url = Uri.tryParse('${reply?['url'] ?? ''}');
+    if (url == null) {
+      showFailureSnackBar(context, const UnknownFailure());
+      return;
+    }
+    // ignore: unawaited_futures
+    launchUrl(url, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<_LearnData>(
+      future: _future,
+      builder: (context, snapshot) {
+        final (String state, Widget shown) = switch (snapshot) {
+          _ when snapshot.connectionState == ConnectionState.waiting => (
+            'loading',
+            const TabSkeleton(),
+          ),
+          _ when snapshot.hasError => (
+            'failure',
+            StudentErrorState(
+              failure: snapshot.error is Failure
+                  ? snapshot.error as Failure
+                  : const UnknownFailure(),
+              onRetry: _reload,
+            ),
+          ),
+          _ when snapshot.data == null || !snapshot.data!.any => (
+            'empty',
+            StudentEmptyState(
+              icon: Icons.lock_clock_rounded,
+              title: tr(
+                context,
+                'Learning is not open yet',
+                'लर्निंग अभी खुली नहीं है',
+              ),
+              message: tr(
+                context,
+                'Your centre opens classes, videos and tests for pilot '
+                    'students. Check again later.',
+                'आपका सेंटर पायलट छात्रों के लिए क्लास, वीडियो और टेस्ट खोलता है। '
+                    'बाद में फिर देखें।',
+              ),
+              action: OutlinedButton(
+                style: StudentButtonStyles.outline(
+                  context,
+                  size: StudentButtonSize.md,
+                  expand: false,
+                ),
+                onPressed: _reload,
+                child: Text(tr(context, 'Check again', 'फिर देखें')),
+              ),
+            ),
+          ),
+          _ => ('learn', _content(context, snapshot.data!)),
+        };
+        return StudentReveal(stateKey: state, child: shown);
+      },
+    );
+  }
+
+  Widget _content(BuildContext context, _LearnData data) {
+    final videos = (data.videos?['videos'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final watched = videos
+        .where((video) => (video['last_position_s'] as num?) != null)
+        .length;
+    final left = videos.length - watched;
+    final openTill = videos
+        .map((video) => _shortDate(context, video['access_ends_on']))
+        .firstWhere((date) => date.isNotEmpty, orElse: () => '');
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        _LearnHero(
+          tab: _tab,
+          watched: watched,
+          left: left,
+          openTill: openTill,
+          onTab: (value) => setState(() => _tab = value),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(StudentPageBody.side),
+          child: switch (_tab) {
+            1 => _testsTab(context, data),
+            2 => _interviewTab(context, data),
+            _ => _videosTab(context, data, videos),
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _videosTab(
+    BuildContext context,
+    _LearnData data,
+    List<Map<String, dynamic>> videos,
+  ) {
+    final quiz = data.daily;
+    final available = quiz?['available'] == true;
+    final prompt = (quiz?['questions'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (available && prompt != null) ...[
+          StudentCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr(context, 'Quiz of the day', 'आज की क्विज़'),
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: RvmSpacing.sm),
+                Text(
+                  '${prompt['prompt'] ?? ''}',
+                  style: Theme.of(context).textTheme.bodyLarge,
+                ),
+                const SizedBox(height: RvmSpacing.sm),
+                FilledButton(
+                  style: StudentButtonStyles.dark(
+                    context,
+                    size: StudentButtonSize.md,
+                  ),
+                  onPressed: () => context.push(Routes.dailyQuiz),
+                  child: Text(
+                    tr(context, 'Open full quiz', 'पूरी क्विज़ खोलें'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: StudentPageBody.gap),
+        ],
+        if (videos.isNotEmpty) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tr(context, "This week's videos", 'इस हफ़्ते के वीडियो'),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+          for (final video in videos)
+            Padding(
+              padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
+              child: _VideoRow(video: video, onTap: () => _play(video)),
+            ),
+          const SizedBox(height: RvmSpacing.xs),
+          StudentNote(
+            tr(
+              context,
+              'Each video plays once. A view counts after the first 5%. If '
+                  'the app closes, you can carry on within 60 minutes. Need it '
+                  'again? Ask your centre.',
+              'हर वीडियो एक बार चलता है। पहले 5% के बाद एक व्यू गिना जाता है। '
+                  'ऐप बंद हो जाए तो 60 मिनट में आगे बढ़ सकते हैं। फिर चाहिए? '
+                  'अपने सेंटर से कहें।',
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _testsTab(BuildContext context, _LearnData data) {
+    final scores = data.scores;
+    final tests = (scores?['tests'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final courses = (scores?['courses'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final overall = scores?['overall_pct'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (tests.isNotEmpty || courses.isNotEmpty) ...[
+          Text(
+            tr(context, 'Tests', 'टेस्ट'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+          StudentListCard(
+            children: [
+              if (tests.isNotEmpty)
+                for (final (i, test) in tests.indexed)
+                  StudentListRow(
+                    title:
+                        '${test['module_name'] ?? ''} · ${test['marks'] ?? 0} '
+                        '${tr(context, 'of', 'में से')} ${test['max_marks'] ?? 0}',
+                    lines: [if (test['pct'] != null) '${test['pct']}%'],
+                    showDivider: i < tests.length - 1,
+                  )
+              else
+                for (final (i, course) in courses.indexed)
+                  StudentListRow(
+                    title:
+                        '${course['name'] ?? ''} · ${course['score_pct'] ?? 0}%',
+                    showDivider: i < courses.length - 1,
+                  ),
+            ],
+          ),
+          const SizedBox(height: StudentPageBody.gap),
+        ],
+        StudentListCard(
+          children: [
+            StudentListRow(
+              title: tr(context, 'All my marks', 'मेरे सभी अंक'),
+              lines: [
+                if (overall != null)
+                  tr(
+                    context,
+                    'Course score ${overall is num ? overall.round() : overall}',
+                    'कोर्स स्कोर ${overall is num ? overall.round() : overall}',
+                  ),
+              ],
+              onTap: () => context.push(Routes.testMarks),
+            ),
+            const Divider(height: 1),
+            StudentListRow(
+              title: tr(context, 'Interview prep', 'इंटरव्यू तैयारी'),
+              lines: [
+                tr(
+                  context,
+                  'Packs, quiz of the day, mock quizzes',
+                  'पैक, आज की क्विज़, मॉक क्विज़',
+                ),
+              ],
+              onTap: () => context.push(Routes.interviewPrep),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _interviewTab(BuildContext context, _LearnData data) {
+    final packs = (data.packs?['roles'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final roles = (data.mock?['roles'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StudentListCard(
+          children: [
+            StudentListRow(
+              title: tr(context, 'Quiz of the day', 'आज की क्विज़'),
+              onTap: () => context.push(Routes.dailyQuiz),
+            ),
+            const Divider(height: 1),
+            for (final role in packs)
+              for (final pack
+                  in (role['packs'] as List<dynamic>? ?? const [])
+                      .whereType<Map<String, dynamic>>())
+                StudentListRow(
+                  title: '${pack['title'] ?? ''}',
+                  lines: ['${role['name'] ?? ''}'],
+                  onTap: () => _openPack(pack),
+                ),
+          ],
+        ),
+        if (roles.isNotEmpty) ...[
+          const SizedBox(height: StudentPageBody.gap),
+          Text(
+            tr(context, 'Mock quizzes', 'मॉक क्विज़'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          for (final role in roles)
+            Padding(
+              padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
+              child: ModuleCard(
+                onTap: () => context.push(Routes.mockQuiz, extra: role),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${role['name'] ?? ''}',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    FilledButton(
+                      style: StudentButtonStyles.dark(
+                        context,
+                        size: StudentButtonSize.md,
+                        expand: false,
+                      ),
+                      onPressed: () =>
+                          context.push(Routes.mockQuiz, extra: role),
+                      child: Text(tr(context, 'Start', 'शुरू करें')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _LearnData {
+  const _LearnData({
+    this.videos,
+    this.scores,
+    this.packs,
+    this.daily,
+    this.mock,
+  });
+
+  final Map<String, dynamic>? videos;
+  final Map<String, dynamic>? scores;
+  final Map<String, dynamic>? packs;
+  final Map<String, dynamic>? daily;
+  final Map<String, dynamic>? mock;
+
+  bool get any =>
+      videos != null ||
+      scores != null ||
+      packs != null ||
+      daily != null ||
+      mock != null;
+}
+
+/// The dark Learn block: the name, the switch and the video counts.
+class _LearnHero extends StatelessWidget {
+  const _LearnHero({
+    required this.tab,
+    required this.watched,
+    required this.left,
+    required this.openTill,
+    required this.onTab,
+  });
+
+  final int tab;
+  final int watched;
+  final int left;
+  final String openTill;
+  final ValueChanged<int> onTab;
+
+  static const _labels = [
+    ('Videos', 'वीडियो'),
+    ('Tests', 'टेस्ट'),
+    ('Interview prep', 'इंटरव्यू तैयारी'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(
+        StudentPageBody.side,
+        RvmSpacing.md,
+        StudentPageBody.side,
+        RvmSpacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: palette.shell,
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(StudentRadii.hero),
+        ),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: StudentPageBody.maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                tr(context, 'Learn', 'लर्निंग'),
+                style: text.headlineMedium?.copyWith(color: palette.onShell),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: palette.shellSurface,
+                  borderRadius: BorderRadius.circular(StudentRadii.full),
+                ),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _labels.length; i++)
+                      Expanded(
+                        child: Semantics(
+                          selected: i == tab,
+                          button: true,
+                          child: GestureDetector(
+                            onTap: () => onTab(i),
+                            behavior: HitTestBehavior.opaque,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: i == tab ? palette.onShell : null,
+                                borderRadius: BorderRadius.circular(
+                                  StudentRadii.full,
+                                ),
+                              ),
+                              child: Text(
+                                tr(context, _labels[i].$1, _labels[i].$2),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.labelSmall?.copyWith(
+                                  color: i == tab
+                                      ? palette.shell
+                                      : palette.shellMuted,
+                                  fontWeight: i == tab
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _HeroCount(
+                      value: '$watched',
+                      label: tr(context, 'Watched', 'देखे'),
+                    ),
+                  ),
+                  Container(width: 1, height: 40, color: palette.shellBorder),
+                  Expanded(
+                    child: _HeroCount(
+                      value: '$left',
+                      label: tr(context, 'Left to watch', 'देखने बाकी'),
+                    ),
+                  ),
+                  if (openTill.isNotEmpty) ...[
+                    Container(
+                      width: 1,
+                      height: 40,
+                      color: palette.shellBorder,
+                    ),
+                    Expanded(
+                      child: _HeroCount(
+                        value: openTill,
+                        label: tr(context, 'Open till', 'तक खुला'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroCount extends StatelessWidget {
+  const _HeroCount({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: RvmSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: text.headlineMedium?.copyWith(color: palette.onShell),
+          ),
+          Text(
+            label,
+            style: text.labelSmall?.copyWith(color: palette.shellMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One video in the pack's Learn list: the dark photo block with a play or
+/// a check, the title and the module · duration · views-left caption.
+class _VideoRow extends StatelessWidget {
+  const _VideoRow({required this.video, required this.onTap});
+
+  final Map<String, dynamic> video;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final watched = (video['last_position_s'] as num?) != null;
+    final locked = video['locked_reason'] != null;
+    final duration = video['duration_s'];
+    final accessEnd = _shortDate(context, video['access_ends_on']);
+    final caption = [
+      if (video['module_name'] != null) '${video['module_name']}',
+      if (duration is num)
+        '${(duration / 60).round()} ${tr(context, 'min', 'मिनट')}',
+      if (locked)
+        tr(context, 'Locked', 'बंद')
+      else
+        tr(
+          context,
+          '${video['views_left'] ?? 0} view left',
+          '${video['views_left'] ?? 0} बार देख सकते हैं',
+        ),
+      if (accessEnd.isNotEmpty)
+        tr(context, 'Open till $accessEnd', '$accessEnd तक खुला'),
+    ].join(' · ');
+    return Material(
+      color: palette.surface,
+      borderRadius: BorderRadius.circular(StudentRadii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(RvmSpacing.sm),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 88,
+                height: 64,
+                child: StudentPhotoBlock(
+                  height: 64,
+                  child: Center(
+                    child: Icon(
+                      watched ? Icons.check_rounded : Icons.play_arrow_rounded,
+                      color: palette.onPhoto,
+                      size: 28,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${video['title'] ?? ''}',
+                      style: text.titleSmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      caption,
+                      style: text.bodySmall?.copyWith(color: palette.fg2),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "7 Aug" for a date-only server value, or '' when it is missing.
+String _shortDate(BuildContext context, Object? value) {
+  if (value is! String || value.trim().isEmpty) return '';
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) return '';
+  final locale = Localizations.localeOf(context).toLanguageTag();
+  try {
+    return DateFormat('d MMM', locale).format(parsed);
+  } catch (_) {
+    return DateFormat('d MMM').format(parsed);
+  }
+}

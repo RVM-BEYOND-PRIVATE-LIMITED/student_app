@@ -30,13 +30,17 @@ server {
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header X-Frame-Options DENY always;
     add_header Strict-Transport-Security "max-age=31536000" always;
+    # Never indexed (student_app #102), with robots.txt and the page's robots meta.
+    add_header X-Robots-Tag "noindex, nofollow" always;
 
+    # A location's own add_header replaces the server's, so every header is repeated here.
     location = /index.html {
         add_header Cache-Control "no-cache" always;
         add_header X-Content-Type-Options nosniff always;
         add_header Referrer-Policy strict-origin-when-cross-origin always;
         add_header X-Frame-Options DENY always;
         add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
     }
 
     location / {

@@ -157,6 +157,132 @@ class MeApi {
     return null;
   }
 
+  /// My coins, level and day streak
+  ///
+  /// Pack 03. Coins are points, never money, and never touch fees, receipts or a wallet. The ledger is append-only; the server computes balance and level (Bronze 0, Silver 100, Gold 250, Platinum 500, Diamond 1000). The streak counts consecutive IST days with the daily quiz answered fully right; today not answered yet keeps yesterday's run, a wrong answer breaks it. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> getMyCoinsWithHttpInfo({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/coins';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// My coins, level and day streak
+  ///
+  /// Pack 03. Coins are points, never money, and never touch fees, receipts or a wallet. The ledger is append-only; the server computes balance and level (Bronze 0, Silver 100, Gold 250, Platinum 500, Diamond 1000). The streak counts consecutive IST days with the daily quiz answered fully right; today not answered yet keeps yesterday's run, a wrong answer breaks it. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<CoinSummary?> getMyCoins({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await getMyCoinsWithHttpInfo(xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'CoinSummary',) as CoinSummary;
+    
+    }
+    return null;
+  }
+
+  /// This week's leaderboard in my batch
+  ///
+  /// Pack 03. The current week (Monday 00:00 IST to Sunday) in my current batch: at most the top 20 with points, and `me` with my rank even at 0. Names are the students' names; no phone number or fee figure is here. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> getMyLeaderboardWithHttpInfo({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/leaderboard';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// This week's leaderboard in my batch
+  ///
+  /// Pack 03. The current week (Monday 00:00 IST to Sunday) in my current batch: at most the top 20 with points, and `me` with my rank even at 0. Names are the students' names; no phone number or fee figure is here. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Leaderboard?> getMyLeaderboard({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await getMyLeaderboardWithHttpInfo(xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'Leaderboard',) as Leaderboard;
+    
+    }
+    return null;
+  }
+
   /// The student's theme (Light, Dark or System) and whether the theme switch is open to them (#450)
   ///
   /// Reachable before onboarding is finished, like /v1/me/language. The `theme` switch decides who may choose: the account (pilot_subject_ids) or a pilot phone. While it is closed the reply is light / false whatever is stored. The app and its web version use the same routes; with no X-App-Version header the version gate does not apply.
@@ -285,7 +411,7 @@ class MeApi {
 
   /// My classes
   ///
-  /// Every batch I am on, from `from` to `to` (default: the next 14 days, at most 62). Needs the Registered stage. 
+  /// Every batch I am on, from `from` to `to` (default: the next 14 days, at most 62). Needs the Registered stage. Each row carries the batch name and mode, and for an online or hybrid class whether it can be joined now (`can_join`, `join_reason` fee_hold/cancelled/not_ready, `join_link`) and `starts_in_min`, the minutes from now to the start (0 once it has started). 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -336,7 +462,7 @@ class MeApi {
 
   /// My classes
   ///
-  /// Every batch I am on, from `from` to `to` (default: the next 14 days, at most 62). Needs the Registered stage. 
+  /// Every batch I am on, from `from` to `to` (default: the next 14 days, at most 62). Needs the Registered stage. Each row carries the batch name and mode, and for an online or hybrid class whether it can be joined now (`can_join`, `join_reason` fee_hold/cancelled/not_ready, `join_link`) and `starts_in_min`, the minutes from now to the start (0 once it has started). 
   ///
   /// Parameters:
   ///
@@ -363,7 +489,7 @@ class MeApi {
 
   /// Today's classes
   ///
-  /// Today's classes and the fee-hold flag (classes are closed while on hold). 
+  /// Today's classes and the fee-hold flag (classes are closed while on hold). The class rows are `ClassItem`: for an online or hybrid class, `can_join` is false with `join_reason` `fee_hold` while the fee is on hold. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -403,7 +529,7 @@ class MeApi {
 
   /// Today's classes
   ///
-  /// Today's classes and the fee-hold flag (classes are closed while on hold). 
+  /// Today's classes and the fee-hold flag (classes are closed while on hold). The class rows are `ClassItem`: for an online or hybrid class, `can_join` is false with `join_reason` `fee_hold` while the fee is on hold. 
   ///
   /// Parameters:
   ///

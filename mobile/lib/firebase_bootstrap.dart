@@ -8,5 +8,5 @@ Future<void>? _ready;
 /// start during launch; awaiting the same future avoids racing two native
 /// initialisations of the default app.
 Future<void> ensureFirebase() => _ready ??= Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+  options: DefaultFirebaseOptions.currentPlatform,
+);

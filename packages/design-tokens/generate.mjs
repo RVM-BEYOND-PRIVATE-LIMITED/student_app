@@ -32,6 +32,44 @@ for (const theme of themes) {
   if (missing.length) throw new Error(`${theme} is missing: ${missing.join(', ')}`);
 }
 
+// Radii and sizes (logical pixels, px on the web) and motion (whole
+// milliseconds): `dimensions.<group>.<name>` becomes `<group><Name>` in Dart
+// and `--student-<group>-<name>` in CSS. `motion.easing` is a cubic-bezier's
+// four numbers.
+const dimensionUnits = { radius: 'px', size: 'px', motion: 'ms' };
+const dimensions = [];
+let easing = null;
+for (const [group, values] of Object.entries(tokens.dimensions ?? {})) {
+  if (group.startsWith('$')) continue;
+  const unit = dimensionUnits[group];
+  if (!unit) throw new Error(`dimensions.${group}: not one of ${Object.keys(dimensionUnits).join(', ')}`);
+  for (const [key, value] of Object.entries(values)) {
+    if (key.startsWith('$')) continue;
+    const where = `dimensions.${group}.${key}`;
+    if (group === 'motion' && key === 'easing') {
+      if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) {
+        throw new Error(`${where} must be four numbers`);
+      }
+      easing = value;
+      continue;
+    }
+    if (!Number.isFinite(value) || value < 0) throw new Error(`${where} must be a number >= 0`);
+    if (unit === 'ms' && !Number.isInteger(value)) throw new Error(`${where} must be whole milliseconds`);
+    dimensions.push({ name: `${group}${key[0].toUpperCase()}${key.slice(1)}`, value, unit });
+  }
+}
+
+/** A Dart double literal (18 -> 18.0), so `Radius.circular` takes it in a const. */
+const dartDouble = (value) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
+const kebab = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+const dartDimensions = [
+  ...dimensions.map(({ name, value, unit }) =>
+    `  static const ${name} = ${unit === 'ms' ? value : dartDouble(value)};`,
+  ),
+  ...(easing ? ['X1', 'Y1', 'X2', 'Y2'].map((part, i) => `  static const motionEasing${part} = ${dartDouble(easing[i])};`) : []),
+];
+
 const dart = `// GENERATED FILE — do not edit by hand.
 // Source: packages/design-tokens/student.tokens.json
 // Regenerate: node packages/design-tokens/generate.mjs
@@ -47,7 +85,23 @@ ${roles.map((role) => `    '${role}': ${argb(tokens[theme][role])},`).join('\n')
   )
   .join('\n\n')}
 }
-`;
+${
+  dartDimensions.length
+    ? `
+// Radii and sizes in logical pixels, motion in whole milliseconds: the same
+// in both themes. lib/theme/student_tokens.dart names them for the screens
+// (StudentRadii, StudentSizes, StudentMotion).
+abstract final class StudentDimensionValues {
+${dartDimensions.join('\n')}
+}
+`
+    : ''
+}`;
+
+const cssDimensions = [
+  ...dimensions.map(({ name, value, unit }) => `  --student-${kebab(name)}: ${value}${unit};`),
+  ...(easing ? [`  --student-motion-easing: cubic-bezier(${easing.join(', ')});`] : []),
+];
 
 const cssBody = (theme, indent = '') =>
   roles
@@ -71,7 +125,16 @@ ${cssBody('dark', '  ')}
 ${cssBody('dark', '    ')}
   }
 }
-`;
+${
+  cssDimensions.length
+    ? `
+/* Radii, sizes and motion: the same in both themes. */
+:root {
+${cssDimensions.join('\n')}
+}
+`
+    : ''
+}`;
 
 const dartPath = join(here, '..', '..', 'mobile', 'lib', 'theme', 'student_tokens.g.dart');
 const cssPath = join(here, 'student.tokens.css');

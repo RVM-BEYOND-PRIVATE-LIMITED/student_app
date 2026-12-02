@@ -1,4 +1,3 @@
-import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api/models.dart';
@@ -63,20 +62,25 @@ class ThemeController extends ChangeNotifier {
   Future<void> refreshFromServer() async {
     if (_pending) {
       try {
-        final saved = await _api.setPreferences(_choice);
+        final saved = await _api.trySetPreferences(_choice);
+        if (saved == null) {
+          // The switch is closed to this student (the route answers 404).
+          await _close();
+          return;
+        }
         _apply(saved, keepPending: false);
-      } on NotFoundFailure {
-        await _close();
-        return;
       } catch (_) {
         // Still pending; the GET below may still work.
       }
     }
     try {
-      _apply(await _api.preferences(), keepPending: false);
-    } on NotFoundFailure {
-      // The switch is closed to this student (the route answers 404).
-      await _close();
+      final preference = await _api.preferencesIfOpen();
+      if (preference == null) {
+        // The switch is closed to this student (the route answers 404).
+        await _close();
+        return;
+      }
+      _apply(preference, keepPending: false);
     } catch (_) {
       // Keep what the phone knows; the next resume tries again.
     }
@@ -91,9 +95,12 @@ class ThemeController extends ChangeNotifier {
     notifyListeners();
     await _persist();
     try {
-      _apply(await _api.setPreferences(choice), keepPending: false);
-    } on NotFoundFailure {
-      await _close();
+      final preference = await _api.trySetPreferences(choice);
+      if (preference == null) {
+        await _close();
+        return;
+      }
+      _apply(preference, keepPending: false);
     } catch (_) {
       // The choice holds; pending stays true.
     }
@@ -154,11 +161,7 @@ class ThemeController extends ChangeNotifier {
 
   Future<void> _persist() async {
     try {
-      await _store.write(
-        choice: _choice,
-        open: _open,
-        pending: _pending,
-      );
+      await _store.write(choice: _choice, open: _open, pending: _pending);
     } catch (_) {
       // The choice still holds for this run.
     }

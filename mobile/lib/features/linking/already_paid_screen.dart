@@ -9,14 +9,22 @@ import '../../core/api/student_api.dart';
 import '../../core/format/display_format.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
-import '../../theme/student_tokens.dart';
+import '../../widgets/fade_button.dart';
+import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
+import '../../widgets/student_form.dart';
+import '../../widgets/student_page.dart';
 import '../auth/bloc/auth_bloc.dart';
 
 /// "I have already paid" (student_app #2, item 5). The server matches the
 /// sign-in phone to a Scheduler admission; nothing is worked out on the phone.
 /// No match, or more than one, sends the student to "Ask your centre", where
 /// he picks his branch and asks it to link the admission.
+///
+/// The rvm-ds@1 template look (#102), in the design's order: the found
+/// admission and its amounts, or the form that asks the centre, under the
+/// dark app bar; grey blocks while it checks.
 class AlreadyPaidScreen extends StatefulWidget {
   const AlreadyPaidScreen({super.key});
 
@@ -49,17 +57,15 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
   }
 
   /// The linked admission, or null when this account is not linked yet.
-  /// Any other refusal is rethrown, so the screen shows its real failure.
-  Future<Admission?> _admissionIfLinked() async {
-    try {
-      return await getIt<StudentApi>().admission();
-    } on Failure catch (failure) {
-      if (failure.statusCode == 404) return null;
-      rethrow;
-    }
-  }
+  /// The 404 is the expected answer here and is not thrown (see
+  /// [StudentApi.admissionIfLinked]); any other refusal is thrown and shown.
+  Future<Admission?> _admissionIfLinked() =>
+      getIt<StudentApi>().admissionIfLinked();
 
-  Future<void> _showAdmission(Admission admission, StudentAccount? account) async {
+  Future<void> _showAdmission(
+    Admission admission,
+    StudentAccount? account,
+  ) async {
     if (!mounted) return;
     if (account != null) {
       context.read<AuthBloc>().add(AuthAccountUpdated(account));
@@ -89,11 +95,13 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
         return;
       }
 
-      final result = await api.linkAutomatically();
-      if (result.state == LinkResultState.linked) {
-        final admission = await api.admission();
-        await _showAdmission(admission, result.account);
-        return;
+      final result = await api.tryLinkAutomatically();
+      if (result != null && result.state == LinkResultState.linked) {
+        final admission = await api.admissionIfLinked();
+        if (admission != null) {
+          await _showAdmission(admission, result.account);
+          return;
+        }
       }
       final branches = await api.branches();
       if (!mounted) return;
@@ -107,8 +115,16 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
       // admission is the right screen in that case, never an error.
       if (failure.statusCode == 409 && failure.code == 'ALREADY_LINKED') {
         try {
-          final admission = await api.admission();
-          await _showAdmission(admission, null);
+          final admission = await api.admissionIfLinked();
+          if (admission != null) {
+            await _showAdmission(admission, null);
+            return;
+          }
+          if (!mounted) return;
+          setState(() {
+            _failure = failure;
+            _loading = false;
+          });
           return;
         } on Failure catch (again) {
           if (!mounted) return;
@@ -122,6 +138,12 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
       if (!mounted) return;
       setState(() {
         _failure = failure;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _failure = const UnknownFailure();
         _loading = false;
       });
     }
@@ -153,12 +175,21 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
         _requesting = false;
         _failure = failure;
       });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _requesting = false;
+        _failure = const UnknownFailure();
+      });
     }
   }
 
   Future<void> _call(String? number) async {
     if (number == null || number.trim().isEmpty) return;
-    final uri = Uri(scheme: 'tel', path: number.replaceAll(RegExp(r'[^0-9+]'), ''));
+    final uri = Uri(
+      scheme: 'tel',
+      path: number.replaceAll(RegExp(r'[^0-9+]'), ''),
+    );
     await launchUrl(uri);
   }
 
@@ -189,6 +220,11 @@ class _AlreadyPaidScreenState extends State<AlreadyPaidScreen> {
   }
 }
 
+/// The admission the server matched (the rvm-ds@1 template look): the
+/// heading, the admission number in the heading's size, each amount as its
+/// muted label over the amount (big numbers in the display face), the old
+/// portal's line where no paid figure is shown, then the fee plan as rows
+/// in a card.
 class _AdmissionView extends StatelessWidget {
   const _AdmissionView({required this.admission});
 
@@ -198,16 +234,11 @@ class _AdmissionView extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final text = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.lg),
+    final plan = admission.plan;
+    return StudentPageBody(
       children: [
-        Text(l10n.alreadyPaidFound, style: text.headlineSmall),
-        const SizedBox(height: RvmSpacing.sm),
-        Text(
-          admission.admissionNumber,
-          style: text.titleMedium?.copyWith(color: context.palette.fg2),
-        ),
-        const SizedBox(height: RvmSpacing.lg),
+        StudentHeading(l10n.alreadyPaidFound),
+        HeadlineText(admission.admissionNumber, style: text.headlineSmall),
         _Money(
           label: l10n.alreadyPaidTotal,
           value: MoneyText.fromPaise(admission.totalFeesPaise),
@@ -218,52 +249,19 @@ class _AdmissionView extends StatelessWidget {
             value: MoneyText.fromPaise(admission.totalPaidPaise!),
           )
         else
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              l10n.alreadyPaidLegacy,
-              style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-            ),
-          ),
+          StudentParagraph(l10n.alreadyPaidLegacy),
         _Money(
           label: l10n.alreadyPaidDue,
           value: MoneyText.fromPaise(admission.remainingDuePaise),
         ),
-        const SizedBox(height: RvmSpacing.lg),
-        Text(l10n.alreadyPaidPlan, style: text.titleSmall),
-        const SizedBox(height: RvmSpacing.sm),
-        for (final row in admission.plan)
-          Container(
-            margin: const EdgeInsets.only(bottom: RvmSpacing.sm),
-            padding: const EdgeInsets.all(RvmSpacing.sm + 2),
-            decoration: BoxDecoration(
-              color: context.palette.surface,
-              borderRadius: BorderRadius.circular(RvmRadii.sm),
-              border: Border.all(color: context.palette.border),
-            ),
-            child: Row(
+        StudentParagraph(l10n.alreadyPaidPlan),
+        if (plan.isNotEmpty)
+          StudentCard(
+            padding: const EdgeInsets.all(RvmSpacing.sm),
+            child: Column(
               children: [
-                Expanded(
-                  child: Text(
-                    row.dueDate == null
-                        ? ''
-                        : MaterialLocalizations.of(
-                            context,
-                          ).formatMediumDate(row.dueDate!),
-                    style: text.bodyMedium,
-                  ),
-                ),
-                Text(
-                  MoneyText.fromPaise(row.amountPaise),
-                  style: text.bodyMedium,
-                ),
-                const SizedBox(width: RvmSpacing.sm),
-                Text(
-                  row.status,
-                  style: text.labelMedium?.copyWith(
-                    color: context.palette.fg2,
-                  ),
-                ),
+                for (final (i, row) in plan.indexed)
+                  _PlanRow(row: row, showDivider: i < plan.length - 1),
               ],
             ),
           ),
@@ -272,6 +270,9 @@ class _AdmissionView extends StatelessWidget {
   }
 }
 
+/// One amount: its muted label over the amount in the heading's size (the
+/// design system's big numbers). A long amount at large text keeps to one
+/// line and shrinks to the width rather than break.
 class _Money extends StatelessWidget {
   const _Money({required this.label, required this.value});
 
@@ -280,24 +281,72 @@ class _Money extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-            ),
-          ),
-          Text(value, style: text.titleMedium),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        StudentParagraph(label),
+        const SizedBox(height: RvmSpacing.xs),
+        HeadlineText(value, style: Theme.of(context).textTheme.headlineSmall),
+      ],
     );
   }
 }
 
+/// One instalment of the plan as a row: its due date and its status under
+/// it, the amount at the end; on a narrow phone or at large text the
+/// amount goes under the status (StudentEndOrBelow).
+class _PlanRow extends StatelessWidget {
+  const _PlanRow({required this.row, required this.showDivider});
+
+  final Installment row;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final due = row.dueDate;
+    final date = due == null
+        ? null
+        : MaterialLocalizations.of(context).formatMediumDate(due);
+    final amount = MoneyText.fromPaise(row.amountPaise);
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (date != null) WholeWordsText(date, style: text.titleSmall),
+        WholeWordsText(row.status, style: text.labelSmall),
+      ],
+    );
+    final money = WholeWordsText(amount, style: text.titleSmall);
+    Widget content = Padding(
+      padding: const EdgeInsets.all(RvmSpacing.sm),
+      child: ConstrainedBox(
+        // 56 with the padding above and below.
+        constraints: const BoxConstraints(minHeight: 56 - 2 * RvmSpacing.sm),
+        child: StudentEndOrBelow(main: words, end: money),
+      ),
+    );
+    if (showDivider) {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          content,
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+            child: Divider(),
+          ),
+        ],
+      );
+    }
+    return MergeSemantics(child: content);
+  }
+}
+
+/// No match for the phone (the rvm-ds@1 template look): the heading and its
+/// line, the request's answer once sent, the centre, the name and the
+/// admission number as fields with their labels above, then Call (outline,
+/// when the centre has a number), Ask your centre to link (the one fade)
+/// and Check again (text).
 class _AskCentre extends StatelessWidget {
   const _AskCentre({
     required this.branches,
@@ -331,76 +380,75 @@ class _AskCentre extends StatelessWidget {
         .where((branch) => branch.id == branchId)
         .cast<Branch?>()
         .firstWhere((branch) => true, orElse: () => null);
-    return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.lg),
+    final message = requestMessage;
+    return StudentPageBody(
       children: [
-        Text(l10n.alreadyPaidNotFound, style: text.headlineSmall),
-        const SizedBox(height: RvmSpacing.sm),
-        Text(
-          l10n.alreadyPaidNotFoundBody,
-          style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-        ),
-        const SizedBox(height: RvmSpacing.lg),
-        if (requestMessage != null) ...[
-          Container(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            decoration: BoxDecoration(
-              color: context.palette.surface2,
-              borderRadius: BorderRadius.circular(RvmRadii.md),
+        StudentHeading(l10n.alreadyPaidNotFound),
+        StudentParagraph(l10n.alreadyPaidNotFoundBody),
+        if (message != null)
+          Semantics(
+            liveRegion: true,
+            child: StudentCard(
+              child: WholeWordsText(message, style: text.bodyMedium),
             ),
-            child: Text(requestMessage!, style: text.bodyMedium),
           ),
-          const SizedBox(height: RvmSpacing.lg),
-        ],
-        Text(l10n.alreadyPaidBranch, style: text.titleSmall),
-        const SizedBox(height: RvmSpacing.sm),
-        DropdownButtonFormField<int>(
-          initialValue: branchId,
-          items: [
-            for (final branch in branches)
-              DropdownMenuItem(value: branch.id, child: Text(branch.name)),
+        StudentStack(
+          children: [
+            StudentField(
+              label: l10n.alreadyPaidBranch,
+              child: DropdownButtonFormField<int>(
+                initialValue: branchId,
+                isExpanded: true,
+                // A long centre name at large text wraps and the menu row
+                // grows with it, rather than overflow a fixed height.
+                itemHeight: null,
+                items: [
+                  for (final branch in branches)
+                    DropdownMenuItem(
+                      value: branch.id,
+                      child: Text(branch.name),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) onBranch(value);
+                },
+              ),
+            ),
+            StudentField(
+              label: l10n.alreadyPaidName,
+              child: TextField(
+                controller: name,
+                textCapitalization: TextCapitalization.words,
+              ),
+            ),
+            StudentField(
+              label: l10n.alreadyPaidAdmissionNumber,
+              child: TextField(controller: admissionNumber),
+            ),
           ],
-          onChanged: (value) {
-            if (value != null) onBranch(value);
-          },
         ),
-        const SizedBox(height: RvmSpacing.md),
-        TextField(
-          controller: name,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(labelText: l10n.alreadyPaidName),
-        ),
-        const SizedBox(height: RvmSpacing.md),
-        TextField(
-          controller: admissionNumber,
-          decoration: InputDecoration(
-            labelText: l10n.alreadyPaidAdmissionNumber,
-          ),
-        ),
-        if (selected?.callNumber != null) ...[
-          const SizedBox(height: RvmSpacing.md),
-          OutlinedButton.icon(
-            onPressed: () => onCall(selected?.callNumber),
-            icon: const Icon(Icons.call_rounded),
-            label: Text(l10n.alreadyPaidCall),
-          ),
-        ],
-        const SizedBox(height: RvmSpacing.lg),
-        FilledButton(
-          onPressed: requesting ? null : onRequest,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          child: requesting
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.alreadyPaidRequest),
-        ),
-        const SizedBox(height: RvmSpacing.sm),
-        TextButton(
-          onPressed: onCheckAgain,
-          child: Text(l10n.jobsCheckAgain),
+        StudentStack(
+          children: [
+            if (selected?.callNumber != null)
+              OutlinedButton.icon(
+                onPressed: () => onCall(selected?.callNumber),
+                icon: const Icon(Icons.call_rounded),
+                label: Text(l10n.alreadyPaidCall, textAlign: TextAlign.center),
+              ),
+            // The screen's one main action; a spinner while the request
+            // goes.
+            StudentFadeButton(
+              onPressed: onRequest,
+              busy: requesting,
+              child: Text(l10n.alreadyPaidRequest),
+            ),
+            Center(
+              child: TextButton(
+                onPressed: onCheckAgain,
+                child: Text(l10n.jobsCheckAgain, textAlign: TextAlign.center),
+              ),
+            ),
+          ],
         ),
       ],
     );

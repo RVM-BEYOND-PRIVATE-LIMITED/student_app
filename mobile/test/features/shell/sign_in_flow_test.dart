@@ -5,6 +5,7 @@ import 'package:rvm_student/features/auth/otp_screen.dart';
 import 'package:rvm_student/features/auth/sign_in_screen.dart';
 import 'package:rvm_student/features/home/home_shell.dart';
 import 'package:rvm_student/features/language/language_store.dart';
+import 'package:rvm_student/features/modules/more_tab.dart';
 import 'package:rvm_student/features/welcome/welcome_screen.dart';
 
 import '../../support/app_harness.dart';
@@ -106,9 +107,12 @@ void main() {
     await tester.enterText(find.byType(TextField), '482913');
     await tester.pumpAndSettle();
     expect(find.byType(HomeShell), findsOneWidget);
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Namaste'), findsOneWidget);
 
-    await tester.tap(find.text('Jobs'));
+    // Pack 03 has no Jobs tab: the jobs gate opens from More's one door.
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BadaBhaiCard));
     await tester.pumpAndSettle();
     expect(find.text('Jobs is not open yet'), findsOneWidget);
     expect(

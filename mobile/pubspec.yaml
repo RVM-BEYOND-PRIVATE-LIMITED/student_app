@@ -25,6 +25,8 @@ dependencies:
 
   # The Team app's stack, with the constraints its workspace uses
   # (team_app flutter_app/rvm_team_app/pubspec.yaml).
+  permission_handler: ^12.0.3
+  flutter_local_notifications: ^19.5.0
   flutter_bloc: ^8.1.6
   get_it: ^7.7.0
   equatable: ^2.0.5
@@ -74,6 +76,7 @@ dependencies:
   vdocipher_flutter: ^2.8.6
   # A live payment order opens Razorpay Checkout on the phone (#182 / #85 gaps).
   razorpay_flutter: ^1.4.0
+  image_picker: ^1.2.2
 
 dev_dependencies:
   flutter_test:
@@ -90,37 +93,44 @@ flutter:
 
   assets:
     # The fonts' licences, shown on the app's licence page.
-    - assets/fonts/Geist/OFL.txt
-    - assets/fonts/Fraunces/OFL.txt
+    - assets/fonts/Outfit/OFL.txt
+    - assets/fonts/Inter/OFL.txt
+    - assets/fonts/JetBrainsMono/OFL.txt
     - assets/fonts/NotoSansDevanagari/OFL.txt
 
   # Bundled, never downloaded (item 8). Each file is declared once, at its
   # real weight: a weight without its own file is matched to the nearest real
-  # one instead of being drawn from the wrong outlines.
+  # one instead of being drawn from the wrong outlines. JetBrains Mono's files
+  # say 436/558, not 500/700; see SOURCES.md. The weights are rvm-ds@1's
+  # (student_app #102); nothing else is bundled.
   # Sources and checksums: assets/fonts/SOURCES.md.
   fonts:
-    - family: Geist
+    - family: Outfit
       fonts:
-        - asset: assets/fonts/Geist/Geist-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Geist/Geist-Medium.ttf
+        - asset: assets/fonts/Outfit/Outfit-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Geist/Geist-SemiBold.ttf
+        - asset: assets/fonts/Outfit/Outfit-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/Geist/Geist-Bold.ttf
-          weight: 700
-    - family: GeistMono
+    - family: Inter
       fonts:
-        - asset: assets/fonts/GeistMono/GeistMono-Medium.ttf
-          weight: 500
-    - family: Fraunces
-      fonts:
-        - asset: assets/fonts/Fraunces/Fraunces9pt-Regular.ttf
+        - asset: assets/fonts/Inter/Inter-Regular.ttf
           weight: 400
+        - asset: assets/fonts/Inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Inter/Inter-ExtraBold.ttf
+          weight: 800
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono/JetBrainsMono-Bold.ttf
+          weight: 700
     - family: NotoSansDevanagari
       fonts:
-        - asset: assets/fonts/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf
-          weight: 400
         - asset: assets/fonts/NotoSansDevanagari/NotoSansDevanagari-Medium.ttf
           weight: 500
         - asset: assets/fonts/NotoSansDevanagari/NotoSansDevanagari-SemiBold.ttf

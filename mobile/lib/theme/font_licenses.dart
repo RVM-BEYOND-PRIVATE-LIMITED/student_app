@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 
 /// The bundled fonts' licences (SIL Open Font License 1.1), by family.
 const fontLicenseFiles = {
-  'Geist, Geist Mono': 'assets/fonts/Geist/OFL.txt',
-  'Fraunces': 'assets/fonts/Fraunces/OFL.txt',
+  'Outfit': 'assets/fonts/Outfit/OFL.txt',
+  'Inter': 'assets/fonts/Inter/OFL.txt',
+  'JetBrains Mono': 'assets/fonts/JetBrainsMono/OFL.txt',
   'Noto Sans Devanagari': 'assets/fonts/NotoSansDevanagari/OFL.txt',
 };
 

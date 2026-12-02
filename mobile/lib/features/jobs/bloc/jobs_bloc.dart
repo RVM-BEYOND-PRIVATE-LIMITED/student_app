@@ -84,13 +84,7 @@ class JobsBloc extends Bloc<JobsEvent, JobsState> {
   final StudentApi _api;
 
   Future<void> _onStarted(JobsEvent event, Emitter<JobsState> emit) async {
-    emit(
-      state.copyWith(
-        loading: true,
-        clearFailure: true,
-        clearHandoff: true,
-      ),
-    );
+    emit(state.copyWith(loading: true, clearFailure: true, clearHandoff: true));
     try {
       final header = (await _api.config()).jobsHeader;
       final access = await _api.jobsAccess();
@@ -104,13 +98,12 @@ class JobsBloc extends Bloc<JobsEvent, JobsState> {
       );
     } on Failure catch (failure) {
       emit(state.copyWith(loading: false, failure: failure));
+    } catch (_) {
+      emit(state.copyWith(loading: false, failure: const UnknownFailure()));
     }
   }
 
-  Future<void> _onHandoff(
-    JobsEvent event,
-    Emitter<JobsState> emit,
-  ) async {
+  Future<void> _onHandoff(JobsEvent event, Emitter<JobsState> emit) async {
     // The server decides access. A closed gate never asks for a hand-off,
     // whatever the screen does.
     final access = state.access;
@@ -127,6 +120,8 @@ class JobsBloc extends Bloc<JobsEvent, JobsState> {
       );
     } on Failure catch (failure) {
       emit(state.copyWith(requesting: false, failure: failure));
+    } catch (_) {
+      emit(state.copyWith(requesting: false, failure: const UnknownFailure()));
     }
   }
 }

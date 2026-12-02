@@ -4,12 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
+import '../theme/student_theme.dart';
 import '../theme/student_tokens.dart';
 import 'data_text.dart';
+import 'headline_text.dart';
+import 'student_cards.dart';
+import 'student_page.dart';
 
-/// Centres [child] in the space it has, and scrolls when that space is too
-/// short (a small phone, the keyboard open, large text), so a message never
-/// overflows. Inside a parent that already scrolls it just centres.
+/// Centres [child] in the space it has (the design system's centred state,
+/// `.center`, fills its working area and centres its parts), and scrolls
+/// when that space is too short (a small phone, the keyboard open, large
+/// text), so a message never overflows. Inside a parent that already
+/// scrolls it just centres.
 class ScrollableCenter extends StatelessWidget {
   const ScrollableCenter({super.key, required this.child});
 
@@ -32,19 +38,37 @@ class ScrollableCenter extends StatelessWidget {
   }
 }
 
-/// A grey block that shimmers while content loads. It stands still when the
-/// phone asks for less motion.
+/// A grey block (surface-2) while content loads (rvm-ds@1 `.sk`: "grey
+/// blocks pulse while data arrives"): it pulses gently, fading to half and
+/// back every 1.6 s on the design system's easing. When the phone asks for
+/// less motion it is the plain grey block and nothing moves.
+///
+/// [onShell] draws it for the near-black summary block: the shell's own
+/// grey (shell-surface-2), so a loading line there is neither page grey
+/// nor a hole.
+///
+/// The pulse is an opacity animation over a block drawn once, so a frame
+/// costs no rebuild. Blocks shown together start together and pulse as
+/// one.
 class ShimmerBox extends StatefulWidget {
   const ShimmerBox({
     super.key,
     this.width = double.infinity,
     required this.height,
-    this.radius = 6,
+    this.radius = StudentRadii.sm,
+    this.onShell = false,
   });
 
   final double width;
   final double height;
   final double radius;
+  final bool onShell;
+
+  /// Each half of the pulse: to [dimmest] and back.
+  static const halfPulse = Duration(milliseconds: 800);
+
+  /// The block's opacity at the faint end of the pulse.
+  static const dimmest = 0.5;
 
   @override
   State<ShimmerBox> createState() => _ShimmerBoxState();
@@ -54,8 +78,13 @@ class _ShimmerBoxState extends State<ShimmerBox>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1600),
+    duration: ShimmerBox.halfPulse,
   );
+
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 1,
+    end: ShimmerBox.dimmest,
+  ).animate(CurvedAnimation(parent: _controller, curve: StudentMotion.easing));
 
   @override
   void didChangeDependencies() {
@@ -63,7 +92,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.stop();
     } else if (!_controller.isAnimating) {
-      _controller.repeat();
+      _controller.repeat(reverse: true);
     }
   }
 
@@ -75,94 +104,55 @@ class _ShimmerBoxState extends State<ShimmerBox>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = _controller.value * 2 - 1;
-        return Container(
-          width: widget.width,
-          height: widget.height,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            gradient: LinearGradient(
-              begin: Alignment(-1 + t, 0),
-              end: Alignment(1 + t, 0),
-              colors: [
-                context.palette.surface2,
-                context.palette.surface,
-                context.palette.surface2,
-              ],
-              stops: const [0.25, 0.5, 0.75],
-            ),
-          ),
-        );
-      },
+    final palette = context.palette;
+    final block = Container(
+      width: widget.width,
+      height: widget.height,
+      decoration: BoxDecoration(
+        color: widget.onShell ? palette.shellSurface2 : palette.surface2,
+        borderRadius: BorderRadius.circular(widget.radius),
+      ),
     );
+    if (MediaQuery.disableAnimationsOf(context)) return block;
+    return FadeTransition(opacity: _opacity, child: block);
   }
 }
 
-/// A card-shaped placeholder: a tile, two lines and two chips.
+/// One loading placeholder (rvm-ds@1 `state` loading): a short line, a
+/// card-sized block and a longer line, grey on the page. A line (`.sk`) is
+/// 16 high at radius 8, the block (`.sk.big`) 88 high at the card radius,
+/// and they sit 16 apart, as the design system's loading state lays its
+/// blocks in the working area (`.body`, 16 between its parts).
 class SkeletonCard extends StatelessWidget {
   const SkeletonCard({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(RvmSpacing.md - 1),
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        border: Border.all(color: context.palette.border),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              ShimmerBox(width: 46, height: 46, radius: 12),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FractionallySizedBox(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: 0.75,
-                      child: ShimmerBox(height: 14),
-                    ),
-                    SizedBox(height: 8),
-                    FractionallySizedBox(
-                      alignment: AlignmentDirectional.centerStart,
-                      widthFactor: 0.5,
-                      child: ShimmerBox(height: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 14),
-          FractionallySizedBox(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 0.6,
-            child: ShimmerBox(height: 12),
-          ),
-          SizedBox(height: 12),
-          Row(
-            children: [
-              ShimmerBox(width: 60, height: 22, radius: 7),
-              SizedBox(width: 6),
-              ShimmerBox(width: 60, height: 22, radius: 7),
-            ],
-          ),
-        ],
-      ),
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FractionallySizedBox(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 0.55,
+          child: ShimmerBox(height: 16),
+        ),
+        SizedBox(height: StudentPageBody.gap),
+        ShimmerBox(height: 88, radius: StudentRadii.card),
+        SizedBox(height: StudentPageBody.gap),
+        FractionallySizedBox(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 0.8,
+          child: ShimmerBox(height: 16),
+        ),
+      ],
     );
   }
 }
 
-/// The loading state of a list: [count] card placeholders, read out as
-/// "Loading".
+/// The loading state of a screen (rvm-ds@1 `state` loading, "grey blocks
+/// pulse while data arrives. No spinner."): [count] card placeholders in
+/// the working area (StudentPageBody's 20 around and 16 between, kept to
+/// its width on a tablet), read out once as "Loading".
 class SkeletonList extends StatelessWidget {
   const SkeletonList({super.key, this.count = 4});
 
@@ -174,19 +164,107 @@ class SkeletonList extends StatelessWidget {
       label: context.l10n.loading,
       liveRegion: true,
       child: ExcludeSemantics(
-        child: ListView.separated(
-          padding: const EdgeInsets.all(RvmSpacing.md),
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: count,
-          separatorBuilder: (_, _) => const SizedBox(height: RvmSpacing.sm + 4),
-          itemBuilder: (_, _) => const SkeletonCard(),
+        child: LayoutBuilder(
+          builder: (context, constraints) => ListView.separated(
+            padding: EdgeInsets.symmetric(
+              horizontal: StudentPageBody.sidesFor(constraints.maxWidth),
+              vertical: StudentPageBody.side,
+            ),
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: count,
+            separatorBuilder: (_, _) =>
+                const SizedBox(height: StudentPageBody.gap),
+            itemBuilder: (_, _) => const SkeletonCard(),
+          ),
         ),
       ),
     );
   }
 }
 
-/// A list with nothing in it.
+/// The design system's centred state (`.center`), shared by the empty and
+/// the error state: the icon in a 64 round on the card grey, the title as
+/// the h2 (a heading), a muted line, then [children] (the actions), 12
+/// apart, centred in the space there is (ScrollableCenter) and kept to 420
+/// on a tablet. It sits where the working area would, so its sides are the
+/// page's 20 and the state's own 16, and 20 + 32 above and below.
+///
+/// The words wrap between them, never through one, at any text size
+/// (WholeWordsText).
+class _CentredState extends StatelessWidget {
+  const _CentredState({
+    required this.icon,
+    required this.title,
+    this.message,
+    this.children = const [],
+    this.titleLive = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? message;
+  final List<Widget> children;
+
+  /// The title is read out when it appears (an error).
+  final bool titleLive;
+
+  static const _round = 64.0;
+  static const _sides = StudentPageBody.side + RvmSpacing.md;
+  static const _ends = StudentPageBody.side + RvmSpacing.xl;
+  static const _gap = SizedBox(height: StudentStack.gap);
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    return ScrollableCenter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _sides, vertical: _ends),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: StudentEmptyState.maxWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: _round,
+                height: _round,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: palette.fg1, size: StudentSizes.iconLg),
+              ),
+              _gap,
+              Semantics(
+                header: true,
+                liveRegion: titleLive,
+                child: WholeWordsText(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: text.headlineSmall,
+                ),
+              ),
+              if (message != null) ...[
+                _gap,
+                WholeWordsText(
+                  message!,
+                  textAlign: TextAlign.center,
+                  style: text.bodySmall,
+                ),
+              ],
+              for (final child in children) ...[_gap, child],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A screen or a list with nothing in it (rvm-ds@1 `state` empty, `.center`):
+/// the icon in a 64 round on the card grey, the title as the h2, the muted
+/// line and the screen's own [action] under them.
 class StudentEmptyState extends StatelessWidget {
   const StudentEmptyState({
     super.key,
@@ -196,52 +274,21 @@ class StudentEmptyState extends StatelessWidget {
     this.action,
   });
 
+  /// The widest the centred state grows (a tablet).
+  static const maxWidth = 420.0;
+
   final IconData icon;
   final String title;
   final String? message;
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return ScrollableCenter(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.xl),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 60,
-                height: 60,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: context.palette.surface2,
-                  borderRadius: BorderRadius.circular(RvmRadii.lg),
-                ),
-                child: Icon(icon, color: context.palette.fg3, size: 28),
-              ),
-              const SizedBox(height: RvmSpacing.md),
-              Text(title, textAlign: TextAlign.center, style: text.titleMedium),
-              if (message != null) ...[
-                const SizedBox(height: RvmSpacing.sm),
-                Text(
-                  message!,
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-                ),
-              ],
-              if (action != null) ...[
-                const SizedBox(height: RvmSpacing.lg - 4),
-                action!,
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _CentredState(
+    icon: icon,
+    title: title,
+    message: message,
+    children: [?action],
+  );
 }
 
 /// The words and icon for a [Failure], in the student's language.
@@ -281,7 +328,10 @@ class FailureCopy {
         );
       }
     }
-    if (failure is BadResponseFailure && failure.code == 'NOT_LINKED') {
+    // The server answers `NOT_LINKED` with a 404 for an unlinked account, so
+    // the check is on the code, not on the class: a 404 would otherwise read
+    // as a plain "not found".
+    if (failure.code == 'NOT_LINKED') {
       return FailureCopy(
         icon: Icons.link_off_rounded,
         title: l10n.errorNotLinkedTitle,
@@ -357,9 +407,14 @@ class FailureCopy {
 String failureLine(Failure failure, AppLocalizations l10n) =>
     FailureCopy.of(failure, l10n).body;
 
-/// A load that failed (student_app #1, item 7): the real cause, a retry,
-/// and the server's request id when the reply carried one, so the student
-/// can read it out to support.
+/// A load that failed (student_app #1, item 7; rvm-ds@1 `state` error,
+/// `.center`): the real cause, with its icon in a 64 round on the card
+/// grey, its title as the h2 (read out as it appears) and its line muted;
+/// the server's reference when the reply carried one, so the student can
+/// read it out to support or copy it (Copy reference ID, the outline pill);
+/// and Try again as the dark pill at the medium size (dark-md), as every
+/// screen of the design system draws its error and as the shell's tabs
+/// show it (plan question Q-S15).
 class StudentErrorState extends StatelessWidget {
   const StudentErrorState({super.key, required this.failure, this.onRetry});
 
@@ -369,112 +424,192 @@ class StudentErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final text = Theme.of(context).textTheme;
     final copy = FailureCopy.of(failure, l10n);
     final requestId = failure.requestId;
-    return ScrollableCenter(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.xl),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final retry = onRetry;
+    return _CentredState(
+      icon: copy.icon,
+      title: copy.title,
+      message: copy.body,
+      titleLive: true,
+      children: [
+        if (requestId != null)
+          RequestIdBox(requestId: requestId, centred: true),
+        if (retry != null)
+          FilledButton.icon(
+            style: StudentButtonStyles.dark(
+              context,
+              size: StudentButtonSize.md,
+              expand: false,
+            ),
+            onPressed: retry,
+            icon: const Icon(Icons.refresh_rounded),
+            // Whole words at large text, as every pill's label.
+            label: WholeWordsText(l10n.retry, textAlign: TextAlign.center),
+          ),
+      ],
+    );
+  }
+}
+
+/// One part of a screen that failed, where the screen loads its parts one
+/// by one (Home): the real cause in a card, the server's request id when
+/// the reply carried one, and Try again as the dark pill (the rvm-ds@1
+/// error state's `Try again`, dark-md). The other parts stay as they are.
+class StudentSectionError extends StatelessWidget {
+  const StudentSectionError({
+    super.key,
+    required this.failure,
+    required this.onRetry,
+  });
+
+  final Failure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final copy = FailureCopy.of(failure, l10n);
+    final requestId = failure.requestId;
+    return StudentCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 56,
-                height: 56,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: context.palette.danger.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(RvmRadii.lg - 2),
-                ),
-                child: Icon(copy.icon, color: context.palette.danger, size: 26),
-              ),
-              const SizedBox(height: RvmSpacing.md),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  copy.title,
-                  textAlign: TextAlign.center,
-                  style: text.titleMedium,
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  copy.icon,
+                  color: palette.danger,
+                  size: StudentSizes.iconMd,
                 ),
               ),
-              const SizedBox(height: RvmSpacing.sm),
-              Text(
-                copy.body,
-                textAlign: TextAlign.center,
-                style: text.bodyMedium?.copyWith(color: context.palette.fg2),
-              ),
-              if (requestId != null) ...[
-                const SizedBox(height: RvmSpacing.md),
-                RequestIdBox(requestId: requestId),
-              ],
-              if (onRetry != null) ...[
-                const SizedBox(height: RvmSpacing.lg - 4),
-                OutlinedButton.icon(
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: Text(l10n.retry),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(160, 48),
-                  ),
+              const SizedBox(width: RvmSpacing.sm),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(copy.title, style: text.titleSmall),
                 ),
-              ],
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(copy.body, style: text.bodySmall),
+          if (requestId != null) ...[
+            const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+            RequestIdBox(requestId: requestId),
+          ],
+          const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+          FilledButton.icon(
+            style: StudentButtonStyles.dark(
+              context,
+              size: StudentButtonSize.md,
+              expand: false,
+            ),
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(l10n.retry),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// The server's id for a failed request, with a button to copy it.
+/// One part of a screen with nothing in it yet: its icon and one muted
+/// line in a card, so the part keeps its place without looking broken.
+class StudentSectionEmpty extends StatelessWidget {
+  const StudentSectionEmpty({
+    super.key,
+    required this.icon,
+    required this.message,
+  });
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return StudentCard(
+      child: Row(
+        children: [
+          StudentIconBox(icon: icon, color: palette.fg2),
+          const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: palette.fg2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The server's id for a failed request: "Reference ID" as a caption over
+/// the id itself (JetBrains Mono, which the student can select), then Copy
+/// reference ID, the outline pill at the medium size (the design system's
+/// error state draws the copy as an outline button), which copies it and
+/// says so. [centred] lines it up under a centred state's words; otherwise
+/// it starts at the edge, as in a part's error card.
 class RequestIdBox extends StatelessWidget {
-  const RequestIdBox({super.key, required this.requestId});
+  const RequestIdBox({
+    super.key,
+    required this.requestId,
+    this.centred = false,
+  });
 
   final String requestId;
+  final bool centred;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(RvmSpacing.md - 2, 10, 4, 10),
-      decoration: BoxDecoration(
-        color: context.palette.surface2,
-        borderRadius: BorderRadius.circular(RvmRadii.sm),
-        border: Border.all(color: context.palette.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.requestIdLabel,
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(height: 2),
-                DataText(requestId),
-              ],
-            ),
+    final align = centred
+        ? CrossAxisAlignment.center
+        : CrossAxisAlignment.start;
+    final textAlign = centred ? TextAlign.center : TextAlign.start;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: align,
+      children: [
+        // Whole words at large text ("Referenc|e ID" otherwise in a
+        // section's error on a narrow phone).
+        WholeWordsText(
+          l10n.requestIdLabel,
+          textAlign: textAlign,
+          style: Theme.of(context).textTheme.labelSmall,
+        ),
+        const SizedBox(height: 2),
+        DataText(requestId, textAlign: textAlign),
+        const SizedBox(height: RvmSpacing.sm),
+        OutlinedButton.icon(
+          style: StudentButtonStyles.outline(
+            context,
+            size: StudentButtonSize.md,
+            expand: false,
           ),
-          IconButton(
-            tooltip: l10n.copyRequestId,
-            icon: const Icon(Icons.copy_rounded, size: 20),
-            color: context.palette.fg2,
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: requestId));
-              if (!context.mounted) return;
-              ScaffoldMessenger.maybeOf(context)
-                ?..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(content: Text(l10n.copied)));
-            },
-          ),
-        ],
-      ),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: requestId));
+            if (!context.mounted) return;
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(content: Text(l10n.copied)));
+          },
+          icon: const Icon(Icons.copy_rounded),
+          // Whole words at large text ("Copy ref|erence ID" at 3x on a 320
+          // phone otherwise).
+          label: WholeWordsText(l10n.copyRequestId, textAlign: textAlign),
+        ),
+      ],
     );
   }
 }

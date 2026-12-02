@@ -63,7 +63,9 @@ class _ConfigErrorScreen extends StatelessWidget {
                   Text(
                     l10n.configErrorBody,
                     textAlign: TextAlign.center,
-                    style: text.bodyMedium?.copyWith(color: context.palette.fg2),
+                    style: text.bodyMedium?.copyWith(
+                      color: context.palette.fg2,
+                    ),
                   ),
                 ],
               ),

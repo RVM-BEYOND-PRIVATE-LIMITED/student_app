@@ -5,6 +5,9 @@ server {
     listen [::]:80;
     server_name __HOST__;
 
+    # Never indexed (student_app #102), with robots.txt and the page's robots meta.
+    add_header X-Robots-Tag "noindex, nofollow" always;
+
     location /.well-known/acme-challenge/ {
         root /var/www/student-web-acme;
     }

@@ -15,15 +15,20 @@ class PublicCourseListCoursesInner {
   PublicCourseListCoursesInner({
     required this.id,
     required this.name,
+    required this.shortName,
     required this.pricePaise,
     required this.summary,
     required this.duration,
+    required this.family,
+    required this.familyName,
     this.nextBatches = const [],
   });
 
   String id;
 
   String name;
+
+  String? shortName;
 
   /// Minimum value: 0
   int pricePaise;
@@ -32,15 +37,22 @@ class PublicCourseListCoursesInner {
 
   String? duration;
 
+  String? family;
+
+  String? familyName;
+
   List<PublicCourseListCoursesInnerNextBatchesInner> nextBatches;
 
   @override
   bool operator ==(Object other) => identical(this, other) || other is PublicCourseListCoursesInner &&
     other.id == id &&
     other.name == name &&
+    other.shortName == shortName &&
     other.pricePaise == pricePaise &&
     other.summary == summary &&
     other.duration == duration &&
+    other.family == family &&
+    other.familyName == familyName &&
     _deepEquality.equals(other.nextBatches, nextBatches);
 
   @override
@@ -48,18 +60,26 @@ class PublicCourseListCoursesInner {
     // ignore: unnecessary_parenthesis
     (id.hashCode) +
     (name.hashCode) +
+    (shortName == null ? 0 : shortName!.hashCode) +
     (pricePaise.hashCode) +
     (summary == null ? 0 : summary!.hashCode) +
     (duration == null ? 0 : duration!.hashCode) +
+    (family == null ? 0 : family!.hashCode) +
+    (familyName == null ? 0 : familyName!.hashCode) +
     (nextBatches.hashCode);
 
   @override
-  String toString() => 'PublicCourseListCoursesInner[id=$id, name=$name, pricePaise=$pricePaise, summary=$summary, duration=$duration, nextBatches=$nextBatches]';
+  String toString() => 'PublicCourseListCoursesInner[id=$id, name=$name, shortName=$shortName, pricePaise=$pricePaise, summary=$summary, duration=$duration, family=$family, familyName=$familyName, nextBatches=$nextBatches]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
       json[r'id'] = this.id;
       json[r'name'] = this.name;
+    if (this.shortName != null) {
+      json[r'short_name'] = this.shortName;
+    } else {
+      json[r'short_name'] = null;
+    }
       json[r'price_paise'] = this.pricePaise;
     if (this.summary != null) {
       json[r'summary'] = this.summary;
@@ -70,6 +90,16 @@ class PublicCourseListCoursesInner {
       json[r'duration'] = this.duration;
     } else {
       json[r'duration'] = null;
+    }
+    if (this.family != null) {
+      json[r'family'] = this.family;
+    } else {
+      json[r'family'] = null;
+    }
+    if (this.familyName != null) {
+      json[r'family_name'] = this.familyName;
+    } else {
+      json[r'family_name'] = null;
     }
       json[r'next_batches'] = this.nextBatches;
     return json;
@@ -90,10 +120,13 @@ class PublicCourseListCoursesInner {
         assert(json[r'id'] != null, 'Required key "PublicCourseListCoursesInner[id]" has a null value in JSON.');
         assert(json.containsKey(r'name'), 'Required key "PublicCourseListCoursesInner[name]" is missing from JSON.');
         assert(json[r'name'] != null, 'Required key "PublicCourseListCoursesInner[name]" has a null value in JSON.');
+        assert(json.containsKey(r'short_name'), 'Required key "PublicCourseListCoursesInner[short_name]" is missing from JSON.');
         assert(json.containsKey(r'price_paise'), 'Required key "PublicCourseListCoursesInner[price_paise]" is missing from JSON.');
         assert(json[r'price_paise'] != null, 'Required key "PublicCourseListCoursesInner[price_paise]" has a null value in JSON.');
         assert(json.containsKey(r'summary'), 'Required key "PublicCourseListCoursesInner[summary]" is missing from JSON.');
         assert(json.containsKey(r'duration'), 'Required key "PublicCourseListCoursesInner[duration]" is missing from JSON.');
+        assert(json.containsKey(r'family'), 'Required key "PublicCourseListCoursesInner[family]" is missing from JSON.');
+        assert(json.containsKey(r'family_name'), 'Required key "PublicCourseListCoursesInner[family_name]" is missing from JSON.');
         assert(json.containsKey(r'next_batches'), 'Required key "PublicCourseListCoursesInner[next_batches]" is missing from JSON.');
         assert(json[r'next_batches'] != null, 'Required key "PublicCourseListCoursesInner[next_batches]" has a null value in JSON.');
         return true;
@@ -102,9 +135,12 @@ class PublicCourseListCoursesInner {
       return PublicCourseListCoursesInner(
         id: mapValueOfType<String>(json, r'id')!,
         name: mapValueOfType<String>(json, r'name')!,
+        shortName: mapValueOfType<String>(json, r'short_name'),
         pricePaise: mapValueOfType<int>(json, r'price_paise')!,
         summary: mapValueOfType<String>(json, r'summary'),
         duration: mapValueOfType<String>(json, r'duration'),
+        family: mapValueOfType<String>(json, r'family'),
+        familyName: mapValueOfType<String>(json, r'family_name'),
         nextBatches: PublicCourseListCoursesInnerNextBatchesInner.listFromJson(json[r'next_batches']),
       );
     }
@@ -155,9 +191,12 @@ class PublicCourseListCoursesInner {
   static const requiredKeys = <String>{
     'id',
     'name',
+    'short_name',
     'price_paise',
     'summary',
     'duration',
+    'family',
+    'family_name',
     'next_batches',
   };
 }

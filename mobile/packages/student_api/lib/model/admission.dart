@@ -17,6 +17,9 @@ class Admission {
     required this.name,
     this.courses = const [],
     required this.branch,
+    required this.dateOfAdmission,
+    required this.email,
+    required this.batch,
     required this.paidFigures,
     required this.totalFeesPaise,
     this.totalPaidPaise,
@@ -31,6 +34,14 @@ class Admission {
   List<String> courses;
 
   AdmissionBranch branch;
+
+  /// 0.42.0. Null when the Scheduler has no date on the admission.
+  DateTime? dateOfAdmission;
+
+  /// 0.42.0. The student app registration email; null for a centre-made or old-portal admission with no registration.
+  String? email;
+
+  AdmissionBatch? batch;
 
   AdmissionPaidFiguresEnum paidFigures;
 
@@ -59,6 +70,9 @@ class Admission {
     other.name == name &&
     _deepEquality.equals(other.courses, courses) &&
     other.branch == branch &&
+    other.dateOfAdmission == dateOfAdmission &&
+    other.email == email &&
+    other.batch == batch &&
     other.paidFigures == paidFigures &&
     other.totalFeesPaise == totalFeesPaise &&
     other.totalPaidPaise == totalPaidPaise &&
@@ -72,6 +86,9 @@ class Admission {
     (name.hashCode) +
     (courses.hashCode) +
     (branch.hashCode) +
+    (dateOfAdmission == null ? 0 : dateOfAdmission!.hashCode) +
+    (email == null ? 0 : email!.hashCode) +
+    (batch == null ? 0 : batch!.hashCode) +
     (paidFigures.hashCode) +
     (totalFeesPaise.hashCode) +
     (totalPaidPaise == null ? 0 : totalPaidPaise!.hashCode) +
@@ -79,7 +96,7 @@ class Admission {
     (plan.hashCode);
 
   @override
-  String toString() => 'Admission[admissionNumber=$admissionNumber, name=$name, courses=$courses, branch=$branch, paidFigures=$paidFigures, totalFeesPaise=$totalFeesPaise, totalPaidPaise=$totalPaidPaise, remainingDuePaise=$remainingDuePaise, plan=$plan]';
+  String toString() => 'Admission[admissionNumber=$admissionNumber, name=$name, courses=$courses, branch=$branch, dateOfAdmission=$dateOfAdmission, email=$email, batch=$batch, paidFigures=$paidFigures, totalFeesPaise=$totalFeesPaise, totalPaidPaise=$totalPaidPaise, remainingDuePaise=$remainingDuePaise, plan=$plan]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -87,6 +104,21 @@ class Admission {
       json[r'name'] = this.name;
       json[r'courses'] = this.courses;
       json[r'branch'] = this.branch;
+    if (this.dateOfAdmission != null) {
+      json[r'date_of_admission'] = _dateFormatter.format(this.dateOfAdmission!);
+    } else {
+      json[r'date_of_admission'] = null;
+    }
+    if (this.email != null) {
+      json[r'email'] = this.email;
+    } else {
+      json[r'email'] = null;
+    }
+    if (this.batch != null) {
+      json[r'batch'] = this.batch;
+    } else {
+      json[r'batch'] = null;
+    }
       json[r'paid_figures'] = this.paidFigures;
       json[r'total_fees_paise'] = this.totalFeesPaise;
     if (this.totalPaidPaise != null) {
@@ -118,6 +150,9 @@ class Admission {
         assert(json[r'courses'] != null, 'Required key "Admission[courses]" has a null value in JSON.');
         assert(json.containsKey(r'branch'), 'Required key "Admission[branch]" is missing from JSON.');
         assert(json[r'branch'] != null, 'Required key "Admission[branch]" has a null value in JSON.');
+        assert(json.containsKey(r'date_of_admission'), 'Required key "Admission[date_of_admission]" is missing from JSON.');
+        assert(json.containsKey(r'email'), 'Required key "Admission[email]" is missing from JSON.');
+        assert(json.containsKey(r'batch'), 'Required key "Admission[batch]" is missing from JSON.');
         assert(json.containsKey(r'paid_figures'), 'Required key "Admission[paid_figures]" is missing from JSON.');
         assert(json[r'paid_figures'] != null, 'Required key "Admission[paid_figures]" has a null value in JSON.');
         assert(json.containsKey(r'total_fees_paise'), 'Required key "Admission[total_fees_paise]" is missing from JSON.');
@@ -136,6 +171,9 @@ class Admission {
             ? (json[r'courses'] as Iterable).cast<String>().toList(growable: false)
             : const [],
         branch: AdmissionBranch.fromJson(json[r'branch'])!,
+        dateOfAdmission: mapDateTime(json, r'date_of_admission', r''),
+        email: mapValueOfType<String>(json, r'email'),
+        batch: AdmissionBatch.fromJson(json[r'batch']),
         paidFigures: AdmissionPaidFiguresEnum.fromJson(json[r'paid_figures'])!,
         totalFeesPaise: mapValueOfType<int>(json, r'total_fees_paise')!,
         totalPaidPaise: mapValueOfType<int>(json, r'total_paid_paise'),
@@ -192,6 +230,9 @@ class Admission {
     'name',
     'courses',
     'branch',
+    'date_of_admission',
+    'email',
+    'batch',
     'paid_figures',
     'total_fees_paise',
     'remaining_due_paise',

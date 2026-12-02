@@ -34,7 +34,9 @@ class OfflineBar extends StatelessWidget {
                 Icon(
                   Icons.wifi_off_rounded,
                   size: 16,
-                  color: context.palette.warning,
+                  // The same colour as the line: the yellow is for good
+                  // news only (rvm-ds@1).
+                  color: context.palette.white,
                 ),
                 const SizedBox(width: RvmSpacing.sm),
                 Flexible(

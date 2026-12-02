@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_student/core/api/student_api.dart';
@@ -8,6 +9,17 @@ import '../../support/screen.dart';
 
 class _FakeApi extends StudentApi {
   _FakeApi() : super(Dio());
+
+  @override
+  Future<(Map<String, dynamic>?, Failure?)> tryGetJsonResult(
+    String path,
+  ) async {
+    try {
+      return (await getJson(path), null);
+    } on Failure catch (failure) {
+      return (null, failure);
+    }
+  }
 
   @override
   Future<Map<String, dynamic>> getJson(String path) async => switch (path) {
@@ -45,7 +57,9 @@ class _FakeApi extends StudentApi {
 }
 
 void main() {
-  testWidgets('the visitor area lists courses with their next batch', (tester) async {
+  testWidgets('the visitor area lists courses with their next batch', (
+    tester,
+  ) async {
     await getIt.reset();
     addTearDown(getIt.reset);
     getIt.registerSingleton<StudentApi>(_FakeApi());

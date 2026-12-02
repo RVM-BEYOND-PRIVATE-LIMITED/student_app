@@ -6,126 +6,368 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/env/student_env.dart';
 import '../../l10n/l10n.dart';
+import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
+import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
 import '../../widgets/brand_mark.dart';
+import '../../widgets/fade_button.dart';
+import '../../widgets/headline_text.dart';
 
-/// Where the app lands after the language choice, until sign-in
-/// (student_app #2) takes this place. It says so plainly, offers the
-/// language switch, and in a dev build the Developer menu.
+/// Where the app lands after the language choice: the hand-drawn rvm-ds@1
+/// Welcome (student_app #102). It is dark whatever the app's theme: the
+/// whole screen is the shell, with the rvm logo centred at the top, the
+/// words, then Sign in (the one fade), Change language and, in a dev
+/// build, the Developer menu.
+///
+/// It keeps today's words. The design's shop-floor video and its three
+/// claims (4 centres, the starting pay, free placement) and their Hindi
+/// wait for sign-off (student_app #102); until then today's three benefits
+/// stand where the claims will go.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
+  static final _dark = StudentTheme.dark();
+  static final _darkHindi = StudentTheme.dark(devanagari: true);
+
+  /// The centred logo (for tests).
+  @visibleForTesting
+  static const logoKey = ValueKey('welcome-logo');
+
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final text = Theme.of(context).textTheme;
-    final isDev = context.read<StudentEnv>().isDev;
+    final hindi = Localizations.localeOf(context).languageCode == 'hi';
+    return Theme(data: hindi ? _darkHindi : _dark, child: const _WelcomeView());
+  }
+}
+
+class _WelcomeView extends StatelessWidget {
+  const _WelcomeView();
+
+  /// The screen's sides and the gaps between its parts (space-5).
+  static const _side = 20.0;
+
+  /// The widest the content grows on a tablet.
+  static const _maxWidth = 560.0;
+
+  /// From this width a screen wider than it is tall sets the photo block
+  /// beside the words.
+  static const _twoColumns = 560.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        body: Column(
-          children: [
-            const _Header(),
-            Expanded(
-              child: SafeArea(
-                top: false,
-                child: ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.lg),
-                  children: [
-                    Text(l10n.welcomeTitle, style: text.headlineMedium),
-                    const SizedBox(height: RvmSpacing.sm + 2),
-                    Text(
-                      l10n.welcomeBody,
-                      style: text.bodyLarge?.copyWith(color: context.palette.fg2),
-                    ),
-                    const SizedBox(height: RvmSpacing.lg),
-                    FilledButton(
-                      onPressed: () => context.push(Routes.signIn),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                      ),
-                      child: Text(l10n.welcomeSignIn),
-                    ),
-                    const SizedBox(height: RvmSpacing.md),
-                    OutlinedButton.icon(
-                      onPressed: () => context.push(Routes.language),
-                      icon: const Icon(Icons.translate_rounded, size: 20),
-                      label: Text(l10n.changeLanguage),
-                    ),
-                    if (isDev) ...[
-                      const SizedBox(height: RvmSpacing.sm + 4),
-                      TextButton.icon(
-                        onPressed: () => context.push(Routes.devMenu),
-                        icon: const Icon(
-                          Icons.developer_mode_rounded,
-                          size: 20,
-                        ),
-                        label: Text(l10n.openDeveloperMenu),
-                      ),
-                    ],
-                  ],
+        backgroundColor: palette.shell,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              Widget centred(
+                Widget child, {
+                Alignment alignment = Alignment.topCenter,
+              }) => Align(
+                alignment: alignment,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: _maxWidth),
+                  child: child,
                 ),
-              ),
-            ),
-          ],
+              );
+              // The words, then the footer: at the bottom when there is
+              // room, after the words when there is not.
+              List<Widget> wordsAndFooter({Widget? logo}) => [
+                SliverToBoxAdapter(
+                  child: centred(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ?logo,
+                        if (logo == null) const SizedBox(height: _side),
+                        const _Words(),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: centred(
+                    const _Footer(),
+                    alignment: Alignment.bottomCenter,
+                  ),
+                ),
+              ];
+
+              // A turned phone or a wide screen: the logo on the left,
+              // the words and the actions beside it, so Sign in is not
+              // pushed under a short screen's fold.
+              if (constraints.maxWidth >= _twoColumns &&
+                  constraints.maxWidth > constraints.maxHeight) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          _side,
+                          _side,
+                          0,
+                          _side,
+                        ),
+                        child: const Center(child: _Logo()),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 5,
+                      child: CustomScrollView(slivers: wordsAndFooter()),
+                    ),
+                  ],
+                );
+              }
+
+              // A phone held upright: the centred logo on top, then the
+              // words. Sign in and Change language both show on a common
+              // phone without a scroll.
+              return CustomScrollView(
+                slivers: wordsAndFooter(logo: const _Logo()),
+              );
+            },
+          ),
         ),
       ),
     );
   }
 }
 
-/// The Ironwood header with the faint grid, the rvm mark and the product name.
-class _Header extends StatelessWidget {
-  const _Header();
+/// The rvm logo alone, centred, on the black screen: no card and no
+/// product name. The picture is excluded from the reading, so the name is
+/// given to the screen reader here.
+class _Logo extends StatelessWidget {
+  const _Logo();
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: context.palette.headerGradient,
-        ),
-        borderRadius: const BorderRadius.vertical(
-          bottom: Radius.circular(RvmRadii.xl),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: RvmSpacing.xl),
+      child: Center(
+        child: Semantics(
+          label: context.l10n.appTitle,
+          image: true,
+          child: const RvmMark(key: WelcomeScreen.logoKey, size: 84),
         ),
       ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(
-          bottom: Radius.circular(RvmRadii.xl),
-        ),
-        child: CustomPaint(
-          painter: GridPaperPainter(
-            color: context.palette.headerGrid,
-            gap: 24,
+    );
+  }
+}
+
+/// The caption, the headline and the three facts (today's three benefits
+/// until the design's claims are signed off).
+class _Words extends StatelessWidget {
+  const _Words();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final hindi = Localizations.localeOf(context).languageCode == 'hi';
+    final caption = tr(
+      context,
+      'Learn a trade. Build a career.',
+      'एक हुनर सीखें। करियर बनाएँ।',
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _WelcomeView._side),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            // English captions are capitals; Hindi has none.
+            hindi ? caption : caption.toUpperCase(),
+            style: text.labelSmall?.copyWith(color: palette.shellMuted),
           ),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                RvmSpacing.lg,
-                RvmSpacing.lg,
-                RvmSpacing.lg,
-                RvmSpacing.xl,
-              ),
-              child: Row(
-                children: [
-                  const RvmMark(size: 88),
-                  const SizedBox(width: RvmSpacing.md),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: const StudentWordmark(size: 26),
-                    ),
-                  ),
-                ],
-              ),
+          const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+          Semantics(
+            header: true,
+            child: HeadlineText(
+              l10n.welcomeTitle,
+              style: text.displaySmall?.copyWith(color: palette.onShell),
             ),
           ),
-        ),
+          const SizedBox(height: RvmSpacing.md),
+          // TODO(student_app#102): the three claims (4 centres, starting
+          // pay, free placement) replace these once signed off.
+          _Fact(
+            icon: Icons.badge_outlined,
+            title: tr(context, 'Your admission and fees', 'आपका एडमिशन और फीस'),
+            body: tr(
+              context,
+              'See your course, batch and fee status at a glance.',
+              'अपना कोर्स, बैच और फीस की स्थिति एक नज़र में देखें।',
+            ),
+          ),
+          _Fact(
+            icon: Icons.calendar_month_outlined,
+            title: tr(context, 'Classes and attendance', 'कक्षाएँ और उपस्थिति'),
+            body: tr(
+              context,
+              'Today’s classes, timetable and your attendance record.',
+              'आज की कक्षाएँ, समय-सारिणी और आपका उपस्थिति रिकॉर्ड।',
+            ),
+          ),
+          _Fact(
+            icon: Icons.work_outline_rounded,
+            title: tr(context, 'Jobs and placement', 'नौकरियाँ और प्लेसमेंट'),
+            body: tr(
+              context,
+              'Apply to verified jobs and follow campus drives.',
+              'सत्यापित नौकरियों पर आवेदन करें और कैंपस ड्राइव देखें।',
+            ),
+            last: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One fact on the shell: the orange icon in the shell's grey box, a title
+/// and a muted line, split from the next by the shell's hairline (the
+/// stats' dividers, laid down the screen so they wrap on a narrow phone).
+class _Fact extends StatelessWidget {
+  const _Fact({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.last = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm + 4),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : Border(bottom: BorderSide(color: palette.shellBorder)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: palette.shellSurface2,
+              borderRadius: BorderRadius.circular(StudentRadii.md),
+            ),
+            child: Icon(
+              icon,
+              size: StudentSizes.iconMd,
+              // Orange marks icons on the shell (rvm-ds@1).
+              color: palette.accent,
+            ),
+          ),
+          const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: text.titleSmall?.copyWith(color: palette.onShell),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  body,
+                  style: text.bodySmall?.copyWith(color: palette.shellMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The footer: the line under the facts, Sign in (the fade, 58, with the
+/// arrow), Change language (the outline pill on the shell, a globe) and,
+/// in a dev build, the Developer menu as a small text button.
+class _Footer extends StatelessWidget {
+  const _Footer();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final isDev = context.read<StudentEnv>().isDev;
+    const gap = SizedBox(height: RvmSpacing.sm + RvmSpacing.xs);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        _WelcomeView._side,
+        _WelcomeView._side,
+        _WelcomeView._side,
+        RvmSpacing.lg,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.welcomeBody,
+            style: text.bodySmall?.copyWith(color: palette.shellMuted),
+          ),
+          gap,
+          StudentFadeButton(
+            onPressed: () => context.push(Routes.signIn),
+            size: StudentButtonSize.xl,
+            icon: Icons.arrow_forward_rounded,
+            iconAlignment: IconAlignment.end,
+            child: Text(l10n.welcomeSignIn),
+          ),
+          gap,
+          OutlinedButton.icon(
+            style: StudentButtonStyles.outlineOnShell(context),
+            onPressed: () => context.push(Routes.language),
+            icon: const Icon(Icons.language_rounded),
+            label: Text(l10n.changeLanguage),
+          ),
+          gap,
+          Text(
+            tr(
+              context,
+              'One mobile number. One code. No password.',
+              'एक मोबाइल नंबर। एक कोड। कोई पासवर्ड नहीं।',
+            ),
+            textAlign: TextAlign.center,
+            style: text.labelSmall?.copyWith(color: palette.shellMuted),
+          ),
+          if (isDev)
+            Center(
+              child: TextButton(
+                // `.btn-text` on the shell takes the shell's text colour.
+                style: TextButton.styleFrom(
+                  foregroundColor: palette.onShell,
+                  textStyle: StudentButtonSize.sm
+                      .labelStyle(text)
+                      ?.copyWith(decoration: TextDecoration.underline),
+                ),
+                onPressed: () => context.push(Routes.devMenu),
+                child: Text(l10n.openDeveloperMenu),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rvm_student/app_crash.dart';
@@ -13,6 +14,8 @@ import 'package:rvm_student/features/update_required/update_required_screen.dart
 import 'package:rvm_student/features/welcome/welcome_screen.dart';
 import 'package:rvm_student/l10n/l10n.dart';
 import 'package:rvm_student/router/app_router.dart';
+import 'package:rvm_student/theme/student_theme.dart';
+import 'package:rvm_student/theme/student_tokens.dart';
 
 import '../support/app_harness.dart';
 import '../support/fakes.dart';
@@ -149,6 +152,15 @@ void main() {
 
       expect(find.text(hi.fatalErrorBody), findsOneWidget);
       expect(englishOnScreen(tester), isEmpty);
+      // The theme's Hindi body: 15 px on the taller Hindi line,
+      // max(22/15 + 0.1, 1.4), and no tracking, as on every Hindi screen.
+      final style = tester.widget<Text>(find.text(hi.fatalErrorBody)).style!;
+      final hindiBody = StudentType.textTheme(devanagari: true).bodyMedium!;
+      expect(style.fontSize, 15);
+      expect(style.height, hindiBody.height);
+      expect(style.height, closeTo(22 / 15 + 0.1, 1e-9));
+      expect(style.letterSpacing, 0);
+      expect(style.fontFamilyFallback, [StudentFonts.devanagari]);
     });
 
     testWidgets('outside the app\'s translations it falls back to English', (
@@ -157,6 +169,14 @@ void main() {
       await tester.pumpWidget(const SafeErrorView());
 
       expect(find.textContaining('Something went wrong'), findsOneWidget);
+      // English text keeps the design system's body: 15/22, 500.
+      final style = tester
+          .widget<Text>(find.textContaining('Something went wrong'))
+          .style!;
+      expect(style.fontFamily, StudentFonts.sans);
+      expect(style.fontSize, 15);
+      expect(style.height, 22 / 15);
+      expect(style.fontWeight, FontWeight.w500);
     });
   });
 }

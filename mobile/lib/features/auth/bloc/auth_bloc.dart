@@ -151,15 +151,18 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthOtpRequested>(_onOtpRequested);
     on<AuthOtpResent>(_onOtpResent);
     on<AuthOtpSubmitted>(_onOtpSubmitted);
-    on<AuthAccountUpdated>(
-      (event, emit) => emit(
+    on<AuthAccountUpdated>((event, emit) {
+      emit(
         state.copyWith(
           status: AuthStatus.signedIn,
           account: event.account,
           clearFailure: true,
         ),
-      ),
-    );
+      );
+      // Onboarding may have just finished (Consent), so the push token can be
+      // registered now; before it, `/v1/me/push-token` answers 403.
+      _registerPushWhenOnboarded(event.account);
+    });
     on<AuthSignOutRequested>(_onSignOut);
     on<AuthRetried>(_onStarted);
     on<AuthAccountRefreshed>(_onAccountRefreshed);
@@ -187,7 +190,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           clearFailure: true,
         ),
       );
-      unawaited(_registerPush());
+      _registerPushWhenOnboarded(account);
     } on UnauthorizedFailure {
       await _session.endSession();
       emit(
@@ -217,6 +220,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       final account = await _api.me();
       emit(state.copyWith(account: account));
+      _registerPushWhenOnboarded(account);
     } on UnauthorizedFailure {
       await _session.endSession();
       emit(
@@ -254,6 +258,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
     } on Failure catch (failure) {
       emit(state.copyWith(phase: AuthPhase.idle, failure: failure));
+    } catch (_) {
+      emit(
+        state.copyWith(phase: AuthPhase.idle, failure: const UnknownFailure()),
+      );
     }
   }
 
@@ -268,6 +276,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
     } on Failure catch (failure) {
       emit(state.copyWith(resending: false, failure: failure));
+    } catch (_) {
+      emit(state.copyWith(resending: false, failure: const UnknownFailure()));
     }
   }
 
@@ -298,10 +308,29 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           clearFailure: true,
         ),
       );
-      unawaited(_registerPush());
+      _registerPushWhenOnboarded(signedIn.account);
     } on Failure catch (failure) {
       emit(state.copyWith(phase: AuthPhase.codeSent, failure: failure));
+    } catch (_) {
+      emit(
+        state.copyWith(
+          phase: AuthPhase.codeSent,
+          failure: const UnknownFailure(),
+        ),
+      );
     }
+  }
+
+  /// Registers the push token only once onboarding is done.
+  ///
+  /// The contract keeps `/v1/me/push-token` closed until the age tick and the
+  /// required consent are given: until then it answers 403
+  /// `ONBOARDING_INCOMPLETE`. A new student signs in before Consent, so asking
+  /// right after the code was refused. It is asked after Consent instead
+  /// (the `AuthAccountUpdated` handler and a refresh), and on a later open.
+  void _registerPushWhenOnboarded(StudentAccount? account) {
+    if (account == null || !account.onboardingComplete) return;
+    unawaited(_registerPush());
   }
 
   /// Best effort: a phone without Firebase, or a token the server does not

@@ -34,7 +34,7 @@ or VdoCipher, with the server's heartbeat, test scores, interview packs, the
 daily quiz and the timed mock interview), live Razorpay Checkout, community
 polls and student moderation, practice timings and the visitor course list.
 
-The app calls the published contract (0.32.0, 111 live operations): the typed
+The app calls the published contract (0.42.0, 125 live operations): the typed
 client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 `test/core/api/student_api_contract_test.dart` fails when the two drift.
 
@@ -43,7 +43,7 @@ client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 The app is built against the published Student API contract in
 [`packages/openapi`](../packages/openapi/README.md), never against guesses. That file is a
 copy of the backend's contract (the Student API is built in the backend repository, not here).
-It is at **0.32.0**, with `x-source-commit` naming the backend commit it was copied from.
+It is at **0.42.0**, with `x-source-commit` naming the backend commit it was copied from.
 
 `packages/openapi/README.md` says how to start a mock server from its examples and how to pick a
 named example; point the dev configuration's API base URL at the mock. The Dart client is
@@ -175,8 +175,9 @@ minimum version.
   recognised, so it stays)
   (`lib/core/redact/student_redact.dart`)
   and kept on the phone in the app's private storage, out of backups. The
-  Developer menu shows them. Release builds also send a redacted copy to
-  Firebase Crashlytics (student_app #75); debug builds send nothing.
+  Developer menu shows them. A redacted copy also goes to Firebase
+  Crashlytics (student_app #75). Debug builds send it too (useful on a test
+  phone); pass `--dart-define=USE_FIREBASE=false` to switch it off.
 
 ## Device security (student_app #8)
 
@@ -337,9 +338,9 @@ inside the App Bundle.
   (`l10n.yaml` writes `build/untranslated_messages.json`; it must stay `{}`).
 - The language is chosen on first launch, saved on the phone (survives a
   restart) and sent as `Accept-Language` on every request.
-- Fonts are bundled, never downloaded: Geist, Geist Mono, Fraunces and Noto
-  Sans Devanagari, all SIL OFL 1.1. Sources, pinned versions and checksums:
-  `assets/fonts/SOURCES.md`.
+- Fonts are bundled, never downloaded: Outfit, Inter, JetBrains Mono and
+  Noto Sans Devanagari (rvm-ds@1, #102), all SIL OFL 1.1. Sources, pinned
+  versions and checksums: `assets/fonts/SOURCES.md`.
 - Hindi wording is a draft until the Hindi reviewer reads it (student_app
   #1).
 

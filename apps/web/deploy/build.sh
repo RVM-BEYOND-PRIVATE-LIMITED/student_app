@@ -6,7 +6,7 @@ set -euo pipefail
 out="${1:?usage: build.sh <out folder>}"
 rm -rf "$out"
 mkdir -p "$out"
-cp apps/web/index.html apps/web/app.js apps/web/styles.css "$out/"
+cp apps/web/index.html apps/web/app.js apps/web/styles.css apps/web/robots.txt "$out/"
 cp packages/design-tokens/student.tokens.css "$out/student.tokens.css"
 sed -i 's#\.\./\.\./packages/design-tokens/student\.tokens\.css#student.tokens.css#' "$out/index.html"
 echo "built $(ls "$out" | wc -l) file(s) into $out"

@@ -12,6 +12,20 @@ void main() {
     );
     expect(
       NotificationRoutes.forServerRoute('/community/posts/abc-123'),
+      '/community/posts/abc-123',
+    );
+    expect(
+      NotificationRoutes.forServerRoute(
+        'https://app.rvmcad.org/community/posts/abc-123?share=tok-9',
+      ),
+      '/community/posts/abc-123?share=tok-9',
+    );
+    expect(
+      NotificationRoutes.forServerRoute('/community/shared/tok-9'),
+      '/community/shared/tok-9',
+    );
+    expect(
+      NotificationRoutes.forServerRoute('/community'),
       Routes.community,
     );
     expect(

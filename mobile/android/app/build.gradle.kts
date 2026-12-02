@@ -1,4 +1,5 @@
 import java.util.Base64
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -22,9 +23,12 @@ val dartFlavor: String =
         ?.lowercase()
         .orEmpty()
 
-// #73 — the upload key comes from CI only. No keystore, password or
-// key-properties file is ever in git. The size-report path stays on the debug
-// key so a measured APK can never be mistaken for a Play build.
+// #73 — CI signs with the four ANDROID_UPLOAD_* secrets and never writes a
+// keystore into git. A local build may instead use android/key.properties,
+// which is git-ignored: fill storeFile, storePassword, keyAlias and
+// keyPassword there. The keystore itself is git-ignored too (android/.gitignore
+// covers key.properties, *.jks and app/jks_file/). The size-report path stays
+// on the debug key so a measured APK can never be mistaken for a Play build.
 val uploadKeystoreB64: String? = System.getenv("ANDROID_UPLOAD_KEYSTORE_B64")
 val uploadKeystorePassword: String? = System.getenv("ANDROID_UPLOAD_KEYSTORE_PASSWORD")
 val uploadKeyAlias: String? = System.getenv("ANDROID_UPLOAD_KEY_ALIAS")
@@ -32,6 +36,30 @@ val uploadKeyPassword: String? = System.getenv("ANDROID_UPLOAD_KEY_PASSWORD")
 val hasUploadKey: Boolean = listOf(
     uploadKeystoreB64, uploadKeystorePassword, uploadKeyAlias, uploadKeyPassword,
 ).all { !it.isNullOrBlank() }
+
+// A local release key, for a cable test or a hand-made Play build. Both
+// android/key.properties and android/app/key.properties are accepted; the
+// values are never printed. storeFile is read from the app folder first, then
+// from the android folder, so both `jks_file/...` and `app/jks_file/...` work.
+val localKeyFile: File? = listOf(
+    rootProject.file("key.properties"),
+    project.file("key.properties"),
+).firstOrNull { it.isFile }
+val localKeyProps = Properties().apply {
+    localKeyFile?.inputStream()?.use { load(it) }
+}
+fun localProp(name: String): String? =
+    localKeyProps.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+val localStoreFile: File? = localProp("storeFile")?.let { value ->
+    val direct = project.file(value)
+    if (direct.isFile) direct else rootProject.file(value)
+}
+val hasLocalKey: Boolean =
+    localStoreFile?.isFile == true &&
+        listOf("storePassword", "keyAlias", "keyPassword")
+            .all { localProp(it) != null }
+val hasReleaseKey: Boolean = hasLocalKey || hasUploadKey
 
 android {
     namespace = "com.rvm.rvmstudent"
@@ -41,6 +69,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        // flutter_local_notifications needs Java 8+ API desugaring.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -71,29 +101,36 @@ android {
     }
 
     signingConfigs {
-        if (hasUploadKey) {
+        if (hasReleaseKey) {
             create("release") {
-                val keystore = layout.buildDirectory.file("upload-keystore.jks").get().asFile
-                keystore.parentFile.mkdirs()
-                keystore.writeBytes(Base64.getDecoder().decode(uploadKeystoreB64))
-                storeFile = keystore
-                storePassword = uploadKeystorePassword
-                keyAlias = uploadKeyAlias
-                keyPassword = uploadKeyPassword
+                if (hasLocalKey) {
+                    storeFile = localStoreFile
+                    storePassword = localProp("storePassword")
+                    keyAlias = localProp("keyAlias")
+                    keyPassword = localProp("keyPassword")
+                } else {
+                    val keystore = layout.buildDirectory.file("upload-keystore.jks").get().asFile
+                    keystore.parentFile.mkdirs()
+                    keystore.writeBytes(Base64.getDecoder().decode(uploadKeystoreB64))
+                    storeFile = keystore
+                    storePassword = uploadKeystorePassword
+                    keyAlias = uploadKeyAlias
+                    keyPassword = uploadKeyPassword
+                }
             }
         }
     }
 
     buildTypes {
         release {
-            // #73 — a release build is signed with the upload key from CI
-            // only (the signingConfigs block above), never with a key in git.
-            // The CI size report is the only debug-signed path: mobile-ci.yml
+            // #73 — a release build is signed with the upload key from CI or
+            // the git-ignored local key.properties, never with a key committed
+            // to git. The CI size report is the only debug-signed path: mobile-ci.yml
             // sets RVM_CI_SIZE_REPORT=true to build a release APK only to
             // measure it. That APK is never uploaded or installed.
             if (System.getenv("RVM_CI_SIZE_REPORT") == "true") {
                 signingConfig = signingConfigs.getByName("debug")
-            } else if (hasUploadKey) {
+            } else if (hasReleaseKey) {
                 signingConfig = signingConfigs.getByName("release")
             }
 
@@ -119,6 +156,10 @@ android {
             manifestPlaceholders["studentFlavor"] = dartFlavor.ifEmpty { "prod" }
         }
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

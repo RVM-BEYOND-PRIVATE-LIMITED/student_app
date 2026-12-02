@@ -91,23 +91,56 @@ class StudentAuthInterceptor extends Interceptor {
   }
 
   @override
+  Future<void> onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) async {
+    // Calls made by StudentApi accept every status, so a refused token
+    // arrives here, not in onError. Renew it and send the request again.
+    if (response.statusCode != 401) {
+      handler.next(response);
+      return;
+    }
+    final replayed = await _renewAndReplay(response.requestOptions);
+    if (replayed == null) {
+      handler.next(response);
+      return;
+    }
+    handler.resolve(replayed);
+  }
+
+  @override
   Future<void> onError(
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    final options = err.requestOptions;
-    final sent = options.headers['Authorization'];
-    if (err.response?.statusCode != 401 ||
-        options.extra[skipAuthKey] == true ||
-        sent == null ||
-        !_isStudentApi(options.uri)) {
+    if (err.response?.statusCode != 401) {
       handler.next(err);
       return;
     }
-    if (options.extra[_retriedKey] == true) {
-      await _endSession();
+    final replayed = await _renewAndReplay(err.requestOptions);
+    if (replayed == null) {
       handler.next(err);
       return;
+    }
+    handler.resolve(replayed);
+  }
+
+  /// Renews the session once and sends [options] again, or null when the
+  /// request must not be renewed (no token, another host, a sign-in step, an
+  /// already replayed request) or renewal failed. A refusal no renewal can fix
+  /// ends the session, so the app goes back to sign-in instead of showing the
+  /// same 401 on every screen.
+  Future<Response<dynamic>?> _renewAndReplay(RequestOptions options) async {
+    final sent = options.headers['Authorization'];
+    if (options.extra[skipAuthKey] == true ||
+        sent == null ||
+        !_isStudentApi(options.uri)) {
+      return null;
+    }
+    if (options.extra[_retriedKey] == true) {
+      await _endSession();
+      return null;
     }
 
     var token = await _currentToken();
@@ -115,31 +148,28 @@ class StudentAuthInterceptor extends Interceptor {
     if (!renewedElsewhere) {
       if (!await _renew()) {
         await _endSession();
-        handler.next(err);
-        return;
+        return null;
       }
       token = await _currentToken();
       if (token == null) {
         await _endSession();
-        handler.next(err);
-        return;
+        return null;
       }
     }
 
     // Checked again: the request may have changed while the session renewed,
     // and the token must never be sent anywhere else.
-    if (!_isStudentApi(options.uri)) {
-      handler.next(err);
-      return;
-    }
+    if (!_isStudentApi(options.uri)) return null;
     options
       ..extra[_retriedKey] = true
       ..headers['Authorization'] = 'Bearer $token';
     try {
-      handler.resolve(await _replayDio.fetch<dynamic>(options));
+      final replayed = await _replayDio.fetch<dynamic>(options);
+      if (replayed.statusCode == 401) await _endSession();
+      return replayed;
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) await _endSession();
-      handler.next(e);
+      return null;
     }
   }
 

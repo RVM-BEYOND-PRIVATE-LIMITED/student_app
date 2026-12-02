@@ -17,6 +17,7 @@ class TestScoresCoursesInner {
     required this.name,
     required this.scorePct,
     required this.tests,
+    required this.testsPlanned,
   });
 
   String courseId;
@@ -28,12 +29,16 @@ class TestScoresCoursesInner {
   /// Minimum value: 0
   int tests;
 
+  /// Minimum value: 0
+  int testsPlanned;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is TestScoresCoursesInner &&
     other.courseId == courseId &&
     other.name == name &&
     other.scorePct == scorePct &&
-    other.tests == tests;
+    other.tests == tests &&
+    other.testsPlanned == testsPlanned;
 
   @override
   int get hashCode =>
@@ -41,10 +46,11 @@ class TestScoresCoursesInner {
     (courseId.hashCode) +
     (name == null ? 0 : name!.hashCode) +
     (scorePct == null ? 0 : scorePct!.hashCode) +
-    (tests.hashCode);
+    (tests.hashCode) +
+    (testsPlanned.hashCode);
 
   @override
-  String toString() => 'TestScoresCoursesInner[courseId=$courseId, name=$name, scorePct=$scorePct, tests=$tests]';
+  String toString() => 'TestScoresCoursesInner[courseId=$courseId, name=$name, scorePct=$scorePct, tests=$tests, testsPlanned=$testsPlanned]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -60,6 +66,7 @@ class TestScoresCoursesInner {
       json[r'score_pct'] = null;
     }
       json[r'tests'] = this.tests;
+      json[r'tests_planned'] = this.testsPlanned;
     return json;
   }
 
@@ -80,6 +87,8 @@ class TestScoresCoursesInner {
         assert(json.containsKey(r'score_pct'), 'Required key "TestScoresCoursesInner[score_pct]" is missing from JSON.');
         assert(json.containsKey(r'tests'), 'Required key "TestScoresCoursesInner[tests]" is missing from JSON.');
         assert(json[r'tests'] != null, 'Required key "TestScoresCoursesInner[tests]" has a null value in JSON.');
+        assert(json.containsKey(r'tests_planned'), 'Required key "TestScoresCoursesInner[tests_planned]" is missing from JSON.');
+        assert(json[r'tests_planned'] != null, 'Required key "TestScoresCoursesInner[tests_planned]" has a null value in JSON.');
         return true;
       }());
 
@@ -90,6 +99,7 @@ class TestScoresCoursesInner {
             ? null
             : num.parse('${json[r'score_pct']}'),
         tests: mapValueOfType<int>(json, r'tests')!,
+        testsPlanned: mapValueOfType<int>(json, r'tests_planned')!,
       );
     }
     return null;
@@ -141,6 +151,7 @@ class TestScoresCoursesInner {
     'name',
     'score_pct',
     'tests',
+    'tests_planned',
   };
 }
 

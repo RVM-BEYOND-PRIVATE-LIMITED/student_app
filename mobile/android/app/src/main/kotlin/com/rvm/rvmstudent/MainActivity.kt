@@ -1,5 +1,6 @@
 package com.rvm.rvmstudent
 
+import android.content.Intent
 import android.os.Build
 import android.os.Debug
 import android.view.WindowManager
@@ -9,6 +10,8 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterFragmentActivity() {
+    private var linksChannel: MethodChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -33,6 +36,18 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
+        // Links into the app (Pack 03 item 45): a community post opened by id
+        // or by its share token. Dart asks for the launch link once and the
+        // activity sends every later one, so a link is never lost.
+        val links = MethodChannel(messenger, LINKS_CHANNEL)
+        linksChannel = links
+        links.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "initial" -> result.success(intent?.dataString)
+                else -> result.notImplemented()
+            }
+        }
+
         // Device hints (student_app #8, item 2), for messages only: they never
         // decide anything, the server does (Scheduler_Backend #159, #192).
         // Nothing here needs a permission, and no installed app is listed
@@ -50,6 +65,12 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        linksChannel?.invokeMethod("link", intent.dataString)
+    }
+
     /**
      * True when the phone looks rooted: an `su` binary in one of the usual
      * places, or a system built with test keys. Root can be hidden, so false
@@ -62,6 +83,7 @@ class MainActivity : FlutterFragmentActivity() {
     private companion object {
         const val SECURE_WINDOW_CHANNEL = "rvm_student/secure_window"
         const val DEVICE_HINTS_CHANNEL = "rvm_student/device_hints"
+        const val LINKS_CHANNEL = "rvm_student/links"
 
         val SU_PATHS = listOf(
             "/system/bin/su",

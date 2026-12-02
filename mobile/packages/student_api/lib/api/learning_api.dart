@@ -16,6 +16,74 @@ class LearningApi {
 
   final ApiClient apiClient;
 
+  /// Keep a pack for offline reading
+  ///
+  /// 0.42.0. A signed link to the PDF that works for 24 hours, for the app's \"Save for offline\" button. The file stays inside the app: there is no public copy and no export. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> downloadInterviewPackWithHttpInfo(String id, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/interview-packs/{id}/download'
+      .replaceAll('{id}', id);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Keep a pack for offline reading
+  ///
+  /// 0.42.0. A signed link to the PDF that works for 24 hours, for the app's \"Save for offline\" button. The file stays inside the app: there is no public copy and no export. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<InterviewPackLink?> downloadInterviewPack(String id, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await downloadInterviewPackWithHttpInfo(id, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'InterviewPackLink',) as InterviewPackLink;
+    
+    }
+    return null;
+  }
+
   /// The quiz of the day
   ///
   /// The same questions for every student on an IST date, without the answers. `available: false` when there is no quiz today; `answered: true` with the score once I took it. 
@@ -79,9 +147,77 @@ class LearningApi {
     return null;
   }
 
+  /// A submitted mock result
+  ///
+  /// 0.42.0. My own submitted attempt: the score, every question and the right answer, with the option I chose. An attempt still open answers 409 `NOT_SUBMITTED` (the answers would be a cheat sheet). 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> getMockAttemptWithHttpInfo(String id, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/quizzes/mock/attempts/{id}'
+      .replaceAll('{id}', id);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// A submitted mock result
+  ///
+  /// 0.42.0. My own submitted attempt: the score, every question and the right answer, with the option I chose. An attempt still open answers 409 `NOT_SUBMITTED` (the answers would be a cheat sheet). 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<MockAttempt?> getMockAttempt(String id, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await getMockAttemptWithHttpInfo(id, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'MockAttempt',) as MockAttempt;
+    
+    }
+    return null;
+  }
+
   /// My test scores
   ///
-  /// Every test of mine with its marks, each course score (the average of my test percentages) and one overall score. A test I was absent for is left out of the scores. 
+  /// Every test of mine with its marks, each course score (the average of my test percentages) and one overall score. A test I was absent for is left out of the scores. 0.42.0: `tests_taken` and `tests_planned` draw \"3 of 6\"; `courses[].tests_planned` does the same per course; `upcoming` lists planned tests dated today or later with no mark yet. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -121,7 +257,7 @@ class LearningApi {
 
   /// My test scores
   ///
-  /// Every test of mine with its marks, each course score (the average of my test percentages) and one overall score. A test I was absent for is left out of the scores. 
+  /// Every test of mine with its marks, each course score (the average of my test percentages) and one overall score. A test I was absent for is left out of the scores. 0.42.0: `tests_taken` and `tests_planned` draw \"3 of 6\"; `courses[].tests_planned` does the same per course; `upcoming` lists planned tests dated today or later with no mark yet. 
   ///
   /// Parameters:
   ///
@@ -207,7 +343,7 @@ class LearningApi {
 
   /// Roles with a mock quiz
   ///
-  /// The job roles I can take a timed mock quiz for. 
+  /// The job roles I can take a timed mock quiz for, with the number of questions, the minutes allowed, how many attempts I have made and my last submitted attempt. 0.42.0. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -247,7 +383,7 @@ class LearningApi {
 
   /// Roles with a mock quiz
   ///
-  /// The job roles I can take a timed mock quiz for. 
+  /// The job roles I can take a timed mock quiz for, with the number of questions, the minutes allowed, how many attempts I have made and my last submitted attempt. 0.42.0. 
   ///
   /// Parameters:
   ///
