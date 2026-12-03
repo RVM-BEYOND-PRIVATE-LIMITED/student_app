@@ -1251,6 +1251,82 @@ class CommunityApi {
     return null;
   }
 
+  /// Search my community groups
+  ///
+  /// 0.43.0. Posts whose text contains `q`, across the groups the signed-in student belongs to only. 20 a page, newest first; pass `next` back as `before`. Same post shape as a group feed. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] q (required):
+  ///
+  /// * [String] before:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> searchCommunityPostsWithHttpInfo(String q, { String? before, String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/community/search';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+      queryParams.addAll(_queryParams('', 'q', q));
+    if (before != null) {
+      queryParams.addAll(_queryParams('', 'before', before));
+    }
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Search my community groups
+  ///
+  /// 0.43.0. Posts whose text contains `q`, across the groups the signed-in student belongs to only. 20 a page, newest first; pass `next` back as `before`. Same post shape as a group feed. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] q (required):
+  ///
+  /// * [String] before:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<CommunityFeed?> searchCommunityPosts(String q, { String? before, String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await searchCommunityPostsWithHttpInfo(q, before: before, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'CommunityFeed',) as CommunityFeed;
+    
+    }
+    return null;
+  }
+
   /// A post's share link
   ///
   /// 0.42.0. The post's token and link, made once. The link carries no public view: opening it needs a signed-in member of the post's group, through `GET /v1/community/shared/{token}`. 

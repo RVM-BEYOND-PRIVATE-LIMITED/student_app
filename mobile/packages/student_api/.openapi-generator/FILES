@@ -208,6 +208,7 @@ doc/RefreshRequest.md
 doc/Registration.md
 doc/RegistrationFields.md
 doc/RegistrationIdDocument.md
+doc/RegistrationIdDocumentsInner.md
 doc/RegistrationJoiningPayment.md
 doc/RegistrationUndertaking.md
 doc/RequestDeletionRequest.md
@@ -457,6 +458,7 @@ lib/model/refresh_request.dart
 lib/model/registration.dart
 lib/model/registration_fields.dart
 lib/model/registration_id_document.dart
+lib/model/registration_id_documents_inner.dart
 lib/model/registration_joining_payment.dart
 lib/model/registration_undertaking.dart
 lib/model/request_deletion_request.dart
@@ -690,6 +692,7 @@ test/referral_test.dart
 test/refresh_request_test.dart
 test/registration_fields_test.dart
 test/registration_id_document_test.dart
+test/registration_id_documents_inner_test.dart
 test/registration_joining_payment_test.dart
 test/registration_test.dart
 test/registration_undertaking_test.dart

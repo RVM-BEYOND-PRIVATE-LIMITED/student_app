@@ -22,7 +22,7 @@ class PaymentOrderCreate {
 
   PaymentOrderCreatePurposeEnum purpose;
 
-  /// Joining only; ignored otherwise.
+  /// 0.43.0: joining keeps its minimum; instalment and balance accept any amount from Rs 1 up to the current balance. Omitted, the server keeps the old rule.
   ///
   /// Minimum value: 1
   ///

@@ -76,6 +76,9 @@ class StudentApi {
     '/v1/community/posts/{id}/reaction',
     '/v1/community/posts/{id}/report',
     '/v1/community/posts/{id}/vote',
+    // 0.43.0: in the contract; neither the app nor the web version searches
+    // the community yet.
+    '/v1/community/search',
     '/v1/community/shared/{token}',
     '/v1/complaint-categories',
     '/v1/config',

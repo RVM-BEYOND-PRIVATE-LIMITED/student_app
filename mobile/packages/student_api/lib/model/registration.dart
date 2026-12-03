@@ -24,11 +24,13 @@ class Registration {
     required this.fatherName,
     required this.fatherPhone,
     required this.idType,
+    this.qualification,
     this.courses = const [],
     required this.totalPaise,
     this.joiningPayment,
     required this.undertaking,
     required this.idDocument,
+    this.idDocuments = const [],
     required this.submittedAt,
     this.missing = const [],
   });
@@ -55,6 +57,9 @@ class Registration {
 
   String? idType;
 
+  /// The highest qualification (0.43.0); optional.
+  RegistrationQualificationEnum? qualification;
+
   List<Course> courses;
 
   /// Minimum value: 0
@@ -65,6 +70,9 @@ class Registration {
   RegistrationUndertaking undertaking;
 
   RegistrationIdDocument? idDocument;
+
+  /// The latest file for each side (0.43.0); a file from before the side field reads as the front.
+  List<RegistrationIdDocumentsInner> idDocuments;
 
   DateTime? submittedAt;
 
@@ -84,11 +92,13 @@ class Registration {
     other.fatherName == fatherName &&
     other.fatherPhone == fatherPhone &&
     other.idType == idType &&
+    other.qualification == qualification &&
     _deepEquality.equals(other.courses, courses) &&
     other.totalPaise == totalPaise &&
     other.joiningPayment == joiningPayment &&
     other.undertaking == undertaking &&
     other.idDocument == idDocument &&
+    _deepEquality.equals(other.idDocuments, idDocuments) &&
     other.submittedAt == submittedAt &&
     _deepEquality.equals(other.missing, missing);
 
@@ -106,16 +116,18 @@ class Registration {
     (fatherName == null ? 0 : fatherName!.hashCode) +
     (fatherPhone == null ? 0 : fatherPhone!.hashCode) +
     (idType == null ? 0 : idType!.hashCode) +
+    (qualification == null ? 0 : qualification!.hashCode) +
     (courses.hashCode) +
     (totalPaise.hashCode) +
     (joiningPayment == null ? 0 : joiningPayment!.hashCode) +
     (undertaking.hashCode) +
     (idDocument == null ? 0 : idDocument!.hashCode) +
+    (idDocuments.hashCode) +
     (submittedAt == null ? 0 : submittedAt!.hashCode) +
     (missing.hashCode);
 
   @override
-  String toString() => 'Registration[id=$id, status=$status, branchId=$branchId, studentName=$studentName, email=$email, dateOfBirth=$dateOfBirth, currentAddress=$currentAddress, permanentAddress=$permanentAddress, fatherName=$fatherName, fatherPhone=$fatherPhone, idType=$idType, courses=$courses, totalPaise=$totalPaise, joiningPayment=$joiningPayment, undertaking=$undertaking, idDocument=$idDocument, submittedAt=$submittedAt, missing=$missing]';
+  String toString() => 'Registration[id=$id, status=$status, branchId=$branchId, studentName=$studentName, email=$email, dateOfBirth=$dateOfBirth, currentAddress=$currentAddress, permanentAddress=$permanentAddress, fatherName=$fatherName, fatherPhone=$fatherPhone, idType=$idType, qualification=$qualification, courses=$courses, totalPaise=$totalPaise, joiningPayment=$joiningPayment, undertaking=$undertaking, idDocument=$idDocument, idDocuments=$idDocuments, submittedAt=$submittedAt, missing=$missing]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -166,6 +178,11 @@ class Registration {
     } else {
       json[r'id_type'] = null;
     }
+    if (this.qualification != null) {
+      json[r'qualification'] = this.qualification;
+    } else {
+      json[r'qualification'] = null;
+    }
       json[r'courses'] = this.courses;
       json[r'total_paise'] = this.totalPaise;
     if (this.joiningPayment != null) {
@@ -179,6 +196,7 @@ class Registration {
     } else {
       json[r'id_document'] = null;
     }
+      json[r'id_documents'] = this.idDocuments;
     if (this.submittedAt != null) {
       json[r'submitted_at'] = this.submittedAt!.toUtc().toIso8601String();
     } else {
@@ -237,11 +255,13 @@ class Registration {
         fatherName: mapValueOfType<String>(json, r'father_name'),
         fatherPhone: mapValueOfType<String>(json, r'father_phone'),
         idType: mapValueOfType<String>(json, r'id_type'),
+        qualification: RegistrationQualificationEnum.fromJson(json[r'qualification']),
         courses: Course.listFromJson(json[r'courses']),
         totalPaise: mapValueOfType<int>(json, r'total_paise')!,
         joiningPayment: RegistrationJoiningPayment.fromJson(json[r'joining_payment']),
         undertaking: RegistrationUndertaking.fromJson(json[r'undertaking'])!,
         idDocument: RegistrationIdDocument.fromJson(json[r'id_document']),
+        idDocuments: RegistrationIdDocumentsInner.listFromJson(json[r'id_documents']),
         submittedAt: mapDateTime(json, r'submitted_at', r''),
         missing: json[r'missing'] is Iterable
             ? (json[r'missing'] as Iterable).cast<String>().toList(growable: false)
@@ -392,6 +412,92 @@ class RegistrationStatusEnumTypeTransformer {
 
   /// The singleton instance of this transformer.
   static RegistrationStatusEnumTypeTransformer? _instance;
+}
+
+
+/// The highest qualification (0.43.0); optional.
+enum RegistrationQualificationEnum {
+  n10th._(r'10th'),
+  n12th._(r'12th'),
+  iti._(r'iti'),
+  diploma._(r'diploma'),
+  btech._(r'btech'),
+  other._(r'other'),
+  ;
+
+  /// Instantiate a new enum with the provided value.
+  const RegistrationQualificationEnum._(this._value);
+
+  /// The underlying value of this enum member.
+  final String _value;
+
+  @override
+  String toString() => _value;
+
+  /// Encodes this enum as a value suitable for JSON.
+  String toJson() => _value;
+
+  /// Returns the instance of [RegistrationQualificationEnum] that was successfully decoded
+  /// from the passed [value] on success, null otherwise.
+  static RegistrationQualificationEnum? fromJson(dynamic value) => RegistrationQualificationEnumTypeTransformer().decode(value);
+
+  /// Returns a [List] containing instances of [RegistrationQualificationEnum]
+  /// that were successfully decoded from the passed [JSON][json].
+  static List<RegistrationQualificationEnum> listFromJson(dynamic json, {bool growable = false,}) {
+    final result = <RegistrationQualificationEnum>[];
+    if (json is List && json.isNotEmpty) {
+      for (final row in json) {
+        final value = RegistrationQualificationEnum.fromJson(row);
+        if (value != null) {
+          result.add(value);
+        }
+      }
+    }
+    return result.toList(growable: growable);
+  }
+}
+
+/// Transformation class that can [encode] an instance of [RegistrationQualificationEnum] to String,
+/// and [decode] dynamic data back to [RegistrationQualificationEnum].
+class RegistrationQualificationEnumTypeTransformer {
+  factory RegistrationQualificationEnumTypeTransformer() => _instance ??= const RegistrationQualificationEnumTypeTransformer._();
+
+  const RegistrationQualificationEnumTypeTransformer._();
+
+  String encode(RegistrationQualificationEnum data) => data._value;
+
+  /// Returns the instance of [RegistrationQualificationEnum] that was successfully decoded
+  /// from the passed [data] value on success, null otherwise.
+  ///
+  /// If [allowNull] is true and the [dynamic value][data] cannot be decoded successfully,
+  /// then null is returned. However, if [allowNull] is false and the [dynamic value][data]
+  /// cannot be decoded successfully, then an [UnimplementedError] is thrown.
+  ///
+  /// The [allowNull] is very handy when an API changes and a new enum value is added or removed,
+  /// and users are still using an old app with the old code.
+  RegistrationQualificationEnum? decode(dynamic data, {bool allowNull = true}) {
+    if (data is RegistrationQualificationEnum) {
+      return data;
+    }
+    if (data != null) {
+      switch (data) {
+        case r'10th': return RegistrationQualificationEnum.n10th;
+        case r'12th': return RegistrationQualificationEnum.n12th;
+        case r'iti': return RegistrationQualificationEnum.iti;
+        case r'diploma': return RegistrationQualificationEnum.diploma;
+        case r'btech': return RegistrationQualificationEnum.btech;
+        case r'other': return RegistrationQualificationEnum.other;
+        default:
+          if (!allowNull) {
+            throw ArgumentError('Unknown enum value to decode: $data');
+          }
+      }
+    }
+    return null;
+  }
+
+  /// The singleton instance of this transformer.
+  static RegistrationQualificationEnumTypeTransformer? _instance;
 }
 
 
