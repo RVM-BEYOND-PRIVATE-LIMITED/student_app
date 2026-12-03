@@ -129,6 +129,11 @@ const NAV = [
   ['rewards', 'Rewards', 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-1.5-3-5-3.5-5-1.5S10 7 12 7zM12 7c1.5-3 5-3.5 5-1.5S14 7 12 7z'],
   ['complaints', 'Complaints', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.5'],
 ];
+// A person with no admission yet (stage visitor) gets Join a course second in the menu: before this,
+// Join opened only from a website link.
+const JOIN_NAV = ['join', 'Join a course', 'M12 5v14M5 12h14'];
+const isVisitor = () => (account?.stage || 'visitor') === 'visitor';
+const navItems = () => (isVisitor() ? [NAV[0], JOIN_NAV, ...NAV.slice(1)] : NAV);
 
 function navLink([id, label, path]) {
   return `<a href="#${id}" class="${current === id ? 'is-on' : ''}" data-screen="${id}">
@@ -145,7 +150,7 @@ function shell(title, action, body) {
   return `<div class="w-app">
     <nav class="w-side" aria-label="Student">
       <div class="w-brand">${LOGO}<span>Student</span></div>
-      <div class="w-nav">${NAV.map(navLink).join('')}</div>
+      <div class="w-nav">${navItems().map(navLink).join('')}</div>
       <div class="w-user" data-screen="profile" role="button" tabindex="0"><span class="avatar">${initial}</span><span><b>${escape(name)}</b><i>${escape(person)}</i></span></div>
     </nav>
     <main class="w-main" data-region="main">
@@ -191,6 +196,20 @@ function setupAction(el) {
 }
 
 // ── Sign in (web.student_sign_in) ─────────────────────────────────────────
+// Sign-in codes go by SMS (KP, 3 Dec 2026; WhatsApp comes later). Only the words before sending are
+// fixed here: after sending, the line names the channel the API's reply gives (`channel`), so the
+// move to WhatsApp needs no change to this page.
+const CODE_CHANNEL = 'SMS';
+const CHANNEL_NAMES = { sms: 'SMS', whatsapp: 'WhatsApp' };
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function sentLine(challenge, phone, again = false) {
+  if (challenge?.pilot) return 'If this number is on the test list, the code is on its way.';
+  const by = CHANNEL_NAMES[challenge?.channel] || CODE_CHANNEL;
+  const to = /^\d{10}$/.test(phone) ? ` to ••${phone.slice(-4)}` : '';
+  const fallback = challenge?.sms_fallback_at ? ' If it does not arrive, it comes by SMS too.' : '';
+  return `${again ? 'Code sent again' : 'Code sent'} by ${by}${to}.${fallback}`;
+}
+
 function signIn() {
   stopPlayback();
   status.textContent = 'Not signed in';
@@ -203,9 +222,9 @@ function signIn() {
     <div class="r">
       <h2 class="h2">Sign in</h2>
       <label class="field"><span>Mobile number</span><input id="phone" class="input" inputmode="numeric" autocomplete="tel" placeholder="10-digit number" /></label>
-      <button id="send" class="btn btn-primary btn-xl btn-block"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Send code on WhatsApp</span></button>
-      <p class="cap">If WhatsApp is not on this number, the code comes by SMS.</p>
-      <div class="card note"><p class="p sm">New here? Signing in lets you book a demo class or join a course.</p></div>
+      <button id="send" class="btn btn-primary btn-xl btn-block"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Send code by ${CODE_CHANNEL}</span></button>
+      <p class="cap" id="sent-line" aria-live="polite">We send a six-digit code by ${CODE_CHANNEL} to this number.</p>
+      <div class="card note"><p class="p sm">New here? Sign in with your number, then choose Join a course.</p></div>
       <div id="code-box" class="stack" hidden>
         <label class="field"><span>Six-digit code</span><input id="code" class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="font-family:var(--font-mono);font-size:22px;font-weight:700;letter-spacing:.4em;text-align:center" /></label>
         <button id="verify" class="btn btn-primary btn-xl btn-block">Sign in</button>
@@ -221,21 +240,34 @@ function signIn() {
       const phone = document.getElementById('phone').value.trim();
       const challenge = await call('/v1/auth/otp/request', { method: 'POST', body: { phone } });
       window._challenge = challenge.challenge_id;
+      document.getElementById('sent-line').textContent = sentLine(challenge, phone);
+      document.getElementById('error').textContent = '';
       document.getElementById('code-box').hidden = false;
       send.disabled = true;
       const resend = document.getElementById('resend');
-      let wait = Number(challenge.retry_after) || 60;
-      resend.hidden = false; resend.disabled = true;
-      resend.textContent = `Send again in 0:${String(Math.max(0, wait)).padStart(2, '0')}`;
+      // The resend opens when the API says (resend_available_at); 60 seconds if it does not say.
+      const opensAt = Date.parse(challenge.resend_available_at || '');
+      let wait = Number.isFinite(opensAt) ? Math.max(1, Math.ceil((opensAt - Date.now()) / 1000)) : 60;
+      resend.hidden = false;
+      resend.disabled = true;
+      resend.textContent = `Send again in ${clock(wait)}`;
       clearInterval(waitTimer);
       waitTimer = setInterval(() => {
         wait -= 1;
         if (wait <= 0) { clearInterval(waitTimer); resend.disabled = false; resend.textContent = 'Send again'; }
-        else resend.textContent = `Send again in 0:${String(Math.max(0, wait)).padStart(2, '0')}`;
+        else resend.textContent = `Send again in ${clock(wait)}`;
       }, 1000);
       resend.onclick = async () => {
-        const again = await call('/v1/auth/otp/resend', { method: 'POST', body: { challenge_id: window._challenge } });
-        if (again?.challenge_id) window._challenge = again.challenge_id;
+        resend.disabled = true;
+        try {
+          const again = await call('/v1/auth/otp/resend', { method: 'POST', body: { challenge_id: window._challenge } });
+          if (again?.challenge_id) window._challenge = again.challenge_id;
+          document.getElementById('sent-line').textContent = sentLine(again, phone, true);
+          resend.textContent = 'Code sent again';
+        } catch (e) {
+          resend.disabled = false;
+          document.getElementById('error').textContent = e.message;
+        }
       };
     } catch (e) { document.getElementById('error').textContent = e.message; }
   };
@@ -260,11 +292,81 @@ function signIn() {
 async function afterSignIn() {
   status.textContent = account?.phone_masked || 'Signed in';
   await theme();
+  if (needsFirstSteps()) return renderFirstSteps(afterSignIn);
   const intent = pendingIntent;
-  pendingIntent = null;
+  pendingIntent = { go: null, courses: [] };
   if (intent.go === 'join') return renderJoin(intent.courses);
   if (intent.go === 'jobs') return renderJobs();
   return go('home');
+}
+
+// ── First steps (the app's ConsentScreen: the 18+ tick and the consent lines) ──
+// Until both are done the API answers 403 ONBOARDING_INCOMPLETE ("Finish the first steps first.") to
+// Join, Fees and every other screen, and the web had no screen for them: a new person signed in on
+// the web could not start joining. The texts and their versions come from the server, in the account's
+// language; the marketing line is optional, as in the app.
+function needsFirstSteps() {
+  const o = account?.onboarding;
+  return Boolean(o) && !(o.age_confirmed && o.required_consent_given);
+}
+
+async function renderFirstSteps(then) {
+  stopPlayback();
+  const page = (inner) => view(`<div class="w-app"><main class="w-main"><div class="card" style="max-width:640px;margin:0 auto"><div class="stack">${inner}</div></div></main></div>`);
+  page('<p class="p sm muted">Loading…</p>');
+  let texts = [];
+  try {
+    const all = (await call('/v1/consent-texts')).texts || [];
+    const lang = account?.language === 'hi' ? 'hi' : 'en';
+    const mine = all.filter((t) => t.language === lang);
+    texts = (mine.length ? mine : all.filter((t) => t.language === 'en'))
+      .sort((a, b) => (a.required === b.required ? a.purpose.localeCompare(b.purpose) : (a.required ? -1 : 1)));
+  } catch (e) {
+    page(`<h1 class="h2">Before you continue</h1><p class="errline">${escape(e.message)}</p><button class="btn btn-primary btn-md" id="fs-retry">Try again</button>`);
+    on('fs-retry', () => renderFirstSteps(then));
+    return;
+  }
+  const share = texts.find((t) => t.purpose === 'share_profile');
+  const marketing = texts.find((t) => t.purpose === 'marketing_story');
+  const o = account?.onboarding || {};
+  const tick = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg>';
+  const box = (id, title, text, tag, checked, disabled) => `<label class="row" style="align-items:flex-start;cursor:pointer">
+      <span class="check" style="margin-top:2px"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} />${tick}</span>
+      <span class="grow"><span class="t">${escape(title)} <span class="pill">${escape(tag)}</span></span><span class="s">${escape(text)}</span></span></label>`;
+  page(`<h1 class="h2">Before you continue</h1>
+    <p class="p sm muted">Please read and tick the boxes. You can change the optional one later in Profile.</p>
+    <div class="card tight">
+      ${box('fs-age', 'I am 18 or above', 'This cannot be undone later.', 'Required', o.age_confirmed, o.age_confirmed)}
+      ${share ? box('fs-share', 'Share my profile with companies', share.text, 'Required', o.required_consent_given, false) : ''}
+      ${marketing ? box('fs-marketing', "Use my placement story in RVM's marketing", marketing.text, 'Optional', false, false) : ''}
+    </div>
+    <button class="btn btn-primary btn-xl btn-block" id="fs-continue">Continue</button>
+    <p id="fs-msg" class="errline"></p>
+    <button class="btn btn-text" data-action="signout">Sign out</button>`);
+  wire();
+  on('fs-continue', async () => {
+    const msg = document.getElementById('fs-msg');
+    const button = document.getElementById('fs-continue');
+    if (!document.getElementById('fs-age').checked) { msg.textContent = 'Tick "I am 18 or above" to continue.'; return; }
+    if (!share) { msg.textContent = 'The consent text did not load. Reload the page.'; return; }
+    if (!document.getElementById('fs-share').checked) { msg.textContent = 'Tick the required line to continue.'; return; }
+    button.disabled = true;
+    msg.textContent = '';
+    try {
+      if (!o.age_confirmed) await call('/v1/me/age-confirmation', { method: 'POST', body: {} });
+      await call('/v1/me/consents', { method: 'PUT', body: {
+        share_profile: true,
+        marketing_story: Boolean(document.getElementById('fs-marketing')?.checked),
+        text_versions: { share_profile: share.version, marketing_story: marketing?.version ?? share.version },
+      } });
+      account = { ...(account || {}), ...(await call('/v1/me')) };
+      if (needsFirstSteps()) throw new Error('The first steps were not saved. Try again.');
+      await then();
+    } catch (e) {
+      button.disabled = false;
+      msg.textContent = e.message;
+    }
+  });
 }
 
 async function signOut() {
@@ -290,9 +392,11 @@ async function renderHome() {
     safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'),
   ]);
   if (me) account = { ...(account || {}), ...me };
-  const hold = today?.fee_hold?.on_hold === true || fees?.fee_hold?.on_hold === true;
+  // No admission yet: no fee to show (it read "Fully paid" before), and the class card asks them to join.
+  const visitor = isVisitor();
+  const hold = !visitor && (today?.fee_hold?.on_hold === true || fees?.fee_hold?.on_hold === true);
   const due = Number(fees?.due_paise || 0);
-  const fullyPaid = !hold && due === 0;
+  const fullyPaid = !visitor && !hold && due === 0;
   const classes = today?.classes || [];
   const first = classes[0];
   const name = String(account?.name || account?.student_name || '').trim();
@@ -301,7 +405,11 @@ async function renderHome() {
 
   const stat = (label, value, screen, tab, scroll) => `<button type="button" class="stat" data-screen="${screen}"${tab ? ` data-learn-tab="${tab}"` : ''}${scroll ? ` data-scroll="${scroll}"` : ''}><b>${escape(value)}</b><span>${escape(label)}</span></button>`;
 
-  const classPart = hold
+  const classPart = visitor
+    ? `<div class="w-last"><span class="cap muted">New here</span><br><span class="h3" style="font-size:18px">Join a course</span><br>
+        <span class="muted sm">Pick a course, fill your details, watch the undertaking video, upload your ID, then pay to book your seat and choose your batch.</span>
+        <div class="hstack" style="margin-top:10px"><button class="btn btn-primary btn-sm" data-screen="join">Join a course</button></div></div>`
+    : hold
     ? `<div class="w-last" style="background:var(--color-danger-tint);color:var(--color-danger)"><b>Fee hold.</b> ${escape(money(due))} was due ${escape(dayText(fees?.next_due_date) || 'now')}. You cannot attend or join online until it is paid. <button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(due))}</button></div>`
     : first
     ? `<div class="w-last">
@@ -343,7 +451,7 @@ async function renderHome() {
         <div class="card tight">${videoRows || '<p class="p sm muted">No videos yet.</p>'}</div>
       </div>
       <aside class="w-panel">
-        ${!hold && !fullyPaid ? `<div class="card"><div class="stack">
+        ${!visitor && !hold && !fullyPaid ? `<div class="card"><div class="stack">
           <span class="pill warm" style="align-self:flex-start">Next fee</span>
           <span class="big">${escape(money(due))}</span>
           <span class="cap">Due ${escape(dayText(fees?.next_due_date) || 'now')}</span>
@@ -1392,6 +1500,7 @@ async function renderProfile() {
 // ── Router ───────────────────────────────────────────────────────────────
 async function go(name) {
   if (!['home', 'timetable', 'learn', 'fees', 'community', 'rewards', 'complaints', 'profile', 'join', 'jobs'].includes(name)) name = 'home';
+  if (needsFirstSteps() && name !== 'profile') return renderFirstSteps(() => go(name));
   stopPlayback();
   current = name;
   location.hash = name === 'home' ? '' : name;
@@ -1431,15 +1540,16 @@ async function start() {
   } catch { /* The form shows; sign-in answers for itself. */ }
   // A web session lives in the API's httpOnly cookies; restore it if it is there.
   try {
-    const me = await call('/v1/me');
-    account = me;
-    status.textContent = account?.phone_masked || 'Signed in';
-    await theme();
-    const startAt = location.hash.replace('#', '') || 'home';
-    return go(startAt);
+    account = await call('/v1/me');
   } catch {
     signIn();
+    return;
   }
+  // Already signed in: a website Join or Jobs link still goes where it asked (it went Home before).
+  if (pendingIntent.go) return afterSignIn();
+  status.textContent = account?.phone_masked || 'Signed in';
+  await theme();
+  return go(location.hash.replace('#', '') || 'home');
 }
 
 start();
