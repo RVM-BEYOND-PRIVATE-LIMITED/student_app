@@ -462,7 +462,7 @@ async function renderHome() {
     : quiz?.answered ? `<h2 class="h3">Quiz of the day</h2><div class="card"><p class="cap">Done today · ${escape(quiz.score ?? 0)}/${escape(quiz.max_score ?? 0)}</p></div>` : '';
 
   const videoRows = (videos?.videos || []).slice(0, 3).map((v) => `<button type="button" class="vid" ${v.locked_reason ? 'disabled' : `data-action="video" data-id="${escape(v.id)}"`}>
-      <span class="th">${v.locked_reason ? '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"></path></svg>' : '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>'}</span>
+      <span class="th">${v.locked_reason ? '' : thumbImg(v)}${v.locked_reason ? '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"></path></svg>' : '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>'}</span>
       <span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(v.locked_reason ? serverText(v.locked_reason) : `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></span></button>`).join('');
 
   const noticeRows = (notices?.announcements || []).slice(0, 3).map((n) => `<details><summary class="row"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l8 4V6l-8 4zM18 9a4 4 0 0 1 0 6"></path></svg></span><span class="grow"><span class="t">${escape(n.title || '')}</span><span class="s">${escape(n.message || '')}</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></summary><p class="p sm" style="padding:0 16px 12px">${escape(n.message || '')}</p></details>`).join('');
@@ -1461,6 +1461,10 @@ let playbackElapsed = null;
 let playbackSession = null;
 let heartbeatTimer = null;
 let currentVideoId = null;
+// The own-stream player is re-opening its playback: a beat answering for the old one is ignored.
+let playbackBusy = false;
+let playerVisible = null;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && playerVisible) playerVisible(); });
 
 function showPlaybackEnded(reason) {
   const host = document.getElementById('player');
@@ -1479,8 +1483,11 @@ function showPlaybackEnded(reason) {
   };
 }
 
+/** The video's picture (0.44.0) behind the play mark, when it has one. */
+const thumbImg = (v) => (v?.thumbnail_url ? `<img src="${escape(v.thumbnail_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '');
+
 function videoRow(v, label) {
-  return `<button type="button" class="vid" data-action="video" data-id="${escape(v.id)}"><span class="th"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span><span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(label || `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></span></button>`;
+  return `<button type="button" class="vid" data-action="video" data-id="${escape(v.id)}"><span class="th">${thumbImg(v)}<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span><span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(label || `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></span></button>`;
 }
 
 async function openVideo(videoId, start = false, knownTitle = '') {
@@ -1496,8 +1503,9 @@ async function openVideo(videoId, start = false, knownTitle = '') {
     view(shell(video?.title || 'Video',
       `<button class="btn btn-outline btn-sm" data-screen="learn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Back to videos</span></button>`,
       `<div class="w-split"><div class="w-wide">
-        <div class="player"><span class="play" style="position:static;transform:none;width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span></div>
+        <div class="player">${video?.thumbnail_url ? `<img class="pv-poster" src="${escape(video.thumbnail_url)}" alt="" decoding="async" referrerpolicy="no-referrer">` : ''}<span class="play" style="position:relative;transform:none;width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span></div>
         <p class="cap">${escape(video?.course?.name || 'Course video')}</p>
+        ${video?.description ? `<p class="p sm">${escape(video.description)}</p>` : ''}
         ${locked ? `<div class="card bad"><div class="stack"><span class="pill">${escape(serverText(locked))}</span><p class="p sm">This video opens when the full fee is paid.</p></div></div>` : ''}
         <h2 class="h3">Up next</h2>
         <div class="card tight">${next.map((v) => videoRow(v)).join('') || '<p class="p sm muted" style="padding:8px">No other videos.</p>'}</div>
@@ -1554,62 +1562,7 @@ async function openVideo(videoId, start = false, knownTitle = '') {
       wire();
       return;
     }
-    host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><video id="player-video" playsinline controlsList="nodownload noremoteplayback noplaybackrate" disablepictureinpicture style="width:100%;height:100%;border-radius:inherit"></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><button id="player-toggle" class="play" aria-label="Pause" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center;border:0"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg></button><div class="ctrl"><span id="pv-cur">0:00</span><div class="bar"><i id="pv-prog"></i></div><span id="pv-dur">0:00</span></div></div><p class="cap" id="player-message"></p>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-dark btn-md btn-block" id="player-pause"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg><span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
-    wire();
-    const video = document.getElementById('player-video');
-    const marks = [...document.querySelectorAll('#player .wm')];
-    const message = document.getElementById('player-message');
-    video.src = session.stream_url;
-    video.addEventListener('contextmenu', (e) => e.preventDefault());
-    video.addEventListener('ended', () => { endPlayback(session.session_id); showPlaybackEnded('This view has been used.'); });
-    video.addEventListener('error', () => { stopPlayback(); showPlaybackEnded('This playback has ended. Open the video again.'); });
-    const fmt = (s) => {
-      const n = Math.max(0, Math.floor(Number(s) || 0));
-      const h = Math.floor(n / 3600);
-      const m = Math.floor((n % 3600) / 60);
-      const sec = String(n % 60).padStart(2, '0');
-      return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
-    };
-    const update = () => {
-      const duration = Number.isFinite(video.duration) ? video.duration : 0;
-      const current = Number(video.currentTime || 0);
-      const cur = document.getElementById('pv-cur');
-      const dur = document.getElementById('pv-dur');
-      const prog = document.getElementById('pv-prog');
-      if (cur) cur.textContent = fmt(current);
-      if (dur) dur.textContent = fmt(duration);
-      if (prog) prog.style.width = `${duration ? Math.min(100, (current / duration) * 100) : 0}%`;
-    };
-    video.addEventListener('timeupdate', update);
-    video.addEventListener('loadedmetadata', () => { update(); if (session.last_position_s) video.currentTime = session.last_position_s; }, { once: true });
-    const toggle = () => { if (video.paused) video.play().catch(() => {}); else video.pause(); };
-    on('player-toggle', toggle);
-    on('player-pause', toggle);
-    const sync = () => {
-      const paused = video.paused;
-      const btn = document.getElementById('player-toggle');
-      if (btn) btn.innerHTML = paused
-        ? '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>'
-        : '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg>';
-      const label = document.querySelector('#player-pause span');
-      if (label) label.textContent = paused ? 'Play' : 'Pause';
-    };
-    video.addEventListener('play', sync);
-    video.addEventListener('pause', sync);
-    sync();
-    if (session.watermark_text) {
-      marks.forEach((m) => { m.textContent = session.watermark_text; });
-      let corner = 0;
-      const spots = [['10%', '8%'], ['10%', '58%'], ['58%', '6%'], ['58%', '58%']];
-      const place = () => {
-        marks.forEach((m, i) => { const [top, left] = spots[(i + corner) % spots.length]; m.style.top = top; m.style.left = left; });
-        corner = (corner + 1) % spots.length;
-      };
-      place();
-      playbackTimer = setInterval(place, 20000);
-    }
-    video.play().catch(() => { message.textContent = 'Press play to start.'; });
-    startHeartbeat(session);
+    mountSelfPlayer(host, session, videoId, nextCard, at >= 0 ? list[at] : null);
   } catch (e) {
     if (e.code === 'NO_VIEWS_LEFT') {
       showPlaybackEnded('View used');
@@ -1619,7 +1572,321 @@ async function openVideo(videoId, start = false, knownTitle = '') {
     wire();
   }
 }
-function startHeartbeat(session, readPosition, pause) {
+// RVM's own stream (#85), and since 3 Dec 2026 Cloudflare R2 (KP): `stream_url` may be a time-limited storage link.
+// A link that lapses (a long pause) or a dropped connection must not end the lesson. The player asks the server
+// whether this playback is still open, opens it again (inside the resume window that spends no view) and carries on
+// from the same second. A playback the server ended on purpose (opened somewhere else, stopped by the centre) is
+// never opened again. At most RECOVER_MAX recoveries in RECOVER_WINDOW_MS, then the student is told.
+const RECOVER_MAX = 4;
+const RECOVER_WINDOW_MS = 10 * 60 * 1000;
+// Buffering this long while meant to be playing is treated like a dropped link.
+const STALL_MS = 25000;
+const ICON_PLAY = '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>';
+const ICON_PAUSE = '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"></path></svg>';
+const ICON_FULL = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>';
+const ICON_SHRINK = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path></svg>';
+
+function clockText(s) {
+  const n = Math.max(0, Math.floor(Number(s) || 0));
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const sec = String(n % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+function mountSelfPlayer(host, session, videoId, nextCard, item) {
+  const poster = session.thumbnail_url || item?.thumbnail_url || '';
+  const about = item?.description ? `<p class="p sm">${escape(item.description)}</p>` : '';
+  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span><button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+  wire();
+  const box = document.getElementById('pv-box');
+  const video = document.getElementById('player-video');
+  const wait = document.getElementById('pv-wait');
+  const track = document.getElementById('pv-seek');
+  const message = document.getElementById('player-message');
+  const marks = [...box.querySelectorAll('.wm')];
+  const here = () => document.getElementById('player-video') === video && Boolean(playbackSession);
+
+  let resumeAt = Number(session.last_position_s) || 0;
+  let wantPlay = true;
+  let everLoaded = false;
+  let dragging = false;
+  let dragAt = 0;
+  let recovering = false;
+  let recoveries = [];
+  let stallTimer = null;
+  let wakeLock = null;
+
+  const duration = () => (Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Number(item?.duration_s) || 0);
+  const draw = () => {
+    // Events still arrive for a moment after the player has gone (a pause on the way out).
+    if (!document.getElementById('pv-cur')) return;
+    const total = duration();
+    const current = dragging ? dragAt : Number(video.currentTime || 0);
+    const pct = total ? Math.min(100, (current / total) * 100) : 0;
+    document.getElementById('pv-cur').textContent = clockText(current);
+    document.getElementById('pv-dur').textContent = clockText(total);
+    document.getElementById('pv-prog').style.width = `${pct}%`;
+    track.setAttribute('aria-valuemax', String(Math.floor(total)));
+    track.setAttribute('aria-valuenow', String(Math.floor(current)));
+    track.setAttribute('aria-valuetext', `${clockText(current)} of ${clockText(total)}`);
+  };
+  const drawBuffered = () => {
+    if (!document.getElementById('pv-buf')) return;
+    const total = duration();
+    let ahead = 0;
+    for (let i = 0; i < video.buffered.length; i += 1) {
+      if (video.buffered.start(i) <= video.currentTime + 0.5) ahead = Math.max(ahead, video.buffered.end(i));
+    }
+    document.getElementById('pv-buf').style.width = `${total ? Math.min(100, (ahead / total) * 100) : 0}%`;
+  };
+  const setWaiting = (on) => {
+    wait.hidden = !on;
+    box.classList.toggle('is-waiting', on);
+    clearTimeout(stallTimer);
+    stallTimer = null;
+    if (on && wantPlay) stallTimer = setTimeout(() => { if (here() && wantPlay && !video.paused) recover('stall'); }, STALL_MS);
+  };
+  const keepAwake = async (on) => {
+    try {
+      if (on && !wakeLock && navigator.wakeLock && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch { /* No wake lock here: the screen may dim as usual. */ }
+  };
+  const sync = () => {
+    const paused = video.paused;
+    box.classList.toggle('is-playing', !paused);
+    const btn = document.getElementById('player-toggle');
+    if (btn) { btn.innerHTML = paused ? ICON_PLAY : ICON_PAUSE; btn.setAttribute('aria-label', paused ? 'Play' : 'Pause'); }
+    const side = document.getElementById('player-pause');
+    if (side) side.innerHTML = `${paused ? ICON_PLAY : ICON_PAUSE}<span>${paused ? 'Play' : 'Pause'}</span>`;
+    void keepAwake(!paused);
+  };
+  const play = () => {
+    wantPlay = true;
+    video.play().catch((e) => {
+      // Only the browser's autoplay rule waits for a press. A file that failed is the error handler's to recover,
+      // and the video still means to play once it is back.
+      if (!here() || e?.name !== 'NotAllowedError') return;
+      wantPlay = false;
+      sync();
+      message.textContent = 'Press play to start.';
+    });
+  };
+  const toggle = () => {
+    // While the playback is being re-opened a press only changes what happens once it is back.
+    if (recovering) { wantPlay = !wantPlay; return; }
+    if (video.paused) { message.textContent = ''; play(); } else { wantPlay = false; video.pause(); }
+  };
+  const seekBy = (seconds) => {
+    const total = duration();
+    if (!total) return;
+    video.currentTime = Math.min(Math.max(0, video.currentTime + seconds), Math.max(0, total - 0.5));
+    draw();
+  };
+
+  // Full screen holds the whole frame, so the watermark stays on the picture. A browser without it (an iPhone)
+  // gets the frame across the window instead.
+  const fullElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  const nativeFull = Boolean(box.requestFullscreen || box.webkitRequestFullscreen);
+  const drawFull = () => {
+    const on = fullElement() === box || box.classList.contains('is-max');
+    const btn = document.getElementById('pv-full');
+    if (btn) { btn.innerHTML = on ? ICON_SHRINK : ICON_FULL; btn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); }
+  };
+  const toggleFull = async () => {
+    try {
+      if (!nativeFull) box.classList.toggle('is-max');
+      else if (fullElement()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else {
+        await (box.requestFullscreen || box.webkitRequestFullscreen).call(box);
+        // A phone turns the picture sideways where it may; elsewhere this is refused and nothing changes.
+        await screen.orientation?.lock?.('landscape').catch(() => {});
+      }
+    } catch { box.classList.toggle('is-max'); }
+    drawFull();
+  };
+  box.addEventListener('fullscreenchange', drawFull);
+  box.addEventListener('webkitfullscreenchange', drawFull);
+
+  // The seek bar: the picture follows the finger while dragging, and the video moves once, on release.
+  const fraction = (clientX) => {
+    const r = track.getBoundingClientRect();
+    return r.width ? Math.min(1, Math.max(0, (clientX - r.left) / r.width)) : 0;
+  };
+  track.addEventListener('pointerdown', (e) => {
+    if (!duration()) return;
+    dragging = true;
+    dragAt = fraction(e.clientX) * duration();
+    try { track.setPointerCapture(e.pointerId); } catch { /* Older browsers: the drag still works inside the bar. */ }
+    draw();
+  });
+  track.addEventListener('pointermove', (e) => { if (dragging) { dragAt = fraction(e.clientX) * duration(); draw(); } });
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    video.currentTime = Math.min(dragAt, Math.max(0, duration() - 0.5));
+    draw();
+  };
+  track.addEventListener('pointerup', release);
+  track.addEventListener('pointercancel', () => { dragging = false; draw(); });
+  track.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -60, PageUp: 60 }[e.key];
+    if (step) { e.preventDefault(); e.stopPropagation(); seekBy(step); return; }
+    if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); video.currentTime = 0; draw(); }
+    if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); video.currentTime = Math.max(0, duration() - 1); draw(); }
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.target.closest('button') && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.key === ' ' || e.key === 'k' || e.key === 'K') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(-10); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(10); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); void toggleFull(); }
+    else if (e.key === 'Escape' && box.classList.contains('is-max')) { box.classList.remove('is-max'); drawFull(); }
+  });
+
+  video.addEventListener('contextmenu', (e) => e.preventDefault());
+  video.addEventListener('click', toggle);
+  video.addEventListener('dblclick', () => { void toggleFull(); });
+  on('player-toggle', toggle);
+  on('player-pause', toggle);
+  on('pv-full', () => { void toggleFull(); });
+
+  video.addEventListener('loadedmetadata', () => {
+    // The same second after a re-open, or where the student stopped last time; never the very end.
+    if (resumeAt > 0 && resumeAt < duration() - 2) video.currentTime = resumeAt;
+    resumeAt = 0;
+    draw();
+  });
+  video.addEventListener('loadeddata', () => { everLoaded = true; });
+  video.addEventListener('timeupdate', () => { if (!dragging) draw(); });
+  video.addEventListener('progress', drawBuffered);
+  video.addEventListener('waiting', () => setWaiting(true));
+  video.addEventListener('seeking', () => setWaiting(true));
+  for (const ready of ['playing', 'canplay', 'seeked', 'pause']) video.addEventListener(ready, () => { setWaiting(false); drawBuffered(); });
+  video.addEventListener('play', sync);
+  video.addEventListener('pause', sync);
+  video.addEventListener('ended', () => {
+    void keepAwake(false);
+    setWaiting(false);
+    const sessionId = playbackSession?.session_id;
+    stopPlayback(false);
+    if (sessionId) endPlayback(sessionId);
+    showPlaybackEnded('This view has been used.');
+  });
+  video.addEventListener('error', () => {
+    if (!here()) return;
+    // A file this browser cannot play fails before its first picture, every time: say so rather than retry.
+    if (!everLoaded && recoveries.length >= 1) {
+      void keepAwake(false);
+      stopPlayback();
+      showPlaybackEnded('This video could not play in this browser. Try Chrome, or the app.');
+      return;
+    }
+    recover('error');
+  });
+  playerVisible = () => { if (here() && !video.paused) void keepAwake(true); };
+
+  async function recover(why) {
+    if (recovering || !here()) return;
+    const old = playbackSession;
+    const now = Date.now();
+    recoveries = recoveries.filter((t) => now - t < RECOVER_WINDOW_MS);
+    if (recoveries.length >= RECOVER_MAX) {
+      void keepAwake(false);
+      stopPlayback();
+      showPlaybackEnded('The video keeps stopping. Check the connection, then open it again.');
+      return;
+    }
+    recoveries.push(now);
+    recovering = true;
+    playbackBusy = true;
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+    const at = Math.floor(video.currentTime || resumeAt || 0);
+    let again = false;
+    setWaiting(true);
+    clearTimeout(stallTimer);
+    try {
+      if (navigator.onLine === false) {
+        message.textContent = 'Waiting for the connection…';
+        await new Promise((done) => window.addEventListener('online', done, { once: true }));
+        if (playbackSession !== old || !here()) return;
+      }
+      message.textContent = 'Reconnecting…';
+      // Is this playback still ours? Opened elsewhere or stopped by the centre: never take it back.
+      try {
+        const beat = await call(`/v1/playback/sessions/${old.session_id}/heartbeat`, { method: 'POST', body: { position_s: at, elapsed_s: 0 } });
+        if (playbackSession !== old || !here()) return;
+        if (beat.stop && beat.reason !== 'closed') {
+          stopPlayback(false);
+          showPlaybackEnded(beat.reason === 'replaced' ? 'This video was opened somewhere else.' : 'This video was stopped by your centre.');
+          return;
+        }
+      } catch { /* The beat did not arrive: the new playback below says whether the video may still play. */ }
+      const next = await call('/v1/playback/sessions', { method: 'POST', body: { video_id: videoId } });
+      if (playbackSession !== old || !here()) {
+        // The student left while this was opening: close what was just opened.
+        endPlayback(next.session_id);
+        return;
+      }
+      if (next.provider !== 'self' || !next.stream_url) {
+        stopPlayback();
+        showPlaybackEnded('This playback has ended. Open the video again.');
+        return;
+      }
+      playbackSession = next;
+      playbackElapsed = Date.now();
+      resumeAt = at;
+      video.src = next.stream_url;
+      if (wantPlay) play();
+      startHeartbeat(next, undefined, undefined, () => recover('closed'));
+      message.textContent = '';
+    } catch (e) {
+      if (!here() || playbackSession !== old) return;
+      if (e.code === 'NO_VIEWS_LEFT' || e.code === 'ACCESS_ENDED' || e.code === 'FEE_PENDING') {
+        stopPlayback(false);
+        showPlaybackEnded(e.message);
+        return;
+      }
+      if (e.code === 'SESSION_ALREADY_OPEN') {
+        stopPlayback(false);
+        showPlaybackEnded('This video is playing somewhere else.');
+        return;
+      }
+      // Still no connection to the server: try again shortly (it counts towards the limit).
+      message.textContent = 'Reconnecting…';
+      again = true;
+    } finally {
+      recovering = false;
+      playbackBusy = false;
+      if (again) setTimeout(() => { void recover(`${why}-again`); }, 4000);
+    }
+  }
+
+  if (session.watermark_text) {
+    marks.forEach((m) => { m.textContent = session.watermark_text; });
+    let corner = 0;
+    const spots = [['10%', '8%'], ['10%', '58%'], ['58%', '6%'], ['58%', '58%']];
+    const place = () => {
+      marks.forEach((m, i) => { const [top, left] = spots[(i + corner) % spots.length]; m.style.top = top; m.style.left = left; });
+      corner = (corner + 1) % spots.length;
+    };
+    place();
+    playbackTimer = setInterval(place, 20000);
+  }
+  video.src = session.stream_url;
+  draw();
+  sync();
+  setWaiting(true);
+  play();
+  box.focus({ preventScroll: true });
+  startHeartbeat(session, undefined, undefined, () => recover('closed'));
+}
+
+function startHeartbeat(session, readPosition, pause, onClosed) {
   const seconds = Math.max(5, Number(session.heartbeat_seconds) || 15) * 1000;
   const position = readPosition || (() => {
     const video = document.getElementById('player-video');
@@ -1636,6 +1903,9 @@ function startHeartbeat(session, readPosition, pause) {
         method: 'POST',
         body: { position_s: Math.max(0, Math.floor(position() || 0)), elapsed_s: elapsed },
       });
+      // A re-open replaced this playback while the beat was on its way: the new one has its own beat.
+      if (playbackBusy || playbackSession?.session_id !== session.session_id) return;
+      if (reply.stop && reply.reason === 'closed' && onClosed) { onClosed(); return; }
       if (reply.stop) {
         if (pause) pause(); else if (typeof video.pause === 'function') video.pause();
         const text = reply.reason === 'replaced'
@@ -1650,6 +1920,12 @@ function startHeartbeat(session, readPosition, pause) {
 
 function stopPlayback(end = true) {
   stopUndertaking();
+  const media = document.getElementById('player-video');
+  if (media instanceof HTMLVideoElement) {
+    try { media.pause(); media.removeAttribute('src'); media.load(); } catch { /* Already released. */ }
+  }
+  playerVisible = null;
+  playbackBusy = false;
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
   if (playbackTimer) { clearInterval(playbackTimer); playbackTimer = null; }
   const sessionId = playbackSession?.session_id;
