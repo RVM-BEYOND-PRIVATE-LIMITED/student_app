@@ -89,6 +89,7 @@ async function call(path, { method = 'GET', body, retry = true } = {}) {
     const error = new Error(message);
     error.code = data?.code || data?.error?.code || null;
     error.status = res.status;
+    error.details = details || null;
     throw error;
   }
   return data?.data ?? data;
@@ -129,11 +130,36 @@ const NAV = [
   ['rewards', 'Rewards', 'M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7c-1.5-3-5-3.5-5-1.5S10 7 12 7zM12 7c1.5-3 5-3.5 5-1.5S14 7 12 7z'],
   ['complaints', 'Complaints', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.5'],
 ];
-// A person with no admission yet (stage visitor) gets Join a course second in the menu: before this,
-// Join opened only from a website link.
-const JOIN_NAV = ['join', 'Join a course', 'M12 5v14M5 12h14'];
+// Joining gets a menu entry second in the menu while there is something to do in it: before this, Join
+// opened only from a website link, and it left the menu with the payment, so a student who left after
+// paying could not get back to step 5. joinState (readJoinState) is:
+//   'join'      no admission and no registration yet
+//   'continue'  no admission, a registration in progress (steps 1 to 4)
+//   'batch'     the joining payment made the admission and a batch can still be chosen (step 5)
+//   null        nothing to do
+const JOIN_LABELS = { join: 'Join a course', continue: 'Continue joining', batch: 'Choose your batch' };
+const JOIN_ICON = 'M12 5v14M5 12h14';
 const isVisitor = () => (account?.stage || 'visitor') === 'visitor';
-const navItems = () => (isVisitor() ? [NAV[0], JOIN_NAV, ...NAV.slice(1)] : NAV);
+let joinState; // undefined until read: the menu then shows Join to a visitor only
+const joinNow =() => joinState || (isVisitor() ? 'join' : null);
+const navItems = () => (joinNow() ? [NAV[0], ['join', JOIN_LABELS[joinNow()], JOIN_ICON], ...NAV.slice(1)] : NAV);
+
+async function readJoinState({ fresh = true, registration: known } = {}) {
+  if (fresh) {
+    const me = await safeCall('/v1/me');
+    if (me) account = { ...(account || {}), ...me };
+  }
+  const registration = known !== undefined ? known : await safeCall('/v1/me/registrations');
+  if (isVisitor()) {
+    joinState = ['draft', 'submitted'].includes(registration?.status) ? 'continue' : 'join';
+  } else if (registration?.status === 'admitted') {
+    const open = await safeCall('/v1/me/batches');
+    joinState = (open?.batches || []).length ? 'batch' : null;
+  } else {
+    joinState = null;
+  }
+  return joinState;
+}
 
 function navLink([id, label, path]) {
   return `<a href="#${id}" class="${current === id ? 'is-on' : ''}" data-screen="${id}">
@@ -373,6 +399,7 @@ async function signOut() {
   await call('/v1/auth/logout', { method: 'POST', body: {} }).catch(() => {});
   accessToken = null;
   account = null;
+  joinState = undefined;
   signIn();
 }
 
@@ -385,18 +412,20 @@ async function theme() {
 
 // ── Home (web.student_home) ───────────────────────────────────────────────
 async function renderHome() {
-  const [me, today, fees, attendance, tests, quiz, notices, videos, coins, jobs] = await Promise.all([
+  const [me, today, fees, attendance, tests, quiz, notices, videos, coins, jobs, registration] = await Promise.all([
     safeCall('/v1/me'), safeCall('/v1/me/today'), safeCall('/v1/me/fees'),
     safeCall('/v1/me/attendance'), safeCall('/v1/me/test-scores'),
     safeCall('/v1/quizzes/daily'), safeCall('/v1/me/announcements'), safeCall('/v1/me/videos'),
-    safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'),
+    safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'), safeCall('/v1/me/registrations'),
   ]);
   if (me) account = { ...(account || {}), ...me };
+  await readJoinState({ fresh: false, registration });
   // No admission yet: no fee to show (it read "Fully paid" before), and the class card asks them to join.
   const visitor = isVisitor();
   const hold = !visitor && (today?.fee_hold?.on_hold === true || fees?.fee_hold?.on_hold === true);
   const due = Number(fees?.due_paise || 0);
-  const fullyPaid = !visitor && !hold && due === 0;
+  // An unread fee (the call failed) is not "Fully paid": the account's own flag says then.
+  const fullyPaid = !visitor && !hold && (fees ? due === 0 : Boolean(account?.fee_fully_paid));
   const classes = today?.classes || [];
   const first = classes[0];
   const name = String(account?.name || account?.student_name || '').trim();
@@ -406,9 +435,13 @@ async function renderHome() {
   const stat = (label, value, screen, tab, scroll) => `<button type="button" class="stat" data-screen="${screen}"${tab ? ` data-learn-tab="${tab}"` : ''}${scroll ? ` data-scroll="${scroll}"` : ''}><b>${escape(value)}</b><span>${escape(label)}</span></button>`;
 
   const classPart = visitor
-    ? `<div class="w-last"><span class="cap muted">New here</span><br><span class="h3" style="font-size:18px">Join a course</span><br>
-        <span class="muted sm">Pick a course, fill your details, watch the undertaking video, upload your ID, then pay to book your seat and choose your batch.</span>
-        <div class="hstack" style="margin-top:10px"><button class="btn btn-primary btn-sm" data-screen="join">Join a course</button></div></div>`
+    ? `<div class="w-last"><span class="cap muted">${joinState === 'continue' ? 'Your joining' : 'New here'}</span><br><span class="h3" style="font-size:18px">${escape(JOIN_LABELS[joinState === 'continue' ? 'continue' : 'join'])}</span><br>
+        <span class="muted sm">${joinState === 'continue' ? 'Carry on from the step where you stopped.' : 'Pick a course, fill your details, watch the undertaking video, upload your ID, then pay to book your seat and choose your batch.'}</span>
+        <div class="hstack" style="margin-top:10px"><button class="btn btn-primary btn-sm" data-screen="join">${escape(JOIN_LABELS[joinState === 'continue' ? 'continue' : 'join'])}</button></div></div>`
+    : joinState === 'batch' && !hold
+    ? `<div class="w-last"><span class="cap muted">Your seat is booked</span><br><span class="h3" style="font-size:18px">Choose your batch</span><br>
+        <span class="muted sm">Pick the batch timing that suits you. A seat is checked when you confirm.</span>
+        <div class="hstack" style="margin-top:10px"><button class="btn btn-primary btn-sm" data-screen="join">Choose your batch</button></div></div>`
     : hold
     ? `<div class="w-last" style="background:var(--color-danger-tint);color:var(--color-danger)"><b>Fee hold.</b> ${escape(money(due))} was due ${escape(dayText(fees?.next_due_date) || 'now')}. You cannot attend or join online until it is paid. <button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(due))}</button></div>`
     : first
@@ -451,7 +484,7 @@ async function renderHome() {
         <div class="card tight">${videoRows || '<p class="p sm muted">No videos yet.</p>'}</div>
       </div>
       <aside class="w-panel">
-        ${!visitor && !hold && !fullyPaid ? `<div class="card"><div class="stack">
+        ${!visitor && !hold && !fullyPaid && fees ? `<div class="card"><div class="stack">
           <span class="pill warm" style="align-self:flex-start">Next fee</span>
           <span class="big">${escape(money(due))}</span>
           <span class="cap">Due ${escape(dayText(fees?.next_due_date) || 'now')}</span>
@@ -907,7 +940,13 @@ async function loadRazorpay() {
 async function watchOrder(id) {
   for (let i = 0; i < 20; i += 1) {
     const order = await call(`/v1/me/payment-orders/${id}`);
-    if (order.paid) { await renderJoin(); return; }
+    if (order.paid) {
+      // The payment made the admission: the account is Registered now, and step 5 opens.
+      const me = await safeCall('/v1/me');
+      if (me) account = { ...(account || {}), ...me };
+      await renderJoin();
+      return;
+    }
     await new Promise((r) => setTimeout(r, 3000));
   }
 }
@@ -926,12 +965,169 @@ async function openCheckout(order) {
   }).open();
 }
 
+// ── The undertaking video (step 3) ─────────────────────────────────────────
+// KP, 3 Dec 2026: the page marks the video started when it starts playing and finished when it ends,
+// through the YouTube IFrame Player API, instead of two buttons the student pressed. The player has no
+// seek bar and no keyboard control, so it is watched through; the server still refuses a finish before
+// the video's own length has passed since the start (VIDEO_TOO_SOON with details.seconds_left), and the
+// page then waits that long and tries again. Playing it again before it is finished starts the clock
+// again (the server stamps a new start). If YouTube's script cannot load, the plain embed and the two
+// buttons come back, so joining never stops here.
+let youtubeApi = null;
+let undertakingTimer = null;
+function stopUndertaking() {
+  if (undertakingTimer) { clearInterval(undertakingTimer); undertakingTimer = null; }
+}
+
+function loadYouTube() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (!youtubeApi) {
+    youtubeApi = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('YouTube did not load.')), 12000);
+      const before = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        clearTimeout(timer);
+        if (typeof before === 'function') before();
+        resolve(window.YT);
+      };
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = () => { clearTimeout(timer); reject(new Error('YouTube did not load.')); };
+      document.head.appendChild(s);
+    }).catch((e) => { youtubeApi = null; throw e; });
+  }
+  return youtubeApi;
+}
+
+async function mountUndertakingVideo(registration, video) {
+  const id = registration.id;
+  const el = (name) => document.getElementById(name);
+  const say = (text) => { if (el('u-state')) el('u-state').textContent = text; };
+  const bar = (pct) => { if (el('u-bar')) el('u-bar').style.width = `${Math.max(0, Math.min(100, pct))}%`; };
+  let done = Boolean(registration.undertaking?.video_completed_at);
+  if (!video?.youtube_id) { el('u-video').innerHTML = '<span style="padding:12px">No video on this version.</span>'; say('No video to watch.'); return; }
+
+  let YT;
+  try {
+    YT = await loadYouTube();
+  } catch {
+    if (!el('u-video')) return;
+    el('u-video').innerHTML = `<iframe width="100%" height="100%" style="border:0" src="https://www.youtube.com/embed/${escape(video.youtube_id)}?rel=0" title="Undertaking video" allowfullscreen></iframe>`;
+    el('u-play').hidden = true;
+    el('u-manual').hidden = false;
+    say(done ? 'Watched.' : 'Press Video started, watch to the end, then press Video finished.');
+    const manual = (event) => async () => {
+      try {
+        await call(event === 'start' ? `/v1/me/registrations/${id}/video-start` : `/v1/me/registrations/${id}/video-complete`, { method: 'POST' });
+        say(event === 'start' ? 'Started. Watch to the end, then press Video finished.' : 'Watched. Now tick the undertaking terms below.');
+        if (event === 'complete') bar(100);
+      } catch (e) {
+        const left = Number(e.details?.seconds_left);
+        say(e.code === 'VIDEO_TOO_SOON' && left > 0 ? `Watch the whole video first: ${clock(left)} left.` : e.message);
+      }
+    };
+    on('u-start', manual('start'));
+    on('u-done', manual('complete'));
+    return;
+  }
+  if (!el('u-player')) return; // The student left the page while YouTube loaded.
+
+  let started = false; // started in this page: the server holds the start time
+  let finishing = false;
+  const play = el('u-play');
+  const finish = async () => {
+    if (done || finishing) return;
+    finishing = true;
+    try {
+      await call(`/v1/me/registrations/${id}/video-complete`, { method: 'POST' });
+      done = true;
+      bar(100);
+      say('Watched. Now tick the undertaking terms below.');
+    } catch (e) {
+      const left = Number(e.details?.seconds_left);
+      if (e.code === 'VIDEO_TOO_SOON' && left > 0 && left <= 600) {
+        say(`Almost done: ${clock(left)} more.`);
+        setTimeout(() => { finishing = false; if (el('u-state')) finish(); }, (left + 1) * 1000);
+        return;
+      }
+      say(e.code === 'VIDEO_NOT_STARTED' ? 'Play the video from the start and watch it to the end.' : e.message);
+    }
+    finishing = false;
+  };
+
+  const player = new YT.Player('u-player', {
+    videoId: video.youtube_id,
+    width: '100%',
+    height: '100%',
+    playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3 },
+    events: {
+      onReady: () => {
+        play.disabled = false;
+        if (!done) say('Press Play and watch to the end. It is marked as watched by itself.');
+      },
+      onError: () => { say('This video cannot play here. Reload the page or try another browser.'); },
+      onStateChange: async (event) => {
+        if (event.data === YT.PlayerState.PLAYING) {
+          play.textContent = 'Pause';
+          stopUndertaking();
+          undertakingTimer = setInterval(() => {
+            if (!el('u-bar')) { stopUndertaking(); return; }
+            const length = player.getDuration?.() || 0;
+            const at = player.getCurrentTime?.() || 0;
+            if (!done && length > 0) bar((at / length) * 100);
+            // A player that stalls on its last second never says ENDED: the last second counts as the end.
+            if (started && !done && length > 0 && at >= length - 1) { stopUndertaking(); finish(); }
+          }, 500);
+          if (!started && !done) {
+            started = true;
+            try {
+              await call(`/v1/me/registrations/${id}/video-start`, { method: 'POST' });
+              say('Playing. Watch to the end; it is marked as watched by itself.');
+            } catch (e) {
+              started = false;
+              say(e.message);
+            }
+          }
+        } else if (event.data === YT.PlayerState.PAUSED) {
+          play.textContent = 'Play';
+          stopUndertaking();
+          if (!done) say('Paused. Press Play to carry on.');
+        } else if (event.data === YT.PlayerState.ENDED) {
+          stopUndertaking();
+          play.textContent = 'Watch again';
+          if (started && !done) { bar(100); say('Finishing…'); await finish(); }
+        }
+      },
+    },
+  });
+  on('u-play', () => {
+    const state = player.getPlayerState?.();
+    if (state === YT.PlayerState.PLAYING) { player.pauseVideo(); return; }
+    if (state === YT.PlayerState.ENDED) {
+      if (!done) started = false; // a new start time for the server
+      player.seekTo(0, true);
+    }
+    player.playVideo();
+  });
+}
+
 // ── Join (web.student_join), the same five steps as the app ───────────────
-async function renderJoin(selectedCourses = []) {
+/** notice: {text, bad} shown above step 5's list, after a batch choice. */
+async function renderJoin(selectedCourses = [], notice = null) {
+  stopUndertaking();
   const selected = new Set(selectedCourses.map(String));
   let registration = null;
   try { registration = await call('/v1/me/registrations'); } catch { /* No registration yet. */ }
   const [courses, branches] = await Promise.all([call('/v1/courses'), call('/v1/branches')]);
+  // Step 5's batches are read before the page is drawn, so the menu knows whether a choice is still open.
+  let batchList = null;
+  if (registration?.status === 'admitted') {
+    try { batchList = (await call('/v1/me/batches')).batches || []; } catch (e) { batchList = e; }
+  }
+  joinState = !registration ? (isVisitor() ? 'join' : null)
+    : ['draft', 'submitted'].includes(registration.status) ? 'continue'
+    : registration.status === 'admitted' && Array.isArray(batchList) && batchList.length ? 'batch'
+    : null;
   const branchOptions = (branches.branches || []).map((b) => `<option value="${escape(b.id)}">${escape(b.name)}</option>`).join('');
   const check = '<span class="check"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span>';
   let body;
@@ -962,12 +1158,16 @@ async function renderJoin(selectedCourses = []) {
         <label class="field"><span>Permanent address</span><input id="d-permanent" class="input" value="${escape(registration.permanent_address || '')}" /></label>
       </div>
       <button class="btn btn-outline btn-md" id="d-save">Save details</button><p id="d-msg" class="errline"></p>
+      <h3 class="h3">Undertaking video</h3>
       <div class="w-split" style="gap:16px">
-        <div class="w-wide"><div class="photo" style="height:220px" id="u-video"><span>Loading the undertaking video…</span></div></div>
-        <div class="w-panel"><b>Watched to the end</b><div class="bar"><i style="width:${u.video_completed_at ? '100%' : '0%'}"></i></div>
-          <p class="cap">Video: ${u.video_started_at ? 'started' : 'not started'} · ${u.video_completed_at ? 'finished' : 'not finished'} · terms: ${(u.terms_accepted || []).length} accepted</p>
-          <div class="hstack"><button class="btn btn-outline btn-sm" id="u-start">Video started</button><button class="btn btn-outline btn-sm" id="u-done">Video finished</button></div>
-        </div>
+        <div class="w-wide"><div class="photo" style="height:260px;padding:0;overflow:hidden" id="u-video"><div id="u-player" style="width:100%;height:100%"></div></div></div>
+        <div class="w-panel"><div class="stack">
+          <b>Watch it to the end</b>
+          <div class="bar"><i id="u-bar" style="width:${u.video_completed_at ? '100%' : '0%'}"></i></div>
+          <p class="cap" id="u-state" aria-live="polite">${u.video_completed_at ? 'Watched. You can watch it again any time.' : 'Loading the video…'}</p>
+          <div class="hstack"><button class="btn btn-primary btn-sm" id="u-play" disabled>Play</button></div>
+          <div class="hstack" id="u-manual" hidden><button class="btn btn-outline btn-sm" id="u-start">Video started</button><button class="btn btn-outline btn-sm" id="u-done">Video finished</button></div>
+        </div></div>
       </div>
       <h3 class="h3">Undertaking terms</h3>
       <div class="card tight" id="u-terms"></div>
@@ -1004,10 +1204,23 @@ async function renderJoin(selectedCourses = []) {
     </div><aside class="w-panel">${orderPanel(registration, selected, courses)}</aside></div>`;
   } else if (registration.status === 'admitted') {
     step = 5;
+    const rows = Array.isArray(batchList) ? batchList : [];
+    const clockIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg>';
+    const list = !Array.isArray(batchList)
+      ? `<p class="errline">${escape(batchList?.message || 'The batches could not be read.')}</p>`
+      : rows.length
+        ? rows.map((b) => `<label class="opt"><input type="radio" name="batch" value="${escape(b.batch_id)}" data-course="${escape(b.course?.id || '')}" style="display:none" /><span class="k">${clockIcon}</span><span class="grow"><b>${escape(b.course?.name || 'Course')} · ${escape(b.start_date ? dayText(b.start_date) : 'Batch')}</b><span class="cap" style="display:block">${escape((b.days_of_week || []).join(', '))} · ${escape([b.start_time, b.end_time].filter(Boolean).join('–'))}</span></span></label>`).join('')
+        : `<p class="p sm muted">${notice && !notice.bad
+          ? 'Your batch is chosen. It shows in Timetable from its first class.'
+          : 'No batch to choose right now. If you have already chosen one, it shows in Timetable from its first class. If not, call your centre.'}</p>`;
     body = `<div class="w-split"><div class="w-wide">
-      ${joinSteps(5)}<p class="cap">Step 5 of 5</p><h2 class="h2">Choose your batch</h2><p class="p muted">You have joined. Pick a batch for each course. A seat is checked at confirm.</p>
-      <div class="grid3" id="b-list">Loading the batches…</div>
-      <button class="btn btn-primary btn-xl" id="b-confirm"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg><span>Confirm batch</span></button><p id="b-msg" class="errline"></p>
+      ${joinSteps(5)}<p class="cap">Step 5 of 5</p><h2 class="h2">Choose your batch</h2><p class="p muted">You have joined. Pick a batch for each course. A seat is checked when you confirm.</p>
+      ${notice ? `<div class="card ${notice.bad ? 'bad' : 'good'}"><p class="p sm"><b>${escape(notice.text)}</b></p></div>` : ''}
+      <div class="grid3" id="b-list">${list}</div>
+      ${rows.length
+        ? '<button class="btn btn-primary btn-xl" id="b-confirm"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg><span>Confirm batch</span></button>'
+        : '<div class="hstack"><button class="btn btn-outline btn-md" data-screen="timetable">Open Timetable</button><button class="btn btn-text" data-screen="home">Back to Home</button></div>'}
+      <p id="b-msg" class="errline"></p>
     </div><aside class="w-panel">${orderPanel(registration, selected, courses)}</aside></div>`;
   } else {
     body = `<div class="card"><div class="stack"><h2 class="h3">Registration ${escape(serverText(registration.status))}</h2><p class="p sm muted">This registration is closed. Ask the centre to start a new one.</p><button class="btn btn-primary btn-md" data-screen="home">Back to Home</button></div></div>`;
@@ -1056,13 +1269,13 @@ async function renderJoin(selectedCourses = []) {
     });
     try {
       const u = await call('/v1/undertaking/current');
-      document.getElementById('u-video').innerHTML = u.video?.youtube_id
-        ? `<iframe width="100%" height="100%" style="border-radius:inherit" src="https://www.youtube.com/embed/${escape(u.video.youtube_id)}" title="Undertaking" frameborder="0" allowfullscreen></iframe>`
-        : '<span>No video on this version.</span>';
-      document.getElementById('u-terms').innerHTML = (u.terms || []).map((t) => `<label class="row"><span class="check"><input type="checkbox" value="${escape(t.key)}" ${t.required ? 'data-required="1"' : ''} style="display:none" /><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="grow sm">${escape(t.text)}${t.required ? ' *' : ''}</span></label>`).join('');
-    } catch (e) { document.getElementById('u-video').textContent = e.message; }
-    on('u-start', async () => { try { await call(`/v1/me/registrations/${id}/video-start`, { method: 'POST' }); await renderJoin(); } catch (e) { document.getElementById('u-msg').textContent = e.message; } });
-    on('u-done', async () => { try { await call(`/v1/me/registrations/${id}/video-complete`, { method: 'POST' }); await renderJoin(); } catch (e) { document.getElementById('u-msg').textContent = e.message; } });
+      const accepted = new Set(registration.undertaking?.terms_accepted || []);
+      document.getElementById('u-terms').innerHTML = (u.terms || []).map((t) => `<label class="row"><span class="check"><input type="checkbox" value="${escape(t.key)}" ${t.required ? 'data-required="1"' : ''} ${accepted.has(t.key) ? 'checked' : ''} style="display:none" /><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="grow sm">${escape(t.text)}${t.required ? ' *' : ''}</span></label>`).join('');
+      mountUndertakingVideo(registration, u.video);
+    } catch (e) {
+      document.getElementById('u-video').innerHTML = `<span style="padding:12px">${escape(e.message)}</span>`;
+      document.getElementById('u-state').textContent = 'The video could not be loaded. Reload the page.';
+    }
     on('u-save', async () => {
       const msg = document.getElementById('u-msg');
       const accepted = [...document.querySelectorAll('#u-terms input[type=checkbox]:checked')].map((c) => c.value);
@@ -1116,23 +1329,24 @@ async function renderJoin(selectedCourses = []) {
   }
 
   if (registration.status === 'admitted') {
-    try {
-      const data = await call('/v1/me/batches');
-      const rows = data.batches || [];
-      document.getElementById('b-list').innerHTML = rows.length
-        ? rows.map((b) => `<label class="opt"><input type="radio" name="batch" value="${escape(b.batch_id)}" data-course="${escape(b.course?.id || '')}" style="display:none" /><span class="k"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg></span><span class="grow"><b>${escape(b.course?.name || 'Course')} · ${escape(b.start_date ? dayText(b.start_date) : 'Batch')}</b><span class="cap" style="display:block">${escape((b.days_of_week || []).join(', '))} · ${escape([b.start_time, b.end_time].filter(Boolean).join('–'))}</span></span></label>`).join('')
-        : '<p class="p sm muted">No batch is open for your course right now. Call the centre.</p>';
-      const first = document.querySelector('#b-list input[name=batch]');
-      if (first) first.checked = true;
-    } catch (e) { document.getElementById('b-list').textContent = e.message; }
     on('b-confirm', async () => {
       const msg = document.getElementById('b-msg');
+      const button = document.getElementById('b-confirm');
       const pick = document.querySelector('#b-list input[name=batch]:checked');
       if (!pick) { msg.textContent = 'Pick a batch first.'; return; }
+      const label = pick.closest('label')?.querySelector('b')?.textContent || 'Your batch';
+      button.disabled = true;
+      msg.textContent = '';
       try {
         const out = await call('/v1/me/batch-choices', { method: 'POST', body: { batch_id: pick.value, course_id: pick.dataset.course } });
-        msg.textContent = out.state === 'recorded_dry_run' ? 'Batch recorded (joining trial — the centre confirms the seat).' : 'Batch confirmed.';
-      } catch (e) { msg.textContent = e.message; }
+        // Drawn again: a course with its batch leaves the list, another course's batches stay to be chosen.
+        await renderJoin([], { text: out.state === 'recorded_dry_run' ? `${label}: recorded. The centre confirms the seat.` : `${label}: confirmed.` });
+      } catch (e) {
+        // A batch that filled up, or a course already chosen elsewhere: the list is read again.
+        if (['BATCH_FULL', 'ALREADY_CHOSEN'].includes(e.code)) { await renderJoin([], { text: e.message, bad: true }); return; }
+        button.disabled = false;
+        msg.textContent = e.message;
+      }
     });
   }
 }
@@ -1435,6 +1649,7 @@ function startHeartbeat(session, readPosition, pause) {
 }
 
 function stopPlayback(end = true) {
+  stopUndertaking();
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
   if (playbackTimer) { clearInterval(playbackTimer); playbackTimer = null; }
   const sessionId = playbackSession?.session_id;
@@ -1502,6 +1717,8 @@ async function go(name) {
   if (!['home', 'timetable', 'learn', 'fees', 'community', 'rewards', 'complaints', 'profile', 'join', 'jobs'].includes(name)) name = 'home';
   if (needsFirstSteps() && name !== 'profile') return renderFirstSteps(() => go(name));
   stopPlayback();
+  // Home and Join read where joining stands themselves; any other first screen reads it once for the menu.
+  if (joinState === undefined && !['home', 'join'].includes(name)) await readJoinState({ fresh: false });
   current = name;
   location.hash = name === 'home' ? '' : name;
   const routes = {
