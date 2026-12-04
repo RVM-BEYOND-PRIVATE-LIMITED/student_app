@@ -22,6 +22,7 @@ import '../../widgets/student_cards.dart';
 import '../auth/bloc/auth_bloc.dart';
 import 'bloc/home_bloc.dart';
 import '../modules/more_tab.dart';
+import '../modules/student_feedback.dart';
 import 'home_copy.dart';
 import 'home_pack.dart';
 import 'home_parts.dart';
@@ -170,6 +171,9 @@ class _HomeExtrasBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final extras = context.watch<LoadBloc<HomeExtras>>().state.data;
     if (extras == null) return const SizedBox.shrink();
+    void refresh() =>
+        context.read<LoadBloc<HomeExtras>>().add(const LoadRefreshed());
+    final feedback = extras.feedback;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -178,6 +182,15 @@ class _HomeExtrasBody extends StatelessWidget {
         const HomeSection(child: BadaBhaiCard()),
         if (extras.quiz != null)
           HomeSection(child: HomeQuizCard(quiz: extras.quiz)),
+        if ((extras.continueWatching?['videos'] as List?)?.isNotEmpty == true ||
+            (extras.videos?['videos'] as List?)?.isNotEmpty == true)
+          HomeSection(
+            child: HomeVideosCard(extras: extras, onPlayed: refresh),
+          ),
+        if ((feedback?['targets'] as List?)?.isNotEmpty == true)
+          HomeSection(
+            child: HomeFeedbackCard(feedback: feedback!, onClosed: refresh),
+          ),
         const HomeSection(child: HomeTileGrid()),
         if (extras.communityPost != null)
           HomeSection(

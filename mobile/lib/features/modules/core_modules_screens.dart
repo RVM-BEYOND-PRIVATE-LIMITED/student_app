@@ -32,6 +32,7 @@ import '../../widgets/student_list.dart';
 import '../../widgets/student_page.dart';
 import '../../widgets/student_reveal.dart';
 import 'api_list_screen.dart';
+import 'attendance_parts.dart';
 import 'module_dialog.dart';
 
 // The module screens' rvm-ds@1 template pass (#102): the dark app bar, the
@@ -89,6 +90,7 @@ class _FeesScreenState extends State<FeesScreen> {
     var accepted = false;
     final ok = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => ModuleDialog(
           title: tr(context, 'Before you pay', 'भुगतान से पहले'),
@@ -117,7 +119,40 @@ class _FeesScreenState extends State<FeesScreen> {
     'भुगतान अभी खुला नहीं है। आपका सेंटर इसकी पुष्टि करेगा।',
   );
 
-  Future<void> _pay(Map<String, dynamic> row) async {
+  /// Pays one instalment of the plan: its balance and every earlier one
+  /// still due, so a later instalment can be paid early.
+  Future<void> _pay(Map<String, dynamic> row) =>
+      _startPayment({'purpose': 'instalment', 'due_date': row['due_date']});
+
+  /// Pay another amount (contract 0.43.0): any whole rupee amount from ₹1 up
+  /// to all that is still due, asked for in a dialog first.
+  Future<void> _payAnother(int duePaise) async {
+    if (_paying || duePaise < 100) return;
+    int? chosen;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => ModuleDialog(
+          title: tr(context, 'Pay another amount', 'कोई और राशि दें'),
+          cancel: tr(context, 'Cancel', 'रद्द'),
+          confirm: tr(context, 'Continue', 'आगे बढ़ें'),
+          canConfirm: chosen != null,
+          children: [
+            FeeAmountField(
+              duePaise: duePaise,
+              onChanged: (paise) => setDialog(() => chosen = paise),
+            ),
+          ],
+        ),
+      ),
+    );
+    final paise = chosen;
+    if (ok != true || paise == null || !mounted) return;
+    await _startPayment({'purpose': 'balance', 'amount_paise': paise});
+  }
+
+  Future<void> _startPayment(Map<String, dynamic> what) async {
     if (_paying) return;
     setState(() => _paying = true);
     try {
@@ -139,8 +174,7 @@ class _FeesScreenState extends State<FeesScreen> {
       if (!mounted) return;
       final (orderData, failure) = await api
           .tryPostJson('/v1/me/payment-orders', {
-            'purpose': 'instalment',
-            'due_date': row['due_date'],
+            ...what,
             'accept_non_refundable': true,
             'text_version': terms.version,
           });
@@ -309,6 +343,10 @@ class _FeesScreenState extends State<FeesScreen> {
         : tr(context, 'Instalment ${i + 1}', 'किस्त ${i + 1}');
     final titles = [for (var i = 0; i < plan.length; i++) rowTitle(i)];
     final lines = [for (final row in plan) dueLine(row)];
+    final duePaise = (fees['due_paise'] as num?)?.toInt() ?? 0;
+    final unpaid = plan.any(
+      (row) => ((row['balance_due_paise'] as num?)?.toInt() ?? 0) > 0,
+    );
     return RefreshIndicator(
       onRefresh: () async {
         _reload();
@@ -390,6 +428,28 @@ class _FeesScreenState extends State<FeesScreen> {
                     ],
                   ),
                 ],
+                if (duePaise >= 100 && unpaid) ...[
+                  const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+                  OutlinedButton(
+                    key: const ValueKey('fees-pay-another'),
+                    onPressed: _paying ? null : () => _payAnother(duePaise),
+                    style: StudentButtonStyles.outline(
+                      context,
+                      size: StudentButtonSize.md,
+                    ),
+                    child: Text(
+                      tr(context, 'Pay another amount', 'कोई और राशि दें'),
+                    ),
+                  ),
+                ],
+                if (_followUpsOf(fees) case final followUps?) ...[
+                  const SizedBox(height: StudentPageBody.gap),
+                  StudentSectionTitle(
+                    tr(context, 'Follow-ups from RVM', 'RVM के फ़ॉलो-अप'),
+                  ),
+                  const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+                  FeeFollowUpsPart(followUps: followUps),
+                ],
                 const SizedBox(height: StudentPageBody.gap),
                 StudentSectionTitle(tr(context, 'Receipts', 'रसीदें')),
                 const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
@@ -465,6 +525,178 @@ class _FeesScreenState extends State<FeesScreen> {
       );
     },
   );
+}
+
+/// The amount for Pay another amount: whole rupees from ₹1 up to all that is
+/// still due. Reports the amount in paise while it is valid, null otherwise,
+/// and says why when it is not.
+class FeeAmountField extends StatefulWidget {
+  const FeeAmountField({
+    super.key,
+    required this.duePaise,
+    required this.onChanged,
+  });
+
+  final int duePaise;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  State<FeeAmountField> createState() => _FeeAmountFieldState();
+}
+
+class _FeeAmountFieldState extends State<FeeAmountField> {
+  final _amount = TextEditingController();
+  bool _wrong = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  int? _paiseOf(String text) {
+    final rupees = int.tryParse(text.trim());
+    if (rupees == null || rupees < 1) return null;
+    final paise = rupees * 100;
+    return paise <= widget.duePaise ? paise : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final most = MoneyText.fromPaise(widget.duePaise ~/ 100 * 100);
+    return StudentField(
+      label: tr(
+        context,
+        'Amount in rupees, ₹1 to $most',
+        'राशि रुपये में, ₹1 से $most तक',
+      ),
+      child: TextField(
+        key: const ValueKey('fees-another-amount'),
+        controller: _amount,
+        keyboardType: TextInputType.number,
+        autofocus: true,
+        decoration: InputDecoration(
+          prefixText: '₹ ',
+          errorText: _wrong
+              ? tr(
+                  context,
+                  'Enter a whole amount from ₹1 to $most.',
+                  '₹1 से $most तक पूरी राशि लिखें।',
+                )
+              : null,
+        ),
+        onChanged: (text) {
+          final paise = _paiseOf(text);
+          setState(() => _wrong = text.trim().isNotEmpty && paise == null);
+          widget.onChanged(paise);
+        },
+      ),
+    );
+  }
+}
+
+/// `follow_ups` from `GET /v1/me/fees` (contract 0.47.0) when RVM followed
+/// the fees up at least once; null otherwise, and before migration 196.
+Map<String, dynamic>? _followUpsOf(Map<String, dynamic> fees) {
+  final followUps = fees['follow_ups'];
+  if (followUps is! Map<String, dynamic>) return null;
+  return ((followUps['count'] as num?)?.toInt() ?? 0) > 0 ? followUps : null;
+}
+
+/// RVM's follow-ups on the fees: how many, how many were answered and the
+/// last date, then each one (its date, how RVM reached out, and whether it
+/// was answered), newest first. Never the staff's notes or names (the
+/// server does not send them).
+class FeeFollowUpsPart extends StatefulWidget {
+  const FeeFollowUpsPart({super.key, required this.followUps});
+
+  final Map<String, dynamic> followUps;
+
+  @override
+  State<FeeFollowUpsPart> createState() => _FeeFollowUpsPartState();
+}
+
+class _FeeFollowUpsPartState extends State<FeeFollowUpsPart> {
+  /// The rows shown before Show all.
+  static const _first = 5;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final followUps = widget.followUps;
+    final count = (followUps['count'] as num?)?.toInt() ?? 0;
+    final answered = (followUps['answered'] as num?)?.toInt() ?? 0;
+    final last = dateText(followUps['last_date']?.toString());
+    final items = (followUps['items'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final shown = _all ? items : items.take(_first).toList();
+    String channel(Object? value) => switch ('$value') {
+      'whatsapp' => tr(context, 'WhatsApp', 'व्हाट्सऐप'),
+      'message' => tr(context, 'Message', 'मैसेज'),
+      'visit' => tr(context, 'At the centre', 'सेंटर पर'),
+      _ => tr(context, 'Call', 'कॉल'),
+    };
+    Widget outcome(Object? value) => switch ('$value') {
+      'answered' => StudentPill(
+        label: tr(context, 'Answered', 'जवाब मिला'),
+        tone: StudentPillTone.good,
+      ),
+      'not_answered' => StudentPill(
+        label: tr(context, 'Not answered', 'जवाब नहीं मिला'),
+        tone: StudentPillTone.bad,
+      ),
+      _ => StudentPill(label: tr(context, 'Reached out', 'संपर्क किया')),
+    };
+    final dates = [for (final item in shown) dateText('${item['date']}')];
+    final channels = [for (final item in shown) channel(item['channel'])];
+    return StudentStack(
+      children: [
+        StudentCard(
+          key: const ValueKey('fees-follow-ups-summary'),
+          child: WholeWordsText(
+            [
+              count == 1
+                  ? tr(context, '1 follow-up', '1 फ़ॉलो-अप')
+                  : tr(context, '$count follow-ups', '$count फ़ॉलो-अप'),
+              tr(context, '$answered answered', '$answered का जवाब मिला'),
+              if (last.isNotEmpty) tr(context, 'last on $last', 'आख़िरी $last'),
+            ].join(' · '),
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+        if (shown.isNotEmpty)
+          StudentListCard(
+            children: [
+              for (final (i, item) in shown.indexed)
+                StudentListRow(
+                  title: dates[i],
+                  lines: [channels[i]],
+                  pill: outcome(item['outcome']),
+                  showDivider: i < shown.length - 1,
+                  fitTitlesWith: dates,
+                  fitLinesWith: channels,
+                ),
+            ],
+          ),
+        if (items.length > _first && !_all)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const ValueKey('fees-follow-ups-all'),
+              onPressed: () => setState(() => _all = true),
+              child: Text(
+                tr(
+                  context,
+                  'Show all ${items.length}',
+                  'सभी ${items.length} देखें',
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// The pack's edge-to-edge dark fee block: what is paid against the course
@@ -729,16 +961,21 @@ class _AttendanceHero extends StatelessWidget {
     required this.percent,
     required this.present,
     required this.marked,
+    this.course = const <String, dynamic>{},
   });
 
   final int percent;
   final int present;
   final int marked;
 
+  /// The whole course so far (`course_to_date`, 0.47.0), or empty.
+  final Map<String, dynamic> course;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
+    final coursePercent = percentOf(course);
     return StudentCard(
       tint: palette.shell,
       child: Row(
@@ -781,9 +1018,25 @@ class _AttendanceHero extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 WholeWordsText(
-                  _attendanceTargetNote(context, percent),
+                  _attendanceTargetNote(context, coursePercent ?? percent),
                   style: text.bodySmall?.copyWith(color: palette.shellMuted),
                 ),
+                if (coursePercent != null) ...[
+                  const SizedBox(height: RvmSpacing.xs),
+                  WholeWordsText(
+                    tr(
+                      context,
+                      'Whole course so far: $coursePercent% '
+                          '(${course['present'] ?? 0} of '
+                          '${course['marked'] ?? 0})',
+                      'पूरा कोर्स अब तक: $coursePercent% '
+                          '(${course['marked'] ?? 0} में से '
+                          '${course['present'] ?? 0})',
+                    ),
+                    key: const ValueKey('attendance-course-to-date'),
+                    style: text.bodySmall?.copyWith(color: palette.onShell),
+                  ),
+                ],
               ],
             ),
           ),
@@ -793,108 +1046,69 @@ class _AttendanceHero extends StatelessWidget {
   }
 }
 
-class _AttendanceStrip extends StatelessWidget {
-  const _AttendanceStrip({required this.sessions});
-
-  final List<Map<String, dynamic>> sessions;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = context.palette;
-    Color fill(Map<String, dynamic> session) => switch ('${session['state']}') {
-      'present' => palette.secondary,
-      'absent' => palette.dangerSoft,
-      _ => palette.surface2,
-    };
-    Color ink(Map<String, dynamic> session) => switch ('${session['state']}') {
-      'present' => palette.onSecondary,
-      'absent' => palette.danger,
-      _ => palette.fg2,
-    };
-    return StudentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            tr(context, 'Session history', 'कक्षा इतिहास'),
-            style: text.titleSmall,
-          ),
-          const SizedBox(height: RvmSpacing.sm),
-          Wrap(
-            spacing: RvmSpacing.xs,
-            runSpacing: RvmSpacing.xs,
-            children: [
-              for (final session in sessions)
-                Container(
-                  width: 40,
-                  height: 40,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: fill(session),
-                    borderRadius: BorderRadius.circular(StudentRadii.md),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      _dayOf(session['date']),
-                      maxLines: 1,
-                      textScaler: TextScaler.noScaling,
-                      style: text.labelSmall?.copyWith(color: ink(session)),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: RvmSpacing.sm),
-          Text(
-            tr(
-              context,
-              'Black present · red absent · grey still to come',
-              'काला उपस्थित · लाल अनुपस्थित · धूसर आगे',
-            ),
-            style: text.bodySmall?.copyWith(color: palette.fg2),
-          ),
-        ],
-      ),
-    );
-  }
-
-  static String _dayOf(Object? iso) {
-    final parsed = DateTime.tryParse('${iso ?? ''}');
-    return parsed == null ? '' : '${parsed.day}';
-  }
-}
-
+/// Attendance a month at a time (contract 0.47.0, KP 4 Dec 2026): the month
+/// switcher held above the page, then the month's share and the whole
+/// course so far in the dark card, the batch chips when there are several,
+/// the month as a calendar (each day in its state; a day with a class shows
+/// its classes), each batch's card (faculty, courses, timing, where, its
+/// figures so far), the classes as rows with Ask, and the correction
+/// requests. One request a month, never more than the server's 62 days.
 class AttendanceScreen extends StatefulWidget {
-  const AttendanceScreen({super.key});
+  const AttendanceScreen({super.key, this.today});
+
+  /// Today's date in India; the phone's clock read in India time when null.
+  /// Tests set it.
+  final DateTime? today;
+
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
 }
 
 class _AttendanceScreenState extends State<AttendanceScreen> {
-  late Future<(Map<String, dynamic>?, Failure?)> _future = getIt<StudentApi>()
-      .tryGetJsonResult('/v1/me/attendance')
-      .observed();
+  late final DateTime _today = AttendanceMonths.day(
+    widget.today ?? IstTime.wallClock(DateTime.now()),
+  );
+  late DateTime _month = AttendanceMonths.first(_today);
+
+  /// The first month the course has classes in, once the server said.
+  DateTime? _firstMonth;
+
+  /// The batch the page shows, or every batch when null.
+  String? _batch;
+
+  /// The day picked on the calendar (yyyy-mm-dd), or every day when null.
+  String? _day;
+
+  late Future<(Map<String, dynamic>?, Failure?)> _future = _read();
   late Future<(Map<String, dynamic>?, Failure?)> _corrections =
+      _readCorrections();
+
+  Future<(Map<String, dynamic>?, Failure?)> _read() {
+    final (from, to) = AttendanceMonths.range(_month, _today);
+    return getIt<StudentApi>()
+        .tryGetJsonResult('/v1/me/attendance?from=$from&to=$to')
+        .observed();
+  }
+
+  Future<(Map<String, dynamic>?, Failure?)> _readCorrections() =>
       getIt<StudentApi>()
           .tryGetJsonResult('/v1/me/attendance-corrections')
           .observed();
 
   void _reload() => setState(() {
-    _future = getIt<StudentApi>()
-        .tryGetJsonResult('/v1/me/attendance')
-        .observed();
-    _corrections = getIt<StudentApi>()
-        .tryGetJsonResult('/v1/me/attendance-corrections')
-        .observed();
+    _future = _read();
+    _corrections = _readCorrections();
   });
 
   /// The correction requests alone, after their own read failed.
   void _reloadCorrections() => setState(() {
-    _corrections = getIt<StudentApi>()
-        .tryGetJsonResult('/v1/me/attendance-corrections')
-        .observed();
+    _corrections = _readCorrections();
+  });
+
+  void _moveMonth(int by) => setState(() {
+    _month = AttendanceMonths.shift(_month, by);
+    _day = null;
+    _future = _read();
   });
 
   Future<void> _askCorrection(Map<String, dynamic> session) async {
@@ -908,6 +1122,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     ];
     final ok = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialog) => ModuleDialog(
           title: tr(context, 'Ask for a correction', 'सुधार के लिए कहें'),
@@ -968,37 +1183,90 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final first = _firstMonth;
     return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Attendance', 'उपस्थिति'))),
-      body: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
-        future: _future,
-        builder: (context, snapshot) {
-          final (data, failure) = snapshot.data ?? (null, null);
-          final (String state, Widget shown) = switch (snapshot) {
-            _ when snapshot.connectionState == ConnectionState.waiting => (
-              'loading',
-              const SkeletonList(count: 4),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AttendanceMonthBar(
+            month: _month,
+            onPrevious:
+                (first != null && !_month.isAfter(first)) ||
+                    !_month.isAfter(AttendanceMonths.shift(_today, -36))
+                ? null
+                : () => _moveMonth(-1),
+            onNext: _month.isBefore(AttendanceMonths.first(_today))
+                ? () => _moveMonth(1)
+                : null,
+          ),
+          Expanded(
+            child: FutureBuilder<(Map<String, dynamic>?, Failure?)>(
+              future: _future,
+              builder: (context, snapshot) {
+                final (data, failure) = snapshot.data ?? (null, null);
+                final (String state, Widget shown) = switch (snapshot) {
+                  _ when snapshot.connectionState == ConnectionState.waiting =>
+                    ('loading', const SkeletonList(count: 4)),
+                  // 403 STAGE_REQUIRED / 404 NOT_FOUND are the normal
+                  // answers for a Visitor, not a crash.
+                  _ when failure != null => (
+                    'failure',
+                    StudentErrorState(failure: failure, onRetry: _reload),
+                  ),
+                  _ => (
+                    'attendance',
+                    _content(data ?? const <String, dynamic>{}),
+                  ),
+                };
+                return StudentReveal(stateKey: state, child: shown);
+              },
             ),
-            // 403 STAGE_REQUIRED / 404 NOT_FOUND are the normal answers
-            // for a Visitor, not a crash.
-            _ when failure != null => (
-              'failure',
-              StudentErrorState(failure: failure, onRetry: _reload),
-            ),
-            _ => ('attendance', _content(data ?? const <String, dynamic>{})),
-          };
-          return StudentReveal(stateKey: state, child: shown);
-        },
+          ),
+        ],
       ),
     );
   }
 
+  /// Notes the course's first month from `course_to_date` once it comes,
+  /// so the month bar stops there.
+  void _noteFirstMonth(Map<String, dynamic> course) {
+    final from = DateTime.tryParse('${course['from'] ?? ''}');
+    if (from == null) return;
+    final month = AttendanceMonths.first(from);
+    if (_firstMonth == month) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _firstMonth = month);
+    });
+  }
+
   Widget _content(Map<String, dynamic> json) {
-    final overall =
-        (json['overall'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
-    final sessions = (json['sessions'] as List<dynamic>? ?? const [])
+    final overall = asMap(json['overall']);
+    final course = asMap(json['course_to_date']);
+    _noteFirstMonth(course);
+    final batches = (json['batches'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();
+    final allSessions = (json['sessions'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final batch = batches.any((b) => '${b['batch_id']}' == _batch)
+        ? _batch
+        : null;
+    final inBatch = batch == null
+        ? allSessions
+        : allSessions.where((s) => '${s['batch_id']}' == batch).toList();
+    final sessions = _day == null
+        ? inBatch
+        : inBatch.where((s) => '${s['date']}' == _day).toList();
+    final shownBatches = [
+      for (final b in batches)
+        if ((batch == null || '${b['batch_id']}' == batch) && hasBatchFacts(b))
+          b,
+    ];
+    final summary = batch == null
+        ? overall
+        : batches.firstWhere((b) => '${b['batch_id']}' == batch);
     final dates = [
       for (final session in sessions) dateText(session['date']?.toString()),
     ];
@@ -1009,11 +1277,21 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       builder: (context, corrections) => StudentPageBody(
         children: [
           _AttendanceHero(
-            percent: (overall['percent'] as num?)?.toInt() ?? 0,
-            present: (overall['present'] as num?)?.toInt() ?? 0,
-            marked: (overall['marked'] as num?)?.toInt() ?? 0,
+            percent: (summary['percent'] as num?)?.toInt() ?? 0,
+            present: (summary['present'] as num?)?.toInt() ?? 0,
+            marked: (summary['marked'] as num?)?.toInt() ?? 0,
+            course: batch == null ? course : const <String, dynamic>{},
           ),
-          if (sessions.isNotEmpty) _AttendanceStrip(sessions: sessions),
+          if (batches.length > 1) _batchChips(batches, batch),
+          AttendanceCalendar(
+            month: _month,
+            today: _today,
+            sessions: inBatch,
+            selected: _day,
+            onDay: (day) => setState(() => _day = _day == day ? null : day),
+          ),
+          for (final b in shownBatches) AttendanceBatchCard(batch: b),
+          if (_day != null) _dayHeading(_day!),
           if (sessions.isNotEmpty)
             StudentListCard(
               children: [
@@ -1030,6 +1308,60 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       ),
     );
   }
+
+  /// One chip a batch, and All: the page then shows that batch's share,
+  /// days and classes.
+  Widget _batchChips(List<Map<String, dynamic>> batches, String? selected) {
+    String name(Map<String, dynamic> b) {
+      final value = '${b['batch_name'] ?? ''}'.trim();
+      return value.isEmpty ? tr(context, 'Batch', 'बैच') : value;
+    }
+
+    return Wrap(
+      key: const ValueKey('attendance-batch-chips'),
+      spacing: RvmSpacing.xs,
+      runSpacing: RvmSpacing.xs,
+      children: [
+        ChoiceChip(
+          label: Text(tr(context, 'All batches', 'सभी बैच')),
+          selected: selected == null,
+          onSelected: (_) => setState(() {
+            _batch = null;
+            _day = null;
+          }),
+        ),
+        for (final b in batches)
+          ChoiceChip(
+            label: Text(name(b)),
+            selected: selected == '${b['batch_id']}',
+            onSelected: (_) => setState(() {
+              _batch = '${b['batch_id']}';
+              _day = null;
+            }),
+          ),
+      ],
+    );
+  }
+
+  /// The picked day's heading, with All days to show the month again.
+  Widget _dayHeading(String day) => Row(
+    children: [
+      Expanded(
+        child: StudentSectionTitle(
+          tr(
+            context,
+            'Classes on ${dateText(day)}',
+            '${dateText(day)} की कक्षाएँ',
+          ),
+        ),
+      ),
+      TextButton(
+        key: const ValueKey('attendance-all-days'),
+        onPressed: () => setState(() => _day = null),
+        child: Text(tr(context, 'All days', 'सभी दिन')),
+      ),
+    ],
+  );
 
   /// One class: its date, its state as the pill (the contract's `state`:
   /// present, absent, not_marked or not_counted), and Ask at the end for a
@@ -1426,6 +1758,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
     String classTitle(Map<String, dynamic> item) =>
         '${dateText(item['date']?.toString())} · ${item['start_time'] ?? ''}–${item['end_time'] ?? ''}';
     List<String> classLines(Map<String, dynamic> item) => [
+      if ('${item['batch_name'] ?? ''}'.trim().isNotEmpty)
+        '${item['batch_name']}'.trim(),
       if (item['faculty_name'] != null) '${item['faculty_name']}',
       if (item['courses'] is List) (item['courses'] as List).join(', '),
     ];

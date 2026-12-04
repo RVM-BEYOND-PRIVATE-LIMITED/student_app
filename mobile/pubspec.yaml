@@ -3,7 +3,7 @@ description: >-
   RVM Student: the student app, one Flutter project for Android, in English and
   Hindi (student_app #1).
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.9.0
