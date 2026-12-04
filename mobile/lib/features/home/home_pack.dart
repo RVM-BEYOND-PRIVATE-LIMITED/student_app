@@ -13,6 +13,8 @@ import '../../theme/student_tokens.dart';
 import '../../widgets/fade_button.dart';
 import '../../widgets/headline_text.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_list.dart';
+import '../modules/video_player_screen.dart';
 import 'home_parts.dart';
 
 /// The data Home needs beyond today's class and attendance, each read from
@@ -27,6 +29,9 @@ class HomeExtras {
     this.communityGroupName,
     this.referral,
     this.coins,
+    this.videos,
+    this.continueWatching,
+    this.feedback,
     this.failures = const [],
   });
 
@@ -38,6 +43,14 @@ class HomeExtras {
   final String? communityGroupName;
   final Map<String, dynamic>? referral;
   final Map<String, dynamic>? coins;
+
+  /// `GET /v1/me/videos` and `GET /v1/me/videos/continue`: the recorded
+  /// videos, null while videos are not open.
+  final Map<String, dynamic>? videos;
+  final Map<String, dynamic>? continueWatching;
+
+  /// `GET /v1/me/feedback` (contract 0.47.0), null while it is switched off.
+  final Map<String, dynamic>? feedback;
   final List<Object> failures;
 
   bool get anyAvailable =>
@@ -94,6 +107,10 @@ Future<HomeExtras> loadHomeExtras(StudentApi api) async {
     return data;
   }
 
+  // Videos and feedback are read alongside the rest, not after it.
+  final videos = read('/v1/me/videos');
+  final continueWatching = read('/v1/me/videos/continue');
+  final feedback = read('/v1/me/feedback');
   final fees = await read('/v1/me/fees');
   final scores = await read('/v1/me/test-scores');
   final quiz = await read('/v1/quizzes/daily');
@@ -130,8 +147,125 @@ Future<HomeExtras> loadHomeExtras(StudentApi api) async {
     communityGroupName: groupName,
     referral: referral,
     coins: coins,
+    videos: await videos,
+    continueWatching: await continueWatching,
+    feedback: await feedback,
     failures: failures,
   );
+}
+
+/// The recorded videos on Home: the ones started and not finished first
+/// (Continue watching), else the first of the library (Your videos), at
+/// most three, with See all to the Videos list. Nothing shows while there
+/// are none (Learn says why).
+class HomeVideosCard extends StatelessWidget {
+  const HomeVideosCard({
+    super.key,
+    required this.extras,
+    this.onPlayed,
+  });
+
+  final HomeExtras extras;
+
+  /// Called when a video that was opened from here is closed.
+  final VoidCallback? onPlayed;
+
+  /// How many videos Home lists.
+  static const shown = 3;
+
+  static List<Map<String, dynamic>> _list(Map<String, dynamic>? json) =>
+      (json?['videos'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final started = _list(extras.continueWatching);
+    final library = _list(extras.videos);
+    final resuming = started.isNotEmpty;
+    final videos = (resuming ? started : library).take(shown).toList();
+    if (videos.isEmpty) return const SizedBox.shrink();
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    String minutes(Object? seconds) => seconds is num && seconds > 0
+        ? '${(seconds / 60).ceil()} ${tr(context, 'min', 'मिनट')}'
+        : '';
+    String line(Map<String, dynamic> video) {
+      final at = video['last_position_s'];
+      final locked = video['locked_reason'] != null;
+      return [
+        if ('${video['module_name'] ?? ''}'.isNotEmpty) '${video['module_name']}',
+        if (at is num && at > 0)
+          tr(
+            context,
+            'Stopped at ${minutes(at)}',
+            '${minutes(at)} पर रुके',
+          )
+        else if (minutes(video['duration_s']).isNotEmpty)
+          minutes(video['duration_s']),
+        if (locked) tr(context, 'Locked', 'बंद'),
+      ].join(' · ');
+    }
+
+    final titles = [for (final video in videos) '${video['title'] ?? ''}'];
+    final lines = [for (final video in videos) line(video)];
+    return Column(
+      key: const ValueKey('home-videos-card'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // See all goes under the title on a narrow phone or at large text.
+        HomeEndOrBelow(
+          main: Row(
+            children: [
+              Icon(
+                Icons.play_circle_outline_rounded,
+                size: StudentSizes.iconMd,
+                color: palette.fg1,
+              ),
+              const SizedBox(width: RvmSpacing.xs),
+              Expanded(
+                child: WholeWordsText(
+                  resuming
+                      ? tr(context, 'Continue watching', 'देखना जारी रखें')
+                      : tr(context, 'Your videos', 'आपके वीडियो'),
+                  style: text.titleSmall,
+                ),
+              ),
+            ],
+          ),
+          end: TextButton(
+            key: const ValueKey('home-videos-all'),
+            onPressed: () => context.push(Routes.learning),
+            child: Text(tr(context, 'See all', 'सभी देखें')),
+          ),
+        ),
+        const SizedBox(height: RvmSpacing.xs),
+        StudentListCard(
+          children: [
+            for (final (i, video) in videos.indexed)
+              StudentListRow(
+                key: ValueKey('home-video-${video['id']}'),
+                title: titles[i],
+                lines: [lines[i]],
+                onTap: () async {
+                  if (!await confirmCountedPlay(context, video)) return;
+                  if (!context.mounted) return;
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => VideoPlaybackScreen(video: video),
+                    ),
+                  );
+                  onPlayed?.call();
+                },
+                showDivider: i < videos.length - 1,
+                fitTitlesWith: titles,
+                fitLinesWith: lines,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// The "Next fee" card (Pack 03): the amount, when it is due, all that is

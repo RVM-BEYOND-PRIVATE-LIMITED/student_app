@@ -45,8 +45,15 @@ class _LearnTabState extends State<LearnTab> {
     final api = getIt<StudentApi>();
     Future<Map<String, dynamic>?> read(String path) async =>
         (await api.tryGetJsonResult(path)).$1;
+    Failure? videosFailure;
+    Future<Map<String, dynamic>?> readVideos() async {
+      final (data, failure) = await api.tryGetJsonResult('/v1/me/videos');
+      videosFailure = failure;
+      return data;
+    }
+
     final values = await Future.wait([
-      read('/v1/me/videos'),
+      readVideos(),
       read('/v1/me/test-scores'),
       read('/v1/interview-packs'),
       read('/v1/quizzes/daily'),
@@ -54,6 +61,7 @@ class _LearnTabState extends State<LearnTab> {
     ]);
     return _LearnData(
       videos: values[0],
+      videosOff: videosFailure?.code == 'MODULE_OFF',
       scores: values[1],
       packs: values[2],
       daily: values[3],
@@ -254,7 +262,29 @@ class _LearnTabState extends State<LearnTab> {
                   'अपने सेंटर से कहें।',
             ),
           ),
-        ],
+        ] else
+          // Say why the list is empty, rather than leaving a blank tab.
+          StudentSectionEmpty(
+            key: const ValueKey('learn-videos-empty'),
+            icon: data.videosOff
+                ? Icons.lock_clock_rounded
+                : Icons.video_library_outlined,
+            message: data.videosOff
+                ? tr(
+                    context,
+                    'Videos are not open yet. Your centre opens them for '
+                        'your course.',
+                    'वीडियो अभी खुले नहीं हैं। आपका सेंटर आपके कोर्स के लिए '
+                        'इन्हें खोलता है।',
+                  )
+                : tr(
+                    context,
+                    'No videos yet. Your centre adds them as the course '
+                        'goes on.',
+                    'अभी कोई वीडियो नहीं। कोर्स के साथ आपका सेंटर इन्हें जोड़ता '
+                        'है।',
+                  ),
+          ),
       ],
     );
   }
@@ -402,6 +432,7 @@ class _LearnTabState extends State<LearnTab> {
 class _LearnData {
   const _LearnData({
     this.videos,
+    this.videosOff = false,
     this.scores,
     this.packs,
     this.daily,
@@ -409,6 +440,9 @@ class _LearnData {
   });
 
   final Map<String, dynamic>? videos;
+
+  /// `/v1/me/videos` answered 503 `MODULE_OFF`: videos are not open yet.
+  final bool videosOff;
   final Map<String, dynamic>? scores;
   final Map<String, dynamic>? packs;
   final Map<String, dynamic>? daily;

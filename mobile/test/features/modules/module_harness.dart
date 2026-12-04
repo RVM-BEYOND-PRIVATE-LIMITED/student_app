@@ -42,8 +42,13 @@ class ModuleApi extends StudentApi {
   /// look.
   bool lengthenTexts = false;
 
-  /// How many times [path] was read.
-  int readsOf(String path) => reads.where((read) => read == path).length;
+  /// How many times [path] was read, with or without a query (Attendance
+  /// asks for a month: `/v1/me/attendance?from=...&to=...`).
+  int readsOf(String path) => reads
+      .where((read) => read == path || _withoutQuery(read) == path)
+      .length;
+
+  static String _withoutQuery(String path) => path.split('?').first;
 
   /// The bodies written to [path], in order.
   List<Object?> bodiesTo(String path) => [
@@ -65,7 +70,9 @@ class ModuleApi extends StudentApi {
     String path,
   ) async {
     reads.add(path);
-    final (body, failure) = await _answer(replies[path]);
+    final (body, failure) = await _answer(
+      replies[path] ?? replies[_withoutQuery(path)],
+    );
     if (!lengthenTexts || body == null) return (body, failure);
     return (lengthenServerTexts(body), failure);
   }
