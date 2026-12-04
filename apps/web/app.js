@@ -253,30 +253,260 @@ function sentLine(challenge, phone, again = false) {
   return `${again ? 'Code sent again' : 'Code sent'} by ${by}${to}.${fallback}`;
 }
 
-function signIn() {
-  stopPlayback();
-  status.textContent = 'Not signed in';
-  view(`<section class="w-app"><main class="w-main" data-region="main" style="padding:0"><div class="wsign">
-    <div class="l">${LOGO.replace('width="84" height="20.9"', 'width="120" height="29.9"')}
+// ── Passwords (Student API 0.46.0, KP 4 Dec 2026) ─────────────────────────
+// A student signs in with the phone number or a username and a password, so the SMS code is needed only the first
+// time, on a new phone, and to reset a forgotten password. After the first code the student must make a password
+// (`Me.sign_in.needs_password`). Fingerprint or face sign-in is a passkey kept by this browser's phone or computer.
+let config = null; // /v1/config, read in start()
+const passwordOn = () => Boolean(config?.password_sign_in);
+const passkeyOn = () => Boolean(config?.passkey_sign_in) && typeof window.PublicKeyCredential === 'function' && Boolean(navigator.credentials);
+const installId = () => localStorage.getItem('student.install') || (localStorage.setItem('student.install', key()), localStorage.getItem('student.install'));
+const needsPassword = () => Boolean(account?.sign_in?.needs_password);
+const EYE = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+const FINGERPRINT = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v3a8 8 0 0 1-1.2 4.2M8.5 8.8A4 4 0 0 1 16 11v1.5M8 11v2a12 12 0 0 1-.8 4.3M17.9 15a16 16 0 0 1-.9 4M5.3 6.2A8 8 0 0 1 20 11v1M4 11a8 8 0 0 1 .5-2.8M4.6 15.5A12 12 0 0 0 4 13"></path></svg>';
+function passwordField(id, label, autocomplete) {
+  return `<label class="field"><span>${escape(label)}</span><span class="fieldrow"><input id="${id}" class="input" type="password" autocomplete="${autocomplete}" maxlength="64" /><button type="button" class="iconbtn pw-eye" data-eye="${id}" aria-label="Show the password" aria-pressed="false">${EYE}</button></span></label>`;
+}
+function wireEyes() {
+  document.querySelectorAll('[data-eye]').forEach((b) => {
+    b.onclick = () => {
+      const input = document.getElementById(b.dataset.eye);
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.setAttribute('aria-pressed', String(show));
+      b.setAttribute('aria-label', show ? 'Hide the password' : 'Show the password');
+    };
+  });
+}
+
+// WebAuthn's options and answers travel as JSON with base64url bytes. Newer browsers convert them themselves.
+const fromB64u = (s) => { const b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(String(s).length / 4) * 4, '=')); return Uint8Array.from(b, (c) => c.charCodeAt(0)).buffer; };
+const toB64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function requestOptions(o) {
+  if (PublicKeyCredential.parseRequestOptionsFromJSON) return PublicKeyCredential.parseRequestOptionsFromJSON(o);
+  return { ...o, challenge: fromB64u(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: fromB64u(c.id) })) };
+}
+function creationOptions(o) {
+  if (PublicKeyCredential.parseCreationOptionsFromJSON) return PublicKeyCredential.parseCreationOptionsFromJSON(o);
+  return {
+    ...o, challenge: fromB64u(o.challenge), user: { ...o.user, id: fromB64u(o.user.id) },
+    excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: fromB64u(c.id) })),
+  };
+}
+function credentialJson(c) {
+  if (typeof c.toJSON === 'function') return c.toJSON();
+  const r = c.response;
+  const response = { clientDataJSON: toB64u(r.clientDataJSON) };
+  if (r.attestationObject) {
+    response.attestationObject = toB64u(r.attestationObject);
+    response.transports = typeof r.getTransports === 'function' ? r.getTransports() : [];
+  } else {
+    response.authenticatorData = toB64u(r.authenticatorData);
+    response.signature = toB64u(r.signature);
+    if (r.userHandle) response.userHandle = toB64u(r.userHandle);
+  }
+  return { id: c.id, rawId: toB64u(c.rawId), type: c.type, response, clientExtensionResults: c.getClientExtensionResults ? c.getClientExtensionResults() : {}, authenticatorAttachment: c.authenticatorAttachment || undefined };
+}
+/** The browser's own words when the student cancels or the device has no fingerprint or face. */
+function passkeyMessage(e, fallback) {
+  if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') return 'Cancelled. Try again, or use your password.';
+  if (e?.name === 'InvalidStateError') return 'Fingerprint or face sign-in is already on for this device.';
+  if (e?.name === 'NotSupportedError' || e?.name === 'SecurityError') return 'This browser cannot use fingerprint or face sign-in here.';
+  return e?.message || fallback;
+}
+async function platformPasskeyReady() {
+  if (!passkeyOn()) return false;
+  try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; }
+}
+
+function signInLeft() {
+  return `<div class="l">${LOGO.replace('width="84" height="20.9"', 'width="120" height="29.9"')}
       <h1 class="display" style="font-size:44px;line-height:48px">Your classes, fees and videos. On any phone.</h1>
       <p class="p muted">Use the number you gave at admission. The same number works in the Android app and for jobs.</p>
       ${signInVideo()}
-    </div>
+    </div>`;
+}
+
+/** The sign-in screen: the password by default when it is on, otherwise (or when asked) the SMS code. */
+function signIn(opts = {}) {
+  if (opts.mode !== 'code' && passwordOn()) return passwordSignIn(opts);
+  return codeSignIn(opts);
+}
+
+function passwordSignIn(opts = {}) {
+  stopPlayback();
+  status.textContent = 'Not signed in';
+  view(`<section class="w-app"><main class="w-main" data-region="main" style="padding:0"><div class="wsign">
+    ${signInLeft()}
     <div class="r">
       <h2 class="h2">Sign in</h2>
-      <label class="field"><span>Mobile number</span><input id="phone" class="input" inputmode="numeric" autocomplete="tel" placeholder="10-digit number" /></label>
-      <button id="send" class="btn btn-primary btn-xl btn-block"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Send code by ${CODE_CHANNEL}</span></button>
-      <p class="cap" id="sent-line" aria-live="polite">We send a six-digit code by ${CODE_CHANNEL} to this number.</p>
-      <div class="card note"><p class="p sm">New here? Sign in with your number, then choose Join a course.</p></div>
-      <div id="code-box" class="stack" hidden>
-        <label class="field"><span>Six-digit code</span><input id="code" class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="font-family:var(--font-mono);font-size:22px;font-weight:700;letter-spacing:.4em;text-align:center" /></label>
-        <button id="verify" class="btn btn-primary btn-xl btn-block">Sign in</button>
-        <button id="resend" class="btn btn-text" hidden>Send again in 60s</button>
-      </div>
-      <p id="error" class="errline"></p>
+      <label class="field"><span>Mobile number or username</span><input id="login" class="input" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="10-digit number or username" value="${escape(opts.login || '')}" /></label>
+      ${passwordField('password', 'Password', 'current-password')}
+      <button id="pw-go" class="btn btn-primary btn-xl btn-block">Sign in</button>
+      ${passkeyOn() ? `<button id="pk-go" class="btn btn-outline btn-xl btn-block">${FINGERPRINT}<span>Sign in with fingerprint or face</span></button>` : ''}
+      <p id="error" class="errline" aria-live="polite"></p>
+      <div class="hstack wrap between"><button id="pw-forgot" class="btn btn-text">Forgot password?</button><button id="pw-code" class="btn btn-text">Sign in with an SMS code</button></div>
+      <div class="card note"><p class="p sm">New here, or never made a password? Sign in with an SMS code once; then you make a password.</p></div>
     </div>
   </div></main></section>`);
   document.getElementById('sv-box').onclick = playSignInVideo;
+  wireEyes();
+  const err = document.getElementById('error');
+  const loginBox = document.getElementById('login');
+  const phoneOf = () => { const d = loginBox.value.replace(/\D+/g, ''); return /^[6-9]\d{9}$/.test(d.slice(-10)) && !/[a-z]/i.test(loginBox.value) ? d.slice(-10) : ''; };
+  const goBtn = document.getElementById('pw-go');
+  const submit = async () => {
+    const login = loginBox.value.trim();
+    const password = document.getElementById('password').value;
+    if (!login || !password) { err.textContent = 'Enter your mobile number or username, and your password.'; return; }
+    goBtn.disabled = true;
+    err.textContent = '';
+    try {
+      const signed = await call('/v1/auth/password/sign-in', { method: 'POST', body: { login, password, device: { install_id: installId(), platform: 'web' } } });
+      accessToken = signed?.tokens?.access_token || null;
+      account = signed.account;
+      await afterSignIn();
+    } catch (e) {
+      goBtn.disabled = false;
+      err.textContent = e.message;
+      if (e.code === 'INVALID_LOGIN') document.getElementById('password').value = '';
+    }
+  };
+  goBtn.onclick = submit;
+  document.getElementById('password').onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+  document.getElementById('pw-forgot').onclick = () => codeSignIn({ forgot: true, phone: phoneOf() });
+  document.getElementById('pw-code').onclick = () => codeSignIn({ phone: phoneOf() });
+  const pk = document.getElementById('pk-go');
+  if (pk) pk.onclick = async () => {
+    pk.disabled = true;
+    err.textContent = '';
+    try {
+      const ch = await call('/v1/auth/passkey/options', { method: 'POST', body: {} });
+      const credential = await navigator.credentials.get({ publicKey: requestOptions(ch.options) });
+      const signed = await call('/v1/auth/passkey/sign-in', { method: 'POST', body: { challenge_id: ch.challenge_id, response: credentialJson(credential) } });
+      accessToken = signed?.tokens?.access_token || null;
+      account = signed.account;
+      await afterSignIn();
+    } catch (e) {
+      pk.disabled = false;
+      err.textContent = passkeyMessage(e, 'Fingerprint or face sign-in did not work. Use your password.');
+    }
+  };
+  (opts.login ? document.getElementById('password') : loginBox).focus();
+}
+
+/**
+ * Make the password: required after the first code (`required`), after "Forgot password?" (`forgot`, within 15
+ * minutes of the code sign-in no current password is asked), or from Settings (`change`). Then, in a browser with
+ * fingerprint or face, offer to turn it on.
+ */
+function renderSetPassword(mode, then = afterSignIn) {
+  stopPlayback();
+  const first = mode === 'required';
+  const change = mode === 'change' && account?.sign_in?.password_set;
+  const title = first ? 'Create your password' : mode === 'forgot' ? 'Choose a new password' : (change ? 'Change your password' : 'Create your password');
+  const lead = first
+    ? 'Next time, sign in with your number (or a username) and this password. No SMS code needed.'
+    : 'At least 8 characters. A few words you will remember work well.';
+  view(`<div class="w-app"><main class="w-main"><div class="card" style="max-width:560px;margin:0 auto"><div class="stack">
+    <h1 class="h2">${escape(title)}</h1>
+    <p class="p sm muted">${escape(lead)}</p>
+    ${change ? passwordField('pw-current', 'Current password', 'current-password') : ''}
+    ${passwordField('pw-new', 'New password', 'new-password')}
+    ${passwordField('pw-again', 'Type it again', 'new-password')}
+    <p class="cap">At least 8 characters. Not your phone number, and not a common one like 12345678.</p>
+    ${first ? `<label class="field"><span>Username (optional)</span><input id="pw-user" class="input" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="for example ravi.k" value="${escape(account?.sign_in?.username || '')}" /></label>
+    <p class="cap">4 to 20 letters, numbers, dots or underscores, starting with a letter. Your number always works too.</p>` : ''}
+    <button class="btn btn-primary btn-xl btn-block" id="pw-save">${first ? 'Save and continue' : 'Save password'}</button>
+    <p id="pw-msg" class="errline" aria-live="polite"></p>
+    ${mode === 'change' ? '<button class="btn btn-text" id="pw-back">Back to Settings</button>' : '<button class="btn btn-text" data-action="signout">Sign out</button>'}
+  </div></div></main></div>`);
+  wire();
+  wireEyes();
+  on('pw-back', () => go('profile'));
+  on('pw-save', async () => {
+    const msg = document.getElementById('pw-msg');
+    const button = document.getElementById('pw-save');
+    const password = document.getElementById('pw-new').value;
+    if (password !== document.getElementById('pw-again').value) { msg.textContent = 'The two passwords are not the same.'; return; }
+    if (password.length < 8) { msg.textContent = 'Use at least 8 characters.'; return; }
+    button.disabled = true;
+    msg.textContent = '';
+    try {
+      const username = document.getElementById('pw-user')?.value.trim();
+      if (first && username && username.toLowerCase() !== (account?.sign_in?.username || '')) {
+        await call('/v1/me/username', { method: 'PUT', body: { username } });
+      }
+      const body = { password };
+      const current = document.getElementById('pw-current')?.value;
+      if (change && current) body.current_password = current;
+      await call('/v1/me/password', { method: 'PUT', body });
+      account = { ...(account || {}), ...(await call('/v1/me')) };
+      if (mode !== 'change' && await platformPasskeyReady() && !(account?.sign_in?.passkeys > 0)) return offerPasskey(then);
+      await then();
+    } catch (e) {
+      button.disabled = false;
+      msg.textContent = e.message;
+    }
+  });
+  document.getElementById(change ? 'pw-current' : 'pw-new').focus();
+}
+
+/** Turn on fingerprint or face sign-in for this browser. Throws the browser's or the API's refusal. */
+async function addPasskey(currentPassword) {
+  const body = currentPassword ? { current_password: currentPassword } : {};
+  const ch = await call('/v1/me/passkeys/options', { method: 'POST', body });
+  const credential = await navigator.credentials.create({ publicKey: creationOptions(ch.options) });
+  const ua = navigator.userAgentData?.platform || (/Android/i.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone' : /Mac/i.test(navigator.userAgent) ? 'Mac' : /Windows/i.test(navigator.userAgent) ? 'Windows' : 'This device');
+  return call('/v1/me/passkeys', { method: 'POST', body: { challenge_id: ch.challenge_id, response: credentialJson(credential), label: `${ua} browser`.slice(0, 60) } });
+}
+
+function offerPasskey(then) {
+  view(`<div class="w-app"><main class="w-main"><div class="card" style="max-width:560px;margin:0 auto"><div class="stack">
+    <h1 class="h2">Sign in with your fingerprint or face?</h1>
+    <p class="p sm muted">On this phone or computer, sign in with your fingerprint, face or screen lock instead of typing your password. Turn it on only on your own device, never on a shared or centre computer.</p>
+    <button class="btn btn-primary btn-xl btn-block" id="pk-on">${FINGERPRINT}<span>Turn on</span></button>
+    <button class="btn btn-outline btn-md btn-block" id="pk-later">Not now</button>
+    <p id="pk-msg" class="errline" aria-live="polite"></p>
+  </div></div></main></div>`);
+  on('pk-later', () => then());
+  on('pk-on', async () => {
+    const button = document.getElementById('pk-on');
+    button.disabled = true;
+    try {
+      await addPasskey();
+      account = { ...(account || {}), ...(await call('/v1/me')) };
+      await then();
+    } catch (e) {
+      button.disabled = false;
+      document.getElementById('pk-msg').textContent = passkeyMessage(e, 'It could not be turned on. You can do it later in Settings.');
+    }
+  });
+}
+
+function codeSignIn(opts = {}) {
+  stopPlayback();
+  status.textContent = 'Not signed in';
+  view(`<section class="w-app"><main class="w-main" data-region="main" style="padding:0"><div class="wsign">
+    ${signInLeft()}
+    <div class="r">
+      <h2 class="h2">${opts.forgot ? 'Reset your password' : 'Sign in'}</h2>
+      ${opts.forgot ? '<p class="p sm muted">We send a code to your number. After you enter it, you choose a new password.</p>' : ''}
+      <label class="field"><span>Mobile number</span><input id="phone" class="input" inputmode="numeric" autocomplete="tel" placeholder="10-digit number" value="${escape(opts.phone || '')}" /></label>
+      <button id="send" class="btn btn-primary btn-xl btn-block"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg><span>Send code by ${CODE_CHANNEL}</span></button>
+      <p class="cap" id="sent-line" aria-live="polite">We send a six-digit code by ${CODE_CHANNEL} to this number.</p>
+      ${opts.forgot ? '' : '<div class="card note"><p class="p sm">New here? Sign in with your number, then choose Join a course.</p></div>'}
+      <div id="code-box" class="stack" hidden>
+        <label class="field"><span>Six-digit code</span><input id="code" class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="font-family:var(--font-mono);font-size:22px;font-weight:700;letter-spacing:.4em;text-align:center" /></label>
+        <button id="verify" class="btn btn-primary btn-xl btn-block">${opts.forgot ? 'Continue' : 'Sign in'}</button>
+        <button id="resend" class="btn btn-text" hidden>Send again in 60s</button>
+      </div>
+      <p id="error" class="errline"></p>
+      ${passwordOn() ? '<button id="to-password" class="btn btn-text">Sign in with your password</button>' : ''}
+    </div>
+  </div></main></section>`);
+  document.getElementById('sv-box').onclick = playSignInVideo;
+  on('to-password', () => passwordSignIn({ login: document.getElementById('phone').value.trim() }));
   const send = document.getElementById('send');
   let waitTimer = null;
   send.onclick = async () => {
@@ -320,10 +550,12 @@ function signIn() {
       const code = document.getElementById('code').value.trim();
       const signed = await call('/v1/auth/otp/verify', {
         method: 'POST',
-        body: { challenge_id: window._challenge, code, device: { install_id: localStorage.getItem('student.install') || (localStorage.setItem('student.install', key()), localStorage.getItem('student.install')), platform: 'web' } },
+        body: { challenge_id: window._challenge, code, device: { install_id: installId(), platform: 'web' } },
       });
       accessToken = signed?.tokens?.access_token || signed?.access_token || null;
       account = signed.account;
+      // "Forgot password?": the code sign-in is the proof; the new password needs no old one for 15 minutes.
+      if (opts.forgot && account?.sign_in) return renderSetPassword('forgot');
       await afterSignIn();
     } catch (e) {
       document.getElementById('error').textContent = e.message;
@@ -336,6 +568,8 @@ function signIn() {
 async function afterSignIn() {
   status.textContent = account?.phone_masked || 'Signed in';
   await theme();
+  // KP: the password is required after the first code, before anything else.
+  if (needsPassword()) return renderSetPassword('required');
   if (needsFirstSteps()) return renderFirstSteps(afterSignIn);
   const intent = pendingIntent;
   pendingIntent = { go: null, courses: [] };
@@ -1971,8 +2205,72 @@ async function renderJobs() {
   window.location.assign(handoff.url);
 }
 // ── Profile / settings ───────────────────────────────────────────────────
+// The Sign-in card in Settings (0.46.0): username, password, and this browser's fingerprint or face sign-in.
+async function signInSettings() {
+  const si = account?.sign_in;
+  if (!si) return '';
+  const keys = passkeyOn() ? await safeCall('/v1/me/passkeys') : null;
+  const ready = keys?.available ? await platformPasskeyReady() : false;
+  const keyRows = (keys?.passkeys || []).map((k) => `<div class="kv"><span>Device</span><span class="grow sm strong">${escape(k.label || 'Fingerprint or face')}<br><span class="cap">Added ${escape(dayText(k.created_at))}${k.last_used_at ? `, last used ${escape(dayText(k.last_used_at))}` : ''}</span></span><button class="btn btn-text" data-passkey-off="${escape(k.id)}">Turn off</button></div>`).join('');
+  return `<h2 class="h3">Sign-in</h2>
+    <div class="card"><div class="stack">
+      <div class="kv"><span>Username</span><span class="grow sm strong">${escape(si.username || 'None. Your number works.')}</span></div>
+      <div class="fieldrow" id="un-row" hidden><input id="un-new" class="input" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="4 to 20 letters or numbers" value="${escape(si.username || '')}" /><button class="btn btn-primary btn-sm" id="un-save">Save</button></div>
+      <p class="cap" id="un-hint" hidden>Starts with a letter; letters, numbers, dots and underscores. Leave it empty to remove it.</p>
+      <div class="kv"><span>Password</span><span class="grow sm strong">${si.password_set ? 'Set' : 'Not set yet'}</span></div>
+      <div class="hstack wrap"><button class="btn btn-outline btn-sm" id="un-edit">${si.username ? 'Change username' : 'Choose a username'}</button><button class="btn btn-outline btn-sm" id="pw-change">${si.password_set ? 'Change password' : 'Create password'}</button></div>
+      ${keys?.available ? `${keyRows}${ready ? `<button class="btn btn-outline btn-sm" id="pk-add">${FINGERPRINT}<span>Turn on fingerprint or face here</span></button>
+      <div class="fieldrow" id="pk-pw-row" hidden><input id="pk-pw" class="input" type="password" autocomplete="current-password" placeholder="Your password" /><button class="btn btn-primary btn-sm" id="pk-pw-go">Continue</button></div>
+      <p class="cap">Only on your own phone or computer, never on a shared one.</p>` : (keyRows ? '' : '<p class="cap">This browser cannot use fingerprint or face sign-in.</p>')}` : ''}
+      <p id="si-msg" class="errline" aria-live="polite"></p>
+    </div></div>`;
+}
+
+function wireSignInSettings() {
+  const msg = document.getElementById('si-msg');
+  if (!msg) return;
+  on('pw-change', () => renderSetPassword('change', () => go('profile')));
+  on('un-edit', () => { document.getElementById('un-row').hidden = false; document.getElementById('un-hint').hidden = false; document.getElementById('un-new').focus(); });
+  on('un-save', async () => {
+    try {
+      await call('/v1/me/username', { method: 'PUT', body: { username: document.getElementById('un-new').value.trim() || null } });
+      account = { ...(account || {}), ...(await call('/v1/me')) };
+      renderProfile();
+    } catch (e) { msg.textContent = e.message; }
+  });
+  const turnOn = async (password) => {
+    msg.textContent = '';
+    try {
+      await addPasskey(password);
+      account = { ...(account || {}), ...(await call('/v1/me')) };
+      renderProfile();
+    } catch (e) {
+      if (e.code === 'CURRENT_PASSWORD_REQUIRED') {
+        document.getElementById('pk-pw-row').hidden = false;
+        document.getElementById('pk-pw').focus();
+        msg.textContent = 'Enter your password to turn it on.';
+        return;
+      }
+      msg.textContent = passkeyMessage(e, 'It could not be turned on. Try again.');
+    }
+  };
+  on('pk-add', () => turnOn());
+  on('pk-pw-go', () => turnOn(document.getElementById('pk-pw').value));
+  document.querySelectorAll('[data-passkey-off]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Turn off fingerprint or face sign-in on that device?')) return;
+      try {
+        await call(`/v1/me/passkeys/${encodeURIComponent(b.dataset.passkeyOff)}`, { method: 'DELETE' });
+        account = { ...(account || {}), ...(await call('/v1/me')) };
+        renderProfile();
+      } catch (e) { msg.textContent = e.message; }
+    };
+  });
+}
+
 async function renderProfile() {
   const [profile, preferences] = await Promise.all([safeCall('/v1/me/profile'), safeCall('/v1/me/preferences')]);
+  const signInCard = await signInSettings();
   const lang = account?.language || 'en';
   const theme = preferences?.theme || 'light';
   view(shell('Settings', '',
@@ -1990,6 +2288,7 @@ async function renderProfile() {
           <button class="btn ${lang === 'en' ? 'btn-primary' : 'btn-outline'} btn-md" data-lang="en">English</button>
           <button class="btn ${lang === 'hi' ? 'btn-primary' : 'btn-outline'} btn-md" data-lang="hi">हिन्दी</button>
         </div></div>
+        ${signInCard}
         <button class="btn btn-outline btn-md" data-action="signout">Sign out</button>
       </div>
       <aside class="w-panel">
@@ -1999,6 +2298,7 @@ async function renderProfile() {
       </aside>
     </div>`));
   wire();
+  wireSignInSettings();
   document.querySelectorAll('[data-lang]').forEach((b) => b.onclick = async () => { await call('/v1/me/language', { method: 'PUT', body: { language: b.dataset.lang } }); account = { ...(account || {}), language: b.dataset.lang }; renderProfile(); });
   document.querySelectorAll('[data-theme]').forEach((b) => b.onclick = async () => {
     const saved = await call('/v1/me/preferences', { method: 'PUT', body: { theme: b.dataset.theme } });
@@ -2009,6 +2309,7 @@ async function renderProfile() {
 // ── Router ───────────────────────────────────────────────────────────────
 async function go(name) {
   if (!['home', 'timetable', 'learn', 'fees', 'community', 'rewards', 'complaints', 'profile', 'join', 'jobs'].includes(name)) name = 'home';
+  if (needsPassword()) return renderSetPassword('required', () => go(name));
   if (needsFirstSteps() && name !== 'profile') return renderFirstSteps(() => go(name));
   stopPlayback();
   // Home and Join read where joining stands themselves; any other first screen reads it once for the menu.
@@ -2039,7 +2340,7 @@ function notOpen(title, message) {
 
 async function start() {
   try {
-    const config = await call('/v1/config');
+    config = await call('/v1/config');
     if (config?.maintenance?.active) {
       notOpen('Back soon', config.maintenance.message || 'The app is being updated. Please try again in a few minutes.');
       return;

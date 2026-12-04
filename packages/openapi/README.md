@@ -4,8 +4,8 @@
 against. It is a **copy**: the Student API is built in the backend repository, and the backend's
 contract is the source of truth. This copy never leads.
 
-**Status: 0.44.0 is published** (3 Dec 2026): the whole Stage 1A, Stage 3 and Stage 4 `/v1`
-surface. This copy adds recorded videos from Cloudflare R2 storage (0.44.0: a description and a
+**Status: 0.46.0 is published** (4 Dec 2026): the whole Stage 1A, Stage 3 and Stage 4 `/v1`
+surface. This copy adds password sign-in, the username and web passkeys (0.46.0), and recorded videos from Cloudflare R2 storage (0.44.0: a description and a
 picture on each video, a poster on the playback, and a `stream_url` that may be a time-limited
 storage link), the pilot phone change (0.43.1) and the Pack 03 web gaps (0.43.0, #832: any fee
 amount from Rs 1, qualification, ID document sides and community search). It also carries the
