@@ -16,6 +16,7 @@ let quizAnswers = {};
 let accessToken = null;
 let refreshPromise = null;
 let learnTab = 'videos';
+let helpTab = 'complaints';
 let timetableWeekOffset = 0;
 let scrollTarget = null;
 
@@ -290,6 +291,7 @@ function wire() {
     el.onclick = (event) => {
       event.preventDefault();
       if (el.dataset.screen === 'learn' && el.dataset.learnTab) learnTab = el.dataset.learnTab;
+      if (el.dataset.screen === 'complaints' && el.dataset.helpTab) helpTab = el.dataset.helpTab;
       if (el.dataset.scroll) scrollTarget = el.dataset.scroll;
       go(el.dataset.screen);
     };
@@ -763,11 +765,12 @@ async function theme() {
 
 // ── Home (web.student_home) ───────────────────────────────────────────────
 async function renderHome() {
-  const [me, today, fees, attendance, tests, quiz, notices, videos, coins, jobs, registration] = await Promise.all([
+  const [me, today, fees, attendance, tests, quiz, notices, videos, coins, jobs, registration, feedback] = await Promise.all([
     safeCall('/v1/me'), safeCall('/v1/me/today'), safeCall('/v1/me/fees'),
     safeCall('/v1/me/attendance'), safeCall('/v1/me/test-scores'),
     safeCall('/v1/quizzes/daily'), safeCall('/v1/me/announcements'), callOrError('/v1/me/videos'),
     safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'), safeCall('/v1/me/registrations'),
+    safeCall('/v1/me/feedback'),
   ]);
   if (current !== 'home') return; // left for another screen while this one loaded
   if (me) account = { ...(account || {}), ...me };
@@ -826,7 +829,7 @@ async function renderHome() {
     `<button type="button" class="chip" data-screen="rewards" data-scroll="coins"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v10M9.5 9.5c0-1 1-1.8 2.5-1.8s2.5.8 2.5 1.8-1 1.6-2.5 1.9-2.5.9-2.5 1.9 1 1.9 2.5 1.9 2.5-.8 2.5-1.9"></path></svg><span class="mono">${escape(coins?.balance ?? 0)} coins</span></button>${fullyPaid ? '<span class="pill good">Fully paid</span>' : ''}`,
     `    <section class="w-hero" data-region="summary">
       <div class="stats">
-        ${stat('Attendance', `${attendance?.overall?.percent ?? '—'}%`, 'timetable', null, 'attendance')}
+        ${stat('Attendance', `${attendance?.course_to_date?.percent ?? attendance?.overall?.percent ?? '—'}%`, 'timetable', null, 'attendance')}
         ${stat('Test score', `${tests?.overall_pct ?? '—'}`, 'learn', 'tests')}
         ${stat('Day streak', `${coins?.streak?.days ?? '—'}`, 'rewards', null, 'coins')}
       </div>
@@ -845,6 +848,7 @@ async function renderHome() {
           <span class="cap">${nf.overdue ? 'Overdue since' : 'Due'} ${escape(dayText(nf.date) || 'now')}${nf.amount < due ? ` · ${escape(money(due))} left in all` : ''}</span>
           <button class="btn btn-primary btn-md btn-block" data-screen="fees">Pay now</button>
         </div></div>` : ''}
+        ${feedbackNudge(feedback)}
         <button class="jobsbtn" data-action="jobs"><span class="ic"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11H4zM9 8V5h6v3"></path></svg></span><span class="grow"><b>Bada Bhai se miliye</b><small>${jobs?.allowed ? 'Jobs are open for you. Free for life.' : 'Opens when your full fee is paid'}</small></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></button>
         <h2 class="h3">Notices</h2>
         <div class="card tight">${noticeRows || '<p class="p sm muted" style="padding:8px">No notices.</p>'}</div>
@@ -877,9 +881,9 @@ async function renderTimetable(offset = 0) {
   endDate.setDate(endDate.getDate() + 6);
   const from = isoDay(startDate);
   const to = isoDay(endDate);
-  const [classes, online, practice, attendance] = await Promise.all([
+  const [classes, online, practice] = await Promise.all([
     safeCall(`/v1/me/timetable?from=${from}&to=${to}`), safeCall('/v1/me/online-classes'),
-    safeCall('/v1/me/practice-slots'), safeCall('/v1/me/attendance'),
+    safeCall('/v1/me/practice-slots'),
   ]);
   if (current !== 'timetable') return; // left for another screen while this one loaded
   const byKey = {};
@@ -908,7 +912,6 @@ async function renderTimetable(offset = 0) {
     return `<section class="w-col"><div class="w-colhead"><h2 class="h3">${label} ${d.getDate()}</h2><span class="mono muted">${iso === today ? 'today' : ''}</span></div><div class="card tight">${items || '<span class="cap muted">No class.</span>'}</div></section>`;
   }).join('');
   const practiceRows = (practice?.slots || []).map((p) => `<div class="row"><span class="grow"><span class="t">${escape(dayText(p.date))} · ${escape(timeRange(p.start_time, p.end_time))}</span><span class="s">${escape(p.lab_note || '')} · ${escape(p.branch?.name || '')}</span></span></div>`).join('');
-  const absent = Math.max(0, Number(attendance?.overall?.marked ?? 0) - Number(attendance?.overall?.present ?? 0));
 
   view(shell('This week',
     `<button class="btn btn-outline btn-sm" id="tt-prev"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Previous</span></button>
@@ -923,22 +926,13 @@ async function renderTimetable(offset = 0) {
     <div class="w-cols">${week}</div>
     <h2 class="h3" id="practice">Practice timings</h2>
     <div class="card tight">${practiceRows || '<p class="p sm muted">No practice slots this week.</p>'}</div>
-    <h2 class="h3" id="attendance">Attendance</h2>
-    <div class="card"><div class="mini"><div><b>${escape(attendance?.overall?.percent ?? 0)}%</b><span>Attendance</span></div><div><b>${escape(attendance?.overall?.present ?? 0)} of ${escape(attendance?.overall?.marked ?? 0)}</b><span>Sessions</span></div><div><b>${escape(absent)}</b><span>Absent</span></div></div>
-      <button class="btn btn-text" id="ask-fix"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"></path></svg><span>Ask to fix a session</span></button></div>`));
+    <div class="hstack between wrap" style="gap:8px;margin-top:8px"><h2 class="h3" id="attendance" style="margin:0">Attendance</h2><span class="cap muted">Day by day, batch by batch</span></div>
+    <div id="att-panel" class="att">${SKELETON_ATT}</div>`));
   wire();
   on('tt-prev', () => renderTimetable(timetableWeekOffset - 1));
   on('tt-next', () => renderTimetable(timetableWeekOffset + 1));
-  on('ask-fix', async () => {
-    const date = prompt('Which session? Enter the date (YYYY-MM-DD).');
-    if (!date) return;
-    const row = rows.find((c) => c.date === date) || rows.find((c) => c.date === today);
-    if (!row) { toast('No class on that date.', 'info'); return; }
-    const reason = prompt('Why should this session be fixed?');
-    if (!reason) return;
-    await call('/v1/me/attendance-corrections', { method: 'POST', body: { batch_id: row.batch_id, date: row.date, reason } });
-    toast('Request sent. The centre will answer it.');
-  });
+  wireAttendance();
+  loadAttendance();
   if (scrollTarget === 'attendance') {
     document.getElementById('attendance')?.scrollIntoView?.({ block: 'start' });
     scrollTarget = null;
@@ -948,6 +942,240 @@ async function renderTimetable(offset = 0) {
     scrollTarget = null;
   }
 }
+// ── Attendance, day by day (KP, 4 Dec 2026; contract 0.47.0) ──────────────
+// A month at a time (the API takes at most 62 days a request): each batch with its name, faculty, courses, timing
+// and branch, the course so far, a calendar coloured by each day's state, and the sessions. The chips and the
+// calendar's days redraw the panel at once; only a month change asks the server. Before migration 196 the batch
+// facts are absent and the cards show the figures alone.
+const SKELETON_ATT = '<div class="card"><div class="sk sk-line"></div><div class="sk sk-card"></div></div>';
+const ATT_DAY = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+const ATT_STATE = { present: 'Present', absent: 'Absent', not_marked: 'Not marked yet', not_counted: 'Not counted' };
+const ATT_FIX = { open: 'Fix asked', approved: 'Fixed', rejected: 'Fix not approved' };
+const ARROW_L = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg>';
+const ARROW_R = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg>';
+const att = { month: 0, batch: 'all', state: 'all', day: null, data: null, fixes: [], fixing: null };
+
+function attMonth(offset) {
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+  const today = isoDay(now);
+  const end = isoDay(last);
+  return {
+    first, last, today, end, from: isoDay(first), to: end < today ? end : today,
+    label: first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+  };
+}
+function attDays(days) {
+  const list = (days || []).map((d) => ATT_DAY[d]).filter(Boolean);
+  const joined = list.join();
+  if (list.length === 7) return 'Every day';
+  if (joined === 'Mon,Tue,Wed,Thu,Fri,Sat') return 'Mon–Sat';
+  if (joined === 'Mon,Tue,Wed,Thu,Fri') return 'Mon–Fri';
+  return list.join(', ');
+}
+function attFigures(list) {
+  const present = list.filter((s) => s.state === 'present').length;
+  const absent = list.filter((s) => s.state === 'absent').length;
+  const open = list.filter((s) => s.state === 'not_marked').length;
+  const marked = present + absent;
+  return { present, absent, open, marked, percent: marked ? Math.round((present / marked) * 1000) / 10 : null };
+}
+const attPct = (p) => (p === null || p === undefined ? '—' : `${p}%`);
+/** One state for a calendar day: an absence shows first, then a session not marked yet, then present. */
+function attDayState(list) {
+  for (const s of ['absent', 'not_marked', 'present', 'not_counted']) if (list.some((x) => x.state === s)) return s;
+  return 'none';
+}
+
+async function loadAttendance() {
+  const panel = document.getElementById('att-panel');
+  if (!panel) return;
+  const m = attMonth(att.month);
+  panel.classList.add('is-loading');
+  progress.start();
+  try {
+    const [data, fixes] = await Promise.all([
+      callOrError(`/v1/me/attendance?from=${m.from}&to=${m.to}`), safeCall('/v1/me/attendance-corrections'),
+    ]);
+    if (current !== 'timetable' || !panel.isConnected) return; // left for another screen while it loaded
+    att.data = data;
+    att.fixes = fixes?.requests || [];
+    if (att.day && (att.day < m.from || att.day > m.end)) att.day = null;
+    drawAttendance();
+  } finally {
+    progress.done();
+    panel.classList.remove('is-loading');
+  }
+}
+
+function drawAttendance() {
+  const panel = document.getElementById('att-panel');
+  if (!panel) return;
+  const m = attMonth(att.month);
+  const data = att.data;
+  const head = `<div class="hstack between wrap att-head">
+      <div class="hstack keep" style="gap:6px">
+        <button class="btn btn-outline btn-sm att-arrow" data-att="prev" aria-label="Previous month">${ARROW_L}</button>
+        <b class="att-month" aria-live="polite">${escape(m.label)}</b>
+        <button class="btn btn-outline btn-sm att-arrow" data-att="next" aria-label="Next month" ${att.month >= 0 ? 'disabled' : ''}>${ARROW_R}</button>
+      </div>
+      ${att.month < 0 ? '<button class="btn btn-text btn-sm" data-att="this">Back to this month</button>' : ''}
+    </div>`;
+  if (!data || data.error) {
+    panel.innerHTML = `${head}<div class="card"><p class="p sm muted">${data?.error === 'MODULE_OFF' ? 'Attendance is not open yet.' : 'Attendance could not load.'}</p><button class="btn btn-outline btn-sm" data-att="retry">Try again</button></div>`;
+    return;
+  }
+  const batches = data.batches || [];
+  const nameOf = (b) => b.batch_name || (b.courses || []).join(', ') || 'Your batch';
+  const names = new Map(batches.map((b) => [b.batch_id, nameOf(b)]));
+  if (att.batch !== 'all' && !names.has(att.batch)) att.batch = 'all';
+  const inBatch = (data.sessions || []).filter((s) => att.batch === 'all' || s.batch_id === att.batch);
+  const month = attFigures(inBatch);
+  const course = data.course_to_date;
+  const shown = inBatch.filter((s) => att.state === 'all' || s.state === att.state)
+    .sort((a, b) => b.date.localeCompare(a.date) || String(names.get(a.batch_id)).localeCompare(String(names.get(b.batch_id))));
+  const fixOf = (s) => att.fixes.find((f) => f.batch_id === s.batch_id && f.date === s.date);
+  const weekAgo = isoDay(new Date(Date.now() - 7 * 86400000));
+  const canFix = (s) => !fixOf(s) && s.date >= weekAgo && s.date <= m.today && s.state !== 'present';
+  const statePill = (s) => `<span class="pill ${s === 'present' ? 'ok' : s === 'absent' ? 'badp' : s === 'not_marked' ? 'warm' : ''}">${escape(ATT_STATE[s] || serverText(s))}</span>`;
+  const fixCell = (s) => {
+    const f = fixOf(s);
+    if (f) return `<span class="pill acc" title="${escape(f.note || '')}">${escape(ATT_FIX[f.status] || serverText(f.status))}</span>`;
+    return canFix(s) ? `<button class="btn btn-text btn-sm" data-att="fix" data-batch="${escape(s.batch_id)}" data-day="${escape(s.date)}">Ask to fix</button>` : '';
+  };
+
+  // The batches: what each one is, and how the student is doing in it.
+  const cards = batches.map((b) => {
+    const pct = b.to_date?.percent ?? b.percent;
+    const facts = [
+      (b.courses || []).length ? `<span class="s">${escape(b.courses.join(', '))}</span>` : '',
+      b.faculty_name ? `<span class="s">Faculty · <b>${escape(b.faculty_name)}</b></span>` : '',
+      b.start_time || (b.days || []).length ? `<span class="s">${escape([timeRange(b.start_time, b.end_time), attDays(b.days)].filter(Boolean).join(' · '))}</span>` : '',
+      b.branch_name || b.room || b.mode ? `<span class="s">${escape([b.branch_name, b.room, b.mode && b.mode !== 'offline' ? serverText(b.mode) : ''].filter(Boolean).join(' · '))}</span>` : '',
+      b.start_date ? `<span class="s">${b.end_date ? `${escape(dayText(b.start_date))} to ${escape(dayText(b.end_date))}` : `Started ${escape(dayText(b.start_date))}`}</span>` : '',
+    ].join('');
+    return `<button type="button" class="card att-batch ${att.batch === b.batch_id ? 'is-on' : ''}" data-att="batch" data-id="${escape(b.batch_id)}" aria-pressed="${att.batch === b.batch_id}">
+      <span class="hstack between" style="gap:8px"><b class="t">${escape(nameOf(b))}</b><span class="pill ${pct === null || pct === undefined ? '' : pct >= 75 ? 'ok' : 'warm'}">${escape(attPct(pct))}</span></span>
+      ${facts}
+      <span class="cap muted">${b.to_date ? `${escape(b.to_date.present)} of ${escape(b.to_date.marked)} since the start` : `${escape(b.present)} of ${escape(b.marked)} this month`}</span>
+    </button>`;
+  }).join('');
+
+  // The calendar, Monday first.
+  const lead = (m.first.getDay() + 6) % 7;
+  const cells = [];
+  for (let i = 0; i < lead; i += 1) cells.push('<span class="att-d blank" aria-hidden="true"></span>');
+  for (let d = 1; d <= m.last.getDate(); d += 1) {
+    const iso = isoDay(new Date(m.first.getFullYear(), m.first.getMonth(), d));
+    const list = inBatch.filter((s) => s.date === iso);
+    const st = attDayState(list);
+    const future = iso > m.today;
+    const label = `${dayText(iso)}: ${list.length ? (ATT_STATE[st] || st) : future ? 'later' : 'no class'}`;
+    cells.push(`<button type="button" class="att-d st-${st}${iso === m.today ? ' is-today' : ''}${iso === att.day ? ' is-on' : ''}" data-att="day" data-day="${iso}" aria-label="${escape(label)}" aria-pressed="${iso === att.day}"${future ? ' disabled' : ''}><span>${d}</span>${list.length > 1 ? `<i>${list.length}</i>` : ''}</button>`);
+  }
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => `<span class="wd">${w}</span>`).join('');
+
+  // The chosen day, with Ask to fix in place.
+  let dayCard = '';
+  if (att.day) {
+    const list = inBatch.filter((s) => s.date === att.day);
+    const rows = list.map((s) => {
+      const key = `${s.batch_id}|${s.date}`;
+      const b = batches.find((x) => x.batch_id === s.batch_id);
+      const form = att.fixing === key ? `<div class="stack att-fix" style="gap:8px;width:100%">
+          <label class="field"><span class="cap">What should the centre fix? (3 to 500 characters)</span><textarea id="att-reason" class="input area" rows="2" maxlength="500" placeholder="e.g. I was in class; my name was missed."></textarea></label>
+          <div class="hstack wrap keep" style="gap:8px"><button class="btn btn-primary btn-sm" data-att="fix-send" data-batch="${escape(s.batch_id)}" data-day="${escape(s.date)}">Send to the centre</button><button class="btn btn-outline btn-sm" data-att="fix-cancel">Cancel</button></div>
+          <p class="errline" id="att-fix-err"></p>
+        </div>` : '';
+      return `<div class="att-row"><span class="grow"><span class="t">${escape(names.get(s.batch_id) || 'Class')}</span><span class="s">${escape([b ? timeRange(b.start_time, b.end_time) : '', b?.faculty_name].filter(Boolean).join(' · '))}</span></span>${statePill(s.state)}${att.fixing === key ? '' : fixCell(s)}${form}</div>`;
+    }).join('');
+    dayCard = `<div class="card att-daycard" id="att-day">
+      <div class="hstack between" style="width:100%"><b>${escape(dayText(att.day))}</b><button class="btn btn-text btn-sm" data-att="day-close">Close</button></div>
+      ${rows || '<p class="p sm muted">No class on this day.</p>'}
+      ${list.some((s) => s.date < weekAgo && !fixOf(s) && s.state !== 'present') ? '<p class="cap muted">A fix can be asked for within 7 days of the class.</p>' : ''}
+    </div>`;
+  }
+
+  const count = (s) => inBatch.filter((x) => x.state === s).length;
+  const stateChip = (id, label, n) => `<button type="button" class="chip ${att.state === id ? 'is-on' : ''}" data-att="state" data-id="${id}" aria-pressed="${att.state === id}">${escape(label)}${n === undefined ? '' : ` <b>${escape(n)}</b>`}</button>`;
+  const batchChip = (id, label) => `<button type="button" class="chip ${att.batch === id ? 'is-on' : ''}" data-att="batch" data-id="${escape(id)}" aria-pressed="${att.batch === id}">${escape(label)}</button>`;
+  const tableRows = shown.map((s) => `<tr><td>${escape(dayText(s.date))}</td><td><span class="t">${escape(names.get(s.batch_id) || 'Class')}</span></td><td>${statePill(s.state)}</td><td>${fixCell(s)}</td></tr>`).join('');
+
+  panel.innerHTML = `${head}
+    <div class="card"><div class="mini att-mini">
+      <div><b>${escape(attPct(course?.percent))}</b><span>Course so far${course ? ` · ${escape(course.present)} of ${escape(course.marked)}` : ''}</span></div>
+      <div><b>${escape(attPct(month.percent))}</b><span>${escape(m.label.split(' ')[0])}</span></div>
+      <div><b>${escape(month.present)}</b><span>Present</span></div>
+      <div><b class="${month.absent ? 'bad' : ''}">${escape(month.absent)}</b><span>Absent</span></div>
+      <div><b>${escape(month.open)}</b><span>Not marked yet</span></div>
+    </div></div>
+    ${cards ? `<div class="att-batches">${cards}</div>` : '<div class="card"><p class="p sm muted">No batch in this month.</p></div>'}
+    ${batches.length > 1 ? `<div class="chips" role="group" aria-label="Batch">${batchChip('all', 'All batches')}${batches.map((b) => batchChip(b.batch_id, nameOf(b))).join('')}</div>` : ''}
+    <div class="att-split">
+      <div class="card att-cal">
+        <div class="att-grid">${weekdays}${cells.join('')}</div>
+        <div class="att-legend"><span><i class="st-present"></i>Present</span><span><i class="st-absent"></i>Absent</span><span><i class="st-not_marked"></i>Not marked yet</span><span><i class="st-not_counted"></i>Not counted</span></div>
+      </div>
+      <div class="stack" style="gap:12px">
+        ${dayCard || '<div class="card note"><p class="p sm">Tap a day to see its classes. A class marked wrong in the last 7 days can be sent to the centre to fix.</p></div>'}
+        <div class="chips" role="group" aria-label="Show">${stateChip('all', 'All')}${stateChip('present', 'Present', count('present'))}${stateChip('absent', 'Absent', count('absent'))}${stateChip('not_marked', 'Not marked', count('not_marked'))}</div>
+        <div class="w-scroll"><table class="w-table"><thead><tr><th>Date</th><th>Batch</th><th>State</th><th></th></tr></thead><tbody>${tableRows || '<tr><td colspan="4"><span class="cap muted">Nothing to show.</span></td></tr>'}</tbody></table></div>
+      </div>
+    </div>`;
+  if (att.fixing) document.getElementById('att-reason')?.focus();
+}
+
+/** One listener for the whole panel: it is drawn again on every choice, so its buttons are found by data-att. */
+function wireAttendance() {
+  const panel = document.getElementById('att-panel');
+  if (!panel || panel.dataset.wired) return;
+  panel.dataset.wired = '1';
+  panel.addEventListener('click', (event) => {
+    const el = event.target.closest('[data-att]');
+    if (!el || el.disabled || !panel.contains(el)) return;
+    event.preventDefault();
+    const what = el.dataset.att;
+    const moveMonth = (to) => {
+      att.month = to;
+      att.day = null;
+      att.fixing = null;
+      const label = panel.querySelector('.att-month');
+      if (label) label.textContent = attMonth(att.month).label; // the new month's name shows at once
+      loadAttendance();
+    };
+    if (what === 'prev') return moveMonth(att.month - 1);
+    if (what === 'next') return moveMonth(Math.min(0, att.month + 1));
+    if (what === 'this') return moveMonth(0);
+    if (what === 'retry') return loadAttendance();
+    if (what === 'batch') { att.batch = att.batch === el.dataset.id && el.classList.contains('att-batch') ? 'all' : el.dataset.id; return drawAttendance(); }
+    if (what === 'state') { att.state = el.dataset.id; return drawAttendance(); }
+    if (what === 'day') { att.day = att.day === el.dataset.day ? null : el.dataset.day; att.fixing = null; drawAttendance(); return document.getElementById('att-day')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }
+    if (what === 'day-close') { att.day = null; att.fixing = null; return drawAttendance(); }
+    if (what === 'fix') { att.day = el.dataset.day; att.fixing = `${el.dataset.batch}|${el.dataset.day}`; drawAttendance(); return document.getElementById('att-day')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }
+    if (what === 'fix-cancel') { att.fixing = null; return drawAttendance(); }
+    if (what === 'fix-send') {
+      const reason = (document.getElementById('att-reason')?.value || '').trim();
+      const err = document.getElementById('att-fix-err');
+      if (reason.length < 3) { if (err) err.textContent = 'Say in a few words what should be fixed.'; return undefined; }
+      return pressed(el, (async () => {
+        try {
+          await call('/v1/me/attendance-corrections', { method: 'POST', body: { batch_id: el.dataset.batch, date: el.dataset.day, reason } });
+        } catch (e) {
+          if (err) err.textContent = e.message;
+          return;
+        }
+        att.fixing = null;
+        toast('Sent. The centre will look at it.');
+        const fixes = await safeCall('/v1/me/attendance-corrections');
+        att.fixes = fixes?.requests || att.fixes;
+        drawAttendance();
+      })());
+    }
+    return undefined;
+  });
+}
+
 // ── Learn (web.student_learning) ──────────────────────────────────────────
 async function renderLearn() {
   const [videos, tests, packs, fees] = await Promise.all([
@@ -1053,10 +1281,33 @@ async function renderFees() {
           <div class="kv"><span>Jobs</span><span class="grow sm strong">${fees?.due_paise === 0 ? 'Open' : 'Open at full fee'}</span></div>
         </div>
         <div class="card note"><p class="p sm">Every payment is part of the course fee and is non-refundable and non-transferable in every case.</p></div>
+        ${followUpsCard(fees?.follow_ups)}
       </aside>
     </div>`));
   wire();
   on('fees-another', () => openPayPanel({ purpose: 'balance' }));
+  on('fu-more', () => {
+    document.querySelectorAll('[data-fu-more]').forEach((el) => { el.hidden = false; });
+    document.getElementById('fu-more')?.remove();
+  });
+}
+
+// RVM's follow-ups on the fees (contract 0.47.0, KP 4 Dec 2026): how many, how many were answered, and each one's
+// date, channel and outcome. Never the staff's notes. Absent before migration 196: nothing shows.
+const FU_CHANNEL = { call: 'Call', whatsapp: 'WhatsApp', message: 'Message', visit: 'Visit' };
+const FU_OUTCOME = { answered: ['Answered', 'good'], not_answered: ['Not answered', 'warm'], called: ['Called', ''] };
+function followUpsCard(fu) {
+  if (!fu) return '';
+  const items = fu.items || [];
+  const row = (i, n) => {
+    const [label, tone] = FU_OUTCOME[i.outcome] || [serverText(i.outcome), ''];
+    return `<div class="kv fu-row"${n >= 5 ? ' data-fu-more hidden' : ''}><span>${escape(dayText(i.date))}</span><span class="grow sm strong">${escape(FU_CHANNEL[i.channel] || serverText(i.channel))}</span><span class="pill ${tone}">${escape(label)}</span></div>`;
+  };
+  return `<h2 class="h3">Follow-ups from RVM</h2>
+    <div class="card">
+      <div class="mini"><div><b>${escape(fu.count)}</b><span>Follow-ups</span></div><div><b>${escape(fu.answered)}</b><span>Answered</span></div><div><b>${escape(fu.last_date ? dayText(fu.last_date) : '—')}</b><span>Last one</span></div></div>
+      ${items.length ? `<div class="stack" style="gap:0;margin-top:8px">${items.map(row).join('')}</div>${items.length > 5 ? `<button class="btn btn-text btn-sm" id="fu-more">Show all ${escape(items.length)}</button>` : ''}` : '<p class="p sm muted" style="margin-top:8px">No follow-up calls about your fees.</p>'}
+    </div>`;
 }
 
 // The pay panel on the Fees screen. Before 4 Dec 2026 the web's fee payment sent `text_version` from a field
@@ -1254,34 +1505,53 @@ async function renderCommunityPost(postId, groupId, groupName) {
     };
   });
 }
-// ── Complaints (web.student_complaints) ───────────────────────────────────
+// ── Complaints and feedback (web.student_complaints) ──────────────────────
+// Two tabs in one screen: complaints (to the centre, HR for the confidential ones) and, from contract 0.47.0, the
+// monthly feedback on the faculty, course, centre and app (KP, 4 Dec 2026), which RVM staff read and answer in the
+// Scheduler. The Feedback tab shows only while the backend switch student_feedback is open.
 async function renderComplaints() {
-  const [data, categories] = await Promise.all([
-    call('/v1/me/complaints'), safeCall('/v1/complaint-categories'),
+  const [data, categories, feedback] = await Promise.all([
+    callOrError('/v1/me/complaints'), safeCall('/v1/complaint-categories'), callOrError('/v1/me/feedback'),
   ]);
   if (current !== 'complaints') return; // left for another screen while this one loaded
+  const hasFeedback = !feedback?.error || feedback.error === 'NOT_LINKED';
+  fb.data = feedback?.error ? null : feedback;
+  fb.linked = feedback?.error !== 'NOT_LINKED';
+  const active = hasFeedback && helpTab === 'feedback' ? 'feedback' : 'complaints';
   const list = data?.complaints || [];
   const cats = (categories?.categories || []).map((c) => `<option value="${escape(c.slug || c.name)}">${escape(c.name)}</option>`).join('');
-  const statusPill = (s) => `<span class="pill ${s === 'resolved' ? 'good' : ''}">${escape(serverText(s))}</span>`;
+  const statusPill = (st) => `<span class="pill ${st === 'resolved' ? 'good' : ''}">${escape(serverText(st))}</span>`;
   const rows = list.map((c) => `<tr><td><button class="btn btn-text" data-open="${escape(c.id)}">${escape(c.ref)}</button></td><td><span class="t">${escape(c.description || '')}</span><span class="s">${escape(c.category_name || c.category || 'General')}</span></td><td>${statusPill(c.status)}</td><td>${escape(dayText(String(c.last_activity_at || c.created_at || '').slice(0, 10)))}</td></tr>`).join('');
   const selected = list.find((c) => c.id === window._complaintId) || list[0];
-
-  view(shell('Complaints',
-    `<button class="btn btn-primary" id="compl-new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg><span>New complaint</span></button>`,
-    `<div class="card" id="compl-form" hidden><div class="stack">
+  const toRate = fbToRate(fb.data);
+  const tab = (id, label, badge) => `<button type="button" class="tab ${active === id ? 'is-on' : ''}" data-help="${id}" aria-pressed="${active === id}">${label}${badge ? ` <b>${escape(badge)}</b>` : ''}</button>`;
+  const complaintsPane = `<div class="card" id="compl-form" hidden><div class="stack">
       <label class="field"><span>About</span><select id="c-cat" class="input">${cats || '<option value="">General</option>'}</select></label>
       <label class="field"><span>What happened?</span><textarea id="c-desc" class="input area" rows="3"></textarea></label>
-      <button class="btn btn-primary btn-md" id="c-send">Send complaint</button><p id="c-error" class="errline"></p>
+      <div class="hstack wrap keep" style="gap:8px"><button class="btn btn-primary btn-md" id="c-send">Send complaint</button><button class="btn btn-outline btn-md" id="c-cancel">Cancel</button></div><p id="c-error" class="errline"></p>
     </div></div>
     <div class="w-split">
-      <div class="w-wide"><div class="w-scroll"><table class="w-table"><thead><tr><th>Ref</th><th>About</th><th>Status</th><th>Updated</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><span class="cap muted">No complaints.</span></td></tr>'}</tbody></table></div></div>
+      <div class="w-wide"><div class="w-scroll"><table class="w-table"><thead><tr><th>Ref</th><th>About</th><th>Status</th><th>Updated</th></tr></thead><tbody>${rows || `<tr><td colspan="4"><span class="cap muted">${data?.error === 'MODULE_OFF' ? 'Complaints are not open yet.' : data?.error ? 'Complaints could not load. Try again later.' : 'No complaints. If something is wrong, press New complaint: it goes straight to your centre.'}</span></td></tr>`}</tbody></table></div></div>
       <aside class="w-panel" id="thread-panel"></aside>
-    </div>`));
+    </div>`;
+
+  view(shell(hasFeedback ? 'Complaints and feedback' : 'Complaints',
+    active === 'complaints' && !data?.error ? `<button class="btn btn-primary" id="compl-new"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg><span>New complaint</span></button>` : '',
+    `${hasFeedback ? `<div class="tabs" style="max-width:420px">${tab('complaints', 'Complaints')}${tab('feedback', 'Feedback', toRate || '')}</div>` : ''}
+    ${active === 'feedback' ? '<div id="fb-pane" class="stack" style="gap:16px"></div>' : complaintsPane}`));
   wire();
+  document.querySelectorAll('[data-help]').forEach((el) => {
+    el.onclick = () => { helpTab = el.dataset.help; renderComplaints(); };
+  });
+  if (active === 'feedback') { wireClassFeedback(); drawClassFeedback(); return; }
   on('compl-new', () => { const f = document.getElementById('compl-form'); if (f) { f.hidden = false; document.getElementById('c-desc')?.focus(); } });
+  on('c-cancel', () => { const f = document.getElementById('compl-form'); if (f) f.hidden = true; });
   on('c-send', async () => {
+    const description = document.getElementById('c-desc').value.trim();
+    if (!description) { document.getElementById('c-error').textContent = 'Say what happened first.'; return; }
     try {
-      await call('/v1/me/complaints', { method: 'POST', body: { category: document.getElementById('c-cat').value, description: document.getElementById('c-desc').value.trim() } });
+      await call('/v1/me/complaints', { method: 'POST', body: { category: document.getElementById('c-cat').value, description } });
+      toast('Complaint sent to your centre.');
       renderComplaints();
     } catch (e) { document.getElementById('c-error').textContent = e.message; }
   });
@@ -1289,6 +1559,135 @@ async function renderComplaints() {
     el.onclick = () => { window._complaintId = el.dataset.open; selectComplaint(el.dataset.open); };
   });
   if (selected) selectComplaint(selected.id);
+}
+
+// ── Feedback (contract 0.47.0) ─────────────────────────────────────────────
+// Once a calendar month the student rates each current batch's faculty and course, the centre and the app: 1 to 5
+// stars and a comment of at most 500 characters. Saving again in the month edits it. Stars light up at once; only
+// Save asks the server.
+const fb = { data: null, linked: true, draft: {}, editing: new Set() };
+const FB_WORDS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
+const FB_STAR = '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6L3.2 9.6l6.1-.8z"></path></svg>';
+const fbKey = (t) => `${t.topic}|${t.batch_id || ''}`;
+const fbToRate = (data) => (data?.targets || []).filter((t) => !t.mine).length;
+const fbMonth = (period) => {
+  const d = new Date(`${period || ''}-01T00:00:00`);
+  return Number.isNaN(d.getTime()) ? 'this month' : d.toLocaleDateString('en-IN', { month: 'long' });
+};
+function fbTitle(t) {
+  if (t.topic === 'faculty') return { what: 'Your faculty', name: t.faculty_name || 'Faculty', sub: t.batch_name || '' };
+  if (t.topic === 'course') return { what: 'Your course', name: (t.courses || []).join(', ') || t.batch_name || 'Course', sub: t.batch_name || '' };
+  if (t.topic === 'centre') return { what: 'Your centre', name: t.branch_name || 'RVM centre', sub: 'Classroom, machines, staff' };
+  return { what: 'The RVM app', name: 'App and website', sub: 'Videos, fees, timetable' };
+}
+function fbStars(key, rating, readOnly) {
+  return `<div class="stars${readOnly ? ' ro' : ''}" ${readOnly ? `aria-label="${rating} of 5 stars"` : 'role="radiogroup" aria-label="Stars"'}>${[1, 2, 3, 4, 5].map((n) => (readOnly
+    ? `<span class="star ${n <= rating ? 'on' : ''}">${FB_STAR}</span>`
+    : `<button type="button" class="star ${n <= rating ? 'on' : ''}" role="radio" aria-checked="${n === rating}" aria-label="${n} star${n > 1 ? 's' : ''}: ${FB_WORDS[n]}" data-fb="star" data-key="${escape(key)}" data-n="${n}">${FB_STAR}</button>`)).join('')}
+    <span class="cap star-word">${escape(FB_WORDS[rating] || (readOnly ? '' : 'Tap a star'))}</span></div>`;
+}
+function feedbackNudge(data) {
+  const left = fbToRate(data);
+  if (!data || !left) return '';
+  return `<div class="card fb-nudge"><div class="stack" style="gap:6px">
+    <span class="pill warm" style="align-self:flex-start">Feedback</span>
+    <b>How are your classes going?</b>
+    <span class="cap">Rate your faculty, course, centre and the app for ${escape(fbMonth(data.period))}. ${escape(left)} left to rate.</span>
+    <button class="btn btn-primary btn-md btn-block" data-screen="complaints" data-help-tab="feedback">Give feedback</button>
+  </div></div>`;
+}
+function drawClassFeedback() {
+  const pane = document.getElementById('fb-pane');
+  if (!pane) return;
+  if (!fb.linked) {
+    pane.innerHTML = '<div class="card note"><p class="p sm">Feedback opens once your account is linked to your admission. Ask your centre if this does not happen by itself.</p></div>';
+    return;
+  }
+  const data = fb.data || { targets: [], earlier: [] };
+  const month = fbMonth(data.period);
+  const cards = (data.targets || []).map((t, i) => {
+    const key = fbKey(t);
+    const title = fbTitle(t);
+    const mine = t.mine;
+    const editing = !mine || fb.editing.has(key);
+    const draft = fb.draft[key] || { rating: mine?.rating || 0, comment: mine?.comment || '' };
+    const body = editing
+      ? `${fbStars(key, draft.rating, false)}
+        <label class="field"><span class="cap">Anything to add? (optional, up to 500 characters)</span><textarea id="fb-c-${i}" class="input area" rows="2" maxlength="500" data-key="${escape(key)}" placeholder="What is going well, what should change">${escape(draft.comment || '')}</textarea></label>
+        <div class="hstack wrap keep" style="gap:8px"><button class="btn btn-primary btn-sm" data-fb="save" data-key="${escape(key)}" data-i="${i}">${mine ? 'Save changes' : 'Send feedback'}</button>${mine ? `<button class="btn btn-outline btn-sm" data-fb="cancel" data-key="${escape(key)}">Cancel</button>` : ''}</div>
+        <p class="errline" id="fb-err-${i}"></p>`
+      : `${fbStars(key, mine.rating, true)}
+        ${mine.comment ? `<p class="p sm">“${escape(mine.comment)}”</p>` : ''}
+        <div class="hstack between wrap" style="gap:8px;width:100%"><span class="cap muted">Saved for ${escape(month)}</span><button class="btn btn-text btn-sm" data-fb="edit" data-key="${escape(key)}">Edit</button></div>`;
+    const reply = mine?.reply ? `<div class="comment"><span class="avatar">RVM</span><div class="bub"><b>RVM replied${mine.replied_at ? ` · ${escape(dayText(String(mine.replied_at).slice(0, 10)))}` : ''}</b><p>${escape(mine.reply)}</p></div></div>` : '';
+    return `<div class="card fb-card${mine && !editing ? ' is-done' : ''}" id="fb-card-${i}"><div class="stack" style="gap:8px">
+      <div class="hstack between" style="gap:8px;align-items:flex-start;width:100%"><span class="stack" style="gap:2px"><span class="cap muted">${escape(title.what)}</span><b class="t">${escape(title.name)}</b>${title.sub ? `<span class="s">${escape(title.sub)}</span>` : ''}</span>${mine && !editing ? '<span class="pill good">Done</span>' : ''}</div>
+      ${body}${reply}
+    </div></div>`;
+  }).join('');
+  const earlier = (data.earlier || []).map((e) => `<div class="kv fb-earlier"><span>${escape(fbMonth(e.period))}</span><span class="grow"><span class="sm strong">${escape(fbTitle(e).what)}${e.faculty_name ? ` · ${escape(e.faculty_name)}` : e.batch_name ? ` · ${escape(e.batch_name)}` : ''}</span> ${fbStars('', e.rating, true)}${e.comment ? `<span class="s">“${escape(e.comment)}”</span>` : ''}${e.reply ? `<span class="s"><b>RVM:</b> ${escape(e.reply)}</span>` : ''}</span></div>`).join('');
+  pane.innerHTML = `<div class="card note"><p class="p sm"><b>Feedback for ${escape(month)}.</b> Only RVM sees it, never your batch-mates. Your centre reads every one and may reply here. You can change it until the month ends.</p></div>
+    <div class="fb-grid">${cards || '<div class="card"><p class="p sm muted">Nothing to rate this month. Feedback opens once your batch has started.</p></div>'}</div>
+    ${earlier ? `<h2 class="h3">Earlier feedback</h2><div class="card">${earlier}</div>` : ''}`;
+}
+function wireClassFeedback() {
+  const pane = document.getElementById('fb-pane');
+  if (!pane || pane.dataset.wired) return;
+  pane.dataset.wired = '1';
+  pane.addEventListener('input', (event) => {
+    const area = event.target.closest('textarea[data-key]');
+    if (!area) return;
+    const key = area.dataset.key;
+    fb.draft[key] = { ...(fb.draft[key] || { rating: 0 }), comment: area.value };
+  });
+  pane.addEventListener('click', (event) => {
+    const el = event.target.closest('[data-fb]');
+    if (!el || !pane.contains(el)) return;
+    event.preventDefault();
+    const key = el.dataset.key;
+    const target = (fb.data?.targets || []).find((t) => fbKey(t) === key);
+    const what = el.dataset.fb;
+    if (what === 'star') {
+      const n = Number(el.dataset.n);
+      fb.draft[key] = { comment: target?.mine?.comment || '', ...(fb.draft[key] || {}), rating: n };
+      // Light the stars in place, so a comment being typed is not lost.
+      const group = el.closest('.stars');
+      group.querySelectorAll('.star').forEach((b) => {
+        const k = Number(b.dataset.n);
+        b.classList.toggle('on', k <= n);
+        b.setAttribute('aria-checked', String(k === n));
+      });
+      group.querySelector('.star-word').textContent = FB_WORDS[n];
+      return undefined;
+    }
+    if (what === 'edit') { fb.editing.add(key); fb.draft[key] = { rating: target?.mine?.rating || 0, comment: target?.mine?.comment || '' }; return drawClassFeedback(); }
+    if (what === 'cancel') { fb.editing.delete(key); delete fb.draft[key]; return drawClassFeedback(); }
+    if (what === 'save') {
+      const i = el.dataset.i;
+      const err = document.getElementById(`fb-err-${i}`);
+      const draft = fb.draft[key] || { rating: target?.mine?.rating || 0 };
+      const comment = (document.getElementById(`fb-c-${i}`)?.value || '').trim();
+      if (!draft.rating) { if (err) err.textContent = 'Tap a star first: 1 is poor, 5 is excellent.'; return undefined; }
+      const body = { topic: target.topic, rating: draft.rating, comment: comment || null };
+      if (target.batch_id) body.batch_id = target.batch_id;
+      return pressed(el, (async () => {
+        try {
+          fb.data = await call('/v1/me/feedback', { method: 'PUT', body });
+        } catch (e) {
+          if (err) err.textContent = e.message;
+          return;
+        }
+        fb.editing.delete(key);
+        delete fb.draft[key];
+        toast(`Thank you. Saved for ${fbMonth(fb.data?.period)}.`);
+        drawClassFeedback();
+        const badge = document.querySelector('[data-help="feedback"] b');
+        const left = fbToRate(fb.data);
+        if (badge) { if (left) badge.textContent = String(left); else badge.remove(); }
+      })());
+    }
+    return undefined;
+  });
 }
 
 async function selectComplaint(id) {
