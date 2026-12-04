@@ -203,7 +203,8 @@ class _UsernameDialogState extends State<_UsernameDialog> {
             ],
             decoration: InputDecoration(
               labelText: l10n.profileUsername,
-              hintText: l10n.setPasswordUsernameHint,
+              helperText: l10n.setPasswordUsernameHint,
+              helperMaxLines: 8,
               errorText: _error,
               errorMaxLines: 8,
               counterText: '',

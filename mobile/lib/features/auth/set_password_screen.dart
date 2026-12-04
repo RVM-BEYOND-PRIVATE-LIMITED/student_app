@@ -114,7 +114,10 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
                       FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9._]')),
                     ],
                     decoration: InputDecoration(
-                      hintText: l10n.setPasswordUsernameHint,
+                      // A helper, not a hint: a hint is one line, and the
+                      // rule is cut short on a small phone.
+                      helperText: l10n.setPasswordUsernameHint,
+                      helperMaxLines: 8,
                       errorText: _usernameError,
                       counterText: '',
                       errorMaxLines: 8,
