@@ -386,3 +386,14 @@ details > summary.row::-webkit-details-marker { display: none; }
 .vid .th svg{position:relative;filter:drop-shadow(0 1px 2px color-mix(in srgb,var(--color-photo) 80%,transparent))}
 @keyframes pv-pulse{50%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){#pv-box .pv-wait{animation:none}#pv-box .pv-toggle{transition:none}}
+
+/* The sign-in page's video (4 Dec 2026): YouTube's picture with the play button, then the player in its place. */
+.photo.sv{aspect-ratio:16/9;height:auto;padding:0;overflow:hidden;cursor:pointer}
+.photo.sv .sv-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.photo.sv .sv-cap{position:absolute;left:0;right:0;bottom:0;padding:24px var(--space-3) var(--space-3);background:linear-gradient(to top,var(--color-photo),transparent);color:var(--color-on-photo)}
+.photo.sv .play{border:0;cursor:pointer;z-index:1;transition:transform .15s ease}
+.photo.sv:hover .play{transform:translate(-50%,-50%) scale(1.08)}
+.photo.sv .play:focus-visible{outline:3px solid var(--color-on-photo);outline-offset:3px}
+.photo.sv.is-playing{cursor:auto}
+.photo.sv iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+@media (prefers-reduced-motion:reduce){.photo.sv .play{transition:none}}

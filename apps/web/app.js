@@ -226,6 +226,23 @@ function setupAction(el) {
 // fixed here: after sending, the line names the channel the API's reply gives (`channel`), so the
 // move to WhatsApp needs no change to this page.
 const CODE_CHANNEL = 'SMS';
+// The video beside the sign-in form (KP, 4 Dec 2026): one of RVM CAD's own YouTube videos, played in place.
+// To show another one, put its id here (the part after watch?v=); the video must allow embedding. The picture is
+// YouTube's own, and nothing loads from YouTube until the play button is pressed.
+const SIGN_IN_VIDEO = { id: 'h-cnsX0LcFg', title: 'An RVM CAD student got a design job' };
+const PLAY_ICON = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>';
+function signInVideo() {
+  const v = SIGN_IN_VIDEO;
+  return `<div class="photo sv" id="sv-box"><img class="sv-img" src="https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/hqdefault.jpg" alt="" decoding="async"><span class="sv-cap">${escape(v.title)}</span><button type="button" class="play" id="sv-play" aria-label="Play the video: ${escape(v.title)}">${PLAY_ICON}</button></div>`;
+}
+/** Swaps the picture for YouTube's player, which starts at once (the tap is the gesture autoplay needs). */
+function playSignInVideo() {
+  const box = document.getElementById('sv-box');
+  if (!box || box.classList.contains('is-playing')) return;
+  const v = SIGN_IN_VIDEO;
+  box.classList.add('is-playing');
+  box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&rel=0&playsinline=1" title="${escape(v.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+}
 const CHANNEL_NAMES = { sms: 'SMS', whatsapp: 'WhatsApp' };
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 function sentLine(challenge, phone, again = false) {
@@ -243,7 +260,7 @@ function signIn() {
     <div class="l">${LOGO.replace('width="84" height="20.9"', 'width="120" height="29.9"')}
       <h1 class="display" style="font-size:44px;line-height:48px">Your classes, fees and videos. On any phone.</h1>
       <p class="p muted">Use the number you gave at admission. The same number works in the Android app and for jobs.</p>
-      <div class="photo" style="height:240px"><span>RVM classes, fees, videos and jobs</span><span class="play"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span></div>
+      ${signInVideo()}
     </div>
     <div class="r">
       <h2 class="h2">Sign in</h2>
@@ -259,6 +276,7 @@ function signIn() {
       <p id="error" class="errline"></p>
     </div>
   </div></main></section>`);
+  document.getElementById('sv-box').onclick = playSignInVideo;
   const send = document.getElementById('send');
   let waitTimer = null;
   send.onclick = async () => {
