@@ -143,6 +143,65 @@ body{margin:0;background:var(--color-paper);color:var(--color-text);font-family:
 .btn-primary{background:var(--gradient-primary);color:var(--color-on-primary)} .btn-dark{background:var(--color-secondary);color:var(--color-on-secondary)} .btn-outline{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border)}
 .btn-whatsapp{background:var(--gradient-whatsapp);color:var(--color-on-whatsapp)} .btn-danger{background:var(--gradient-danger);color:var(--color-on-danger)} .btn-danger-outline{background:var(--color-bg);color:var(--color-danger);border:1.5px solid var(--color-danger)}
 .btn-text{height:var(--size-tap-min-app);padding:0 var(--space-2);background:none;font-weight:700;text-decoration:underline;text-underline-offset:3px} .btn[disabled]{background:var(--color-surface-2);color:var(--color-text-muted)}
+/* ── Feel (KP, 4 Dec 2026): every press answers at once ──────────────────────────────────────────────────────
+   Hover and press states on everything that can be pressed, a focus ring for the keyboard, a spinner on a button
+   whose work takes time, a thin progress bar while a screen loads, the screen being left dimmed, the new one rising
+   in, a skeleton on the first load, and toasts for results. Motion stops for anyone who asks the system for less. */
+button,.btn,a[href],[data-screen],[data-action],.tab,.chip,label.opt{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.btn{position:relative;transition:transform 120ms var(--motion-easing),box-shadow 160ms ease,filter 160ms ease,background-color 160ms ease,border-color 160ms ease,color 160ms ease}
+.btn:active:not([disabled]){transform:scale(.96)}
+.btn[disabled]{cursor:not-allowed}
+:where(button,a,[role=button],input,select,textarea,summary):focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+@media (hover:hover){
+  .btn-primary:not([disabled]):hover{filter:brightness(1.07) saturate(1.05);box-shadow:0 8px 20px -8px var(--color-primary)}
+  .btn-outline:not([disabled]):hover{border-color:var(--color-primary);color:var(--color-primary)}
+  .btn-dark:not([disabled]):hover,.btn-whatsapp:not([disabled]):hover,.btn-danger:not([disabled]):hover{filter:brightness(1.08)}
+  .btn-text:not([disabled]):hover{color:var(--color-primary)}
+  .iconbtn:hover{background:var(--color-surface-2)}
+  .w-nav a:not(.is-on):hover{background:var(--color-shell-surface-2);color:var(--color-on-shell)}
+  .w-user:hover{filter:brightness(1.12)}
+  .row:hover,.vid:not([disabled]):hover{background:color-mix(in srgb,var(--color-primary-tint) 55%,transparent)}
+  .tab:not(.is-on):hover{background:color-mix(in srgb,var(--color-bg) 60%,transparent)}
+  button.stat:hover b{color:var(--color-primary)}
+  .chip:hover{filter:brightness(1.06)}
+  label.opt:hover{border-color:var(--color-primary)}
+}
+.row,.vid,.tab,.w-nav a,.chip,button.stat b{transition:background-color 160ms ease,color 160ms ease,box-shadow 160ms ease,filter 160ms ease}
+.row:active,.vid:active,.w-nav a:active,.tab:active,.chip:active,button.stat:active{transform:scale(.985)}
+.tab.is-on{transition:background-color 200ms ease,box-shadow 200ms ease}
+/* A button at work: a spinner before its words; it cannot be pressed again until the work is done. */
+[aria-busy="true"]{pointer-events:none}
+.btn[aria-busy="true"]{opacity:.9}
+.btn[aria-busy="true"]>svg{display:none}
+.btn[aria-busy="true"]::before{content:"";flex:0 0 auto;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:feel-spin .7s linear infinite}
+.row[aria-busy="true"],.vid[aria-busy="true"]{opacity:.6}
+@keyframes feel-spin{to{transform:rotate(360deg)}}
+/* Moving between screens: the bar along the top, the old screen dimmed, the new one rising in. */
+#nav-progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:1000;background:var(--gradient-primary);box-shadow:0 0 8px var(--color-primary);opacity:1;pointer-events:none}
+#nav-progress.on{width:82%;transition:width 2.4s cubic-bezier(.08,.7,.2,1)}
+#nav-progress.done{width:100%;opacity:0;transition:width 180ms ease,opacity 320ms ease 160ms}
+.w-main.is-loading>:not(.w-top){opacity:.45;pointer-events:none;transition:opacity 140ms ease}
+.w-main.enter>*{animation:feel-rise 240ms cubic-bezier(.2,.7,.2,1) backwards}
+.w-main.enter>:nth-child(2){animation-delay:30ms} .w-main.enter>:nth-child(3){animation-delay:60ms} .w-main.enter>:nth-child(n+4){animation-delay:90ms}
+@keyframes feel-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+/* The first load: grey shapes where the screen will be. */
+.sk{border-radius:var(--radius-card);background:linear-gradient(90deg,var(--color-surface) 0%,var(--color-surface-2) 40%,var(--color-surface) 80%);background-size:300% 100%;animation:feel-shimmer 1.2s ease-in-out infinite}
+.sk-hero{height:150px;border-radius:26px} .sk-line{height:22px;width:40%;margin-top:22px} .sk-card{height:120px;margin-top:14px}
+@keyframes feel-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+/* Toasts: results and errors, at the bottom, for a few seconds. */
+#toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1001;display:flex;flex-direction:column;align-items:center;gap:8px;width:min(92vw,440px);pointer-events:none}
+.toast{display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;border-radius:14px;background:var(--color-shell);color:var(--color-on-shell);font-weight:600;font-size:14px;line-height:1.35;box-shadow:0 12px 28px -12px var(--color-shell);animation:feel-toast-in 220ms cubic-bezier(.2,.7,.2,1) both}
+.toast::before{content:"";flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--color-success)}
+.toast.bad::before{background:var(--color-danger-on-shell)} .toast.info::before{background:var(--color-primary)}
+.toast.out{animation:feel-toast-out 240ms ease both}
+@keyframes feel-toast-in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes feel-toast-out{to{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){
+  .btn,.row,.vid,.tab,.w-nav a,.chip{transition:none}
+  .btn:active:not([disabled]),.row:active,.vid:active,.w-nav a:active,.tab:active,.chip:active,button.stat:active{transform:none}
+  .w-main.enter>*,.toast,.toast.out,.sk{animation:none}
+  #nav-progress.on,#nav-progress.done{transition:none}
+}
 .iconbtn{flex:0 0 auto;width:var(--size-tap-min-app);height:var(--size-tap-min-app);border:0;border-radius:var(--radius-full);background:none;display:inline-flex;align-items:center;justify-content:center} .iconbtn.tonal{background:var(--color-surface)}
 .card{background:var(--color-surface);border-radius:var(--radius-card);padding:var(--space-4)} .card.tight{padding:var(--space-2) var(--space-4)} .card.note{background:var(--color-primary-tint)} .card.good{background:var(--color-accent-tint)} .card.inverse{background:var(--color-secondary);color:var(--color-on-secondary)}
 .row{width:100%;min-height:56px;padding:var(--space-2) 0;display:flex;align-items:center;gap:var(--space-3);background:none;border:0;border-bottom:1px solid var(--color-border);text-align:left} .row:last-child{border-bottom:0}

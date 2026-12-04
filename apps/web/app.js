@@ -105,7 +105,80 @@ async function callForm(path, form) {
   return data?.data ?? data;
 }
 
-function view(html) { app.innerHTML = html; }
+// ── Feel (KP, 4 Dec 2026: "clicking a button should give some effect") ──────
+// Every press answers at once: a button whose work takes time shows a spinner and cannot be pressed twice;
+// moving to another screen lights its menu entry, dims the old screen and runs a thin bar along the top until
+// the new one is ready; a new screen rises in at the top; results and errors show as a short note at the
+// bottom (a toast) instead of a browser alert.
+let shownScreen = null;
+function view(html) {
+  app.innerHTML = html;
+  // A new screen rises in and starts at the top; a re-render of the same screen stays where it is.
+  if (shownScreen !== current) {
+    shownScreen = current;
+    app.querySelector('.w-main')?.classList.add('enter');
+    window.scrollTo?.(0, 0);
+  }
+}
+
+const progress = (() => {
+  let bar = null;
+  let running = 0;
+  const el = () => {
+    if (!bar) { bar = document.createElement('div'); bar.id = 'nav-progress'; bar.setAttribute('aria-hidden', 'true'); document.body.append(bar); }
+    return bar;
+  };
+  return {
+    start() {
+      running += 1;
+      const b = el();
+      b.className = '';
+      void b.offsetWidth; // restart the growth from zero
+      b.className = 'on';
+    },
+    done() {
+      running = Math.max(0, running - 1);
+      if (!running) el().className = 'done';
+    },
+  };
+})();
+
+function toast(message, kind = 'good') {
+  if (!message) return;
+  let box = document.getElementById('toasts');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toasts';
+    box.setAttribute('role', 'status');
+    box.setAttribute('aria-live', 'polite');
+    document.body.append(box);
+  }
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.textContent = String(message);
+  box.append(t);
+  while (box.children.length > 3) box.firstElementChild.remove();
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, kind === 'bad' ? 5200 : 3200);
+}
+
+// A press whose handler returns a promise: the button shows a spinner until it settles, cannot be pressed again
+// meanwhile, and an error the handler did not catch is shown instead of being lost.
+function pressed(el, result) {
+  if (!result || typeof result.then !== 'function') return result;
+  const isButton = Boolean(el?.matches?.('button, .btn, .row, .vid'));
+  if (isButton) el.setAttribute('aria-busy', 'true');
+  return result
+    .catch((e) => { toast(e?.message || 'Something went wrong. Try again.', 'bad'); })
+    .finally(() => { if (isButton) el.removeAttribute('aria-busy'); });
+}
+function withFeel(el) {
+  const handler = el.onclick;
+  if (!handler || el.dataset.feel) return;
+  el.dataset.feel = '1';
+  el.onclick = (event) => pressed(el, handler.call(el, event));
+}
+
+const SKELETON = '<div class="sk sk-hero"></div><div class="sk sk-line"></div><div class="sk sk-card"></div><div class="sk sk-card"></div>';
 function escape(value) { return String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function money(paise) { return `₹${Math.round(Number(paise || 0) / 100).toLocaleString('en-IN')}`; }
 function dayText(iso) {
@@ -195,7 +268,7 @@ function wire() {
       go(el.dataset.screen);
     };
   });
-  document.querySelectorAll('[data-action]').forEach(setupAction);
+  document.querySelectorAll('[data-action]').forEach((el) => { setupAction(el); withFeel(el); });
   document.querySelectorAll('[data-refresh]').forEach((el) => { el.onclick = () => go(current); });
 }
 
@@ -216,7 +289,7 @@ function setupAction(el) {
       if (action === 'signout') return signOut();
       if (action === 'quiz') return submitQuiz();
     } catch (error) {
-      alert(error.message);
+      toast(error.message, 'bad');
     }
   };
 }
@@ -436,6 +509,7 @@ async function renderHome() {
     safeCall('/v1/quizzes/daily'), safeCall('/v1/me/announcements'), safeCall('/v1/me/videos'),
     safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'), safeCall('/v1/me/registrations'),
   ]);
+  if (current !== 'home') return; // left for another screen while this one loaded
   if (me) account = { ...(account || {}), ...me };
   await readJoinState({ fresh: false, registration });
   // No admission yet: no fee to show (it read "Fully paid" before), and the class card asks them to join.
@@ -518,9 +592,9 @@ async function renderHome() {
 async function submitQuiz(after = renderHome) {
   const answers = {};
   document.querySelectorAll('input[data-quiz]:checked').forEach((input) => { answers[input.dataset.quiz] = input.value; });
-  if (!Object.keys(answers).length) { alert('Answer at least one question.'); return; }
+  if (!Object.keys(answers).length) { toast('Answer at least one question.', 'info'); return; }
   const result = await call('/v1/quizzes/daily/submit', { method: 'POST', body: { answers } });
-  alert(`Score ${result?.score ?? 0}/${result?.max_score ?? 0}`);
+  toast(`Quiz done: ${result?.score ?? 0}/${result?.max_score ?? 0}`);
   after();
 }
 
@@ -544,6 +618,7 @@ async function renderTimetable(offset = 0) {
     safeCall(`/v1/me/timetable?from=${from}&to=${to}`), safeCall('/v1/me/online-classes'),
     safeCall('/v1/me/practice-slots'), safeCall('/v1/me/attendance'),
   ]);
+  if (current !== 'timetable') return; // left for another screen while this one loaded
   const byKey = {};
   for (const c of (classes?.classes || [])) byKey[`${c.date}|${c.batch_id}`] = { ...c };
   for (const c of (online?.classes || [])) {
@@ -595,11 +670,11 @@ async function renderTimetable(offset = 0) {
     const date = prompt('Which session? Enter the date (YYYY-MM-DD).');
     if (!date) return;
     const row = rows.find((c) => c.date === date) || rows.find((c) => c.date === today);
-    if (!row) { alert('No class on that date.'); return; }
+    if (!row) { toast('No class on that date.', 'info'); return; }
     const reason = prompt('Why should this session be fixed?');
     if (!reason) return;
     await call('/v1/me/attendance-corrections', { method: 'POST', body: { batch_id: row.batch_id, date: row.date, reason } });
-    alert('Request sent. The centre will answer it.');
+    toast('Request sent. The centre will answer it.');
   });
   if (scrollTarget === 'attendance') {
     document.getElementById('attendance')?.scrollIntoView?.({ block: 'start' });
@@ -616,6 +691,7 @@ async function renderLearn() {
     safeCall('/v1/me/videos'), safeCall('/v1/me/test-scores'),
     safeCall('/v1/interview-packs'), safeCall('/v1/me/fees'),
   ]);
+  if (current !== 'learn') return; // left for another screen while this one loaded
   const locked = videos?.videos?.[0]?.locked_reason;
   const fmtLen = (s) => {
     const n = Number(s || 0);
@@ -669,6 +745,7 @@ async function renderFees() {
   const [fees, receipts, terms] = await Promise.all([
     safeCall('/v1/me/fees'), safeCall('/v1/me/receipts'), safeCall('/v1/me/payment-terms'),
   ]);
+  if (current !== 'fees') return; // left for another screen while this one loaded
   const hold = fees?.fee_hold?.on_hold === true;
   const plan = fees?.plan || [];
   const next = plan.find((p) => p.status !== 'paid') || null;
@@ -756,6 +833,7 @@ function initials(name) {
 
 async function renderCommunity() {
   const groups = await safeCall('/v1/community/groups');
+  if (current !== 'community') return; // left for another screen while this one loaded
   const list = groups?.groups || [];
   const id = (list.find((g) => g.id === communityGroupId) || list[0])?.id;
   if (!id) {
@@ -829,7 +907,7 @@ async function renderCommunityGroup(id, name, knownGroups) {
       const reason = prompt('Why report this post?');
       if (!reason) return;
       await call(`/v1/community/posts/${el.dataset.reportPost}/report`, { method: 'POST', body: { reason } });
-      alert('Reported. The post is hidden while it is reviewed.');
+      toast('Reported. The post is hidden while it is reviewed.');
       renderCommunityGroup(id, title, list);
     };
   });
@@ -860,7 +938,7 @@ async function renderCommunityPost(postId, groupId, groupName) {
       const reason = prompt('Why report this comment?');
       if (!reason) return;
       await call(`/v1/community/comments/${el.dataset.report}/report`, { method: 'POST', body: { reason } });
-      alert('Reported.');
+      toast('Reported. Thank you.');
     };
   });
 }
@@ -869,6 +947,7 @@ async function renderComplaints() {
   const [data, categories] = await Promise.all([
     call('/v1/me/complaints'), safeCall('/v1/complaint-categories'),
   ]);
+  if (current !== 'complaints') return; // left for another screen while this one loaded
   const list = data?.complaints || [];
   const cats = (categories?.categories || []).map((c) => `<option value="${escape(c.slug || c.name)}">${escape(c.name)}</option>`).join('');
   const statusPill = (s) => `<span class="pill ${s === 'resolved' ? 'good' : ''}">${escape(serverText(s))}</span>`;
@@ -925,7 +1004,7 @@ async function selectComplaint(id) {
 // balance, day streak and weekly batch leaderboard (#784).
 function on(id, handler) {
   const el = document.getElementById(id);
-  if (el) el.onclick = handler;
+  if (el) el.onclick = (event) => pressed(el, handler(event));
 }
 
 function joinSteps(active) {
@@ -1373,6 +1452,7 @@ async function renderRewards() {
     safeCall('/v1/me/referral'), safeCall('/v1/me/placement-proofs'),
     safeCall('/v1/me/payout-account'), safeCall('/v1/me/coins'),
   ]);
+  if (current !== 'rewards') return; // left for another screen while this one loaded
   const r = referral || {};
   const counts = r.referrals || {};
   const account = payout?.account || null;
@@ -2094,10 +2174,20 @@ async function go(name) {
     community: renderCommunity, rewards: renderRewards, complaints: renderComplaints,
     profile: renderProfile, join: () => renderJoin(), jobs: renderJobs,
   };
-  view(shell(serverText(name), '', '<div class="card"><p class="p sm muted">Loading…</p></div>'));
+  // The menu entry lights at once and the screen being left dims, so the press is seen before the data comes;
+  // the very first screen gets a skeleton instead of the word "Loading".
+  document.querySelectorAll('.w-nav a').forEach((a) => a.classList.toggle('is-on', a.dataset.screen === name));
+  const main = document.querySelector('.w-main');
+  if (main) main.classList.add('is-loading');
+  else view(shell(serverText(name), '', SKELETON));
+  shownScreen = null; // the screen this press asked for rises in when it comes
+  progress.start();
   try { await routes[name](); } catch (e) {
     view(shell(serverText(name), '', `<div class="card bad"><div class="stack"><h2 class="h3">Could not open this screen</h2><p class="p sm">${escape(e.message)}</p><button class="btn btn-outline btn-md" data-screen="home">Back to Home</button></div></div>`));
     wire();
+  } finally {
+    progress.done();
+    if (current === name) document.querySelector('.w-main.is-loading')?.classList.remove('is-loading');
   }
 }
 window.addEventListener('hashchange', () => { const name = location.hash.replace('#', '') || 'home'; if (name !== current) go(name); });
