@@ -24,6 +24,7 @@ class PlaybackStarted {
     required this.viewsLeft,
     required this.expiresIn,
     required this.lastPositionS,
+    this.thumbnailUrl,
   });
 
   String sessionId;
@@ -66,6 +67,9 @@ class PlaybackStarted {
   /// Minimum value: 0
   int? lastPositionS;
 
+  /// The poster to show until the first picture is ready (0.44.0). Null when the video has none.
+  String? thumbnailUrl;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is PlaybackStarted &&
     other.sessionId == sessionId &&
@@ -78,7 +82,8 @@ class PlaybackStarted {
     other.resumed == resumed &&
     other.viewsLeft == viewsLeft &&
     other.expiresIn == expiresIn &&
-    other.lastPositionS == lastPositionS;
+    other.lastPositionS == lastPositionS &&
+    other.thumbnailUrl == thumbnailUrl;
 
   @override
   int get hashCode =>
@@ -93,10 +98,11 @@ class PlaybackStarted {
     (resumed.hashCode) +
     (viewsLeft.hashCode) +
     (expiresIn.hashCode) +
-    (lastPositionS == null ? 0 : lastPositionS!.hashCode);
+    (lastPositionS == null ? 0 : lastPositionS!.hashCode) +
+    (thumbnailUrl == null ? 0 : thumbnailUrl!.hashCode);
 
   @override
-  String toString() => 'PlaybackStarted[sessionId=$sessionId, provider=$provider, streamUrl=$streamUrl, watermarkText=$watermarkText, otp=$otp, playbackInfo=$playbackInfo, heartbeatSeconds=$heartbeatSeconds, resumed=$resumed, viewsLeft=$viewsLeft, expiresIn=$expiresIn, lastPositionS=$lastPositionS]';
+  String toString() => 'PlaybackStarted[sessionId=$sessionId, provider=$provider, streamUrl=$streamUrl, watermarkText=$watermarkText, otp=$otp, playbackInfo=$playbackInfo, heartbeatSeconds=$heartbeatSeconds, resumed=$resumed, viewsLeft=$viewsLeft, expiresIn=$expiresIn, lastPositionS=$lastPositionS, thumbnailUrl=$thumbnailUrl]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -134,6 +140,11 @@ class PlaybackStarted {
       json[r'last_position_s'] = this.lastPositionS;
     } else {
       json[r'last_position_s'] = null;
+    }
+    if (this.thumbnailUrl != null) {
+      json[r'thumbnail_url'] = this.thumbnailUrl;
+    } else {
+      json[r'thumbnail_url'] = null;
     }
     return json;
   }
@@ -177,6 +188,7 @@ class PlaybackStarted {
         viewsLeft: mapValueOfType<int>(json, r'views_left')!,
         expiresIn: mapValueOfType<int>(json, r'expires_in')!,
         lastPositionS: mapValueOfType<int>(json, r'last_position_s'),
+        thumbnailUrl: mapValueOfType<String>(json, r'thumbnail_url'),
       );
     }
     return null;

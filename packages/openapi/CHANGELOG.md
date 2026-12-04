@@ -4,6 +4,27 @@ Additive changes stay in v1: new paths, new optional fields, new enum values the
 tolerates. A breaking change is never made in place: it gets a new path and a raised minimum
 app version, and the old path keeps working until that version is enforced.
 
+## 0.44.0 (3 Dec 2026)
+
+Copied from Scheduler_Backend at commit `7ed1e65e` (branch `feat/lms-video-pipeline`, the LMS
+video upload work). It covers 0.43.0, 0.43.1 and 0.44.0. Additive; older apps ignore what they do
+not know.
+
+- 0.44.0 (recorded videos from storage): every `VideoLibrary` item gains `description` and
+  `thumbnail_url` (a JPEG link valid for a few hours, null when there is none). `PlaybackStarted`
+  gains `thumbnail_url`, the poster to show until the first picture is ready. Its `stream_url`
+  may now be a time-limited Cloudflare R2 link to the one file rather than our own address: play
+  it the same way, and when it stops working start the playback again and seek to
+  `last_position_s` (within the resume window this spends no view).
+- 0.43.1: `POST /v1/auth/otp/verify` no longer answers 409 `DEVICE_CHANGE_NEEDS_CENTRE` to a phone
+  on the pilot list while the app is in pilot.
+- 0.43.0 (#832, Pack 03 web gaps): `PaymentOrderCreate.amount_paise` is honoured for every fee
+  purpose, from Rs 1 up to the balance; `RegistrationFields` and `Registration` gain
+  `qualification`; `POST /v1/me/registrations/{id}/id-document` takes an optional `side`
+  (`front`/`back`) and `Registration` lists `id_documents`; new `GET /v1/community/search?q=`.
+
+The generated Dart client is regenerated.
+
 ## 0.42.0 (1 Dec 2026)
 
 Copied from Scheduler_Backend at commit `712aa87` (PR #795, the Pack 03 work of #784, promoted by

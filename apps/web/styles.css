@@ -358,6 +358,35 @@ details > summary.row::-webkit-details-marker { display: none; }
 /* The kit's .stack/.card display rules must not override the hidden attribute. */
 [hidden] { display: none !important; }
 
+/* The own-stream player (student_app, R2 videos, 3 Dec 2026): the picture never leaves the frame's warm block (no
+   black), the watermark rides along into full screen, and the play mark fades while the video plays. */
+#pv-box{outline:none;overflow:hidden}
+#pv-box:focus-visible{box-shadow:0 0 0 3px var(--color-primary)}
+#pv-box video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--color-photo);border-radius:inherit;display:block}
+#pv-box .wm{z-index:2;pointer-events:none}
+#pv-box .pv-toggle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center;border:0;z-index:3;transition:opacity .2s ease}
+#pv-box.is-playing .pv-toggle{opacity:0}
+#pv-box.is-playing:hover .pv-toggle,#pv-box.is-playing .pv-toggle:focus-visible{opacity:1}
+#pv-box.is-waiting .pv-toggle{opacity:0;pointer-events:none}
+#pv-box .pv-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;padding:6px 14px;border-radius:999px;background:color-mix(in srgb,var(--color-photo) 78%,transparent);color:var(--color-on-photo);font-family:var(--font-mono);font-size:12px;font-weight:700;animation:pv-pulse 1.2s ease-in-out infinite;pointer-events:none}
+#pv-box .ctrl{z-index:3;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,var(--color-photo) 62%,transparent);left:10px;right:10px;bottom:10px}
+#pv-box .pv-track{flex:1 1 0;padding:9px 0;cursor:pointer;touch-action:none;outline:none}
+#pv-box .pv-track:focus-visible .bar{box-shadow:0 0 0 2px var(--color-primary)}
+#pv-box .pv-track .bar{position:relative;display:block;width:100%;background:var(--color-shell-surface-2)}
+#pv-box .pv-track .bar b{position:absolute;left:0;top:0;bottom:0;width:0;background:color-mix(in srgb,var(--color-on-photo) 28%,transparent);border-radius:999px}
+#pv-box .pv-track .bar i{position:relative}
+#pv-box .pv-icon{flex:0 0 auto;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--color-on-photo);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+#pv-box .pv-icon:hover,#pv-box .pv-icon:focus-visible{background:color-mix(in srgb,var(--color-on-photo) 16%,transparent)}
+#pv-box:fullscreen{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+#pv-box:-webkit-full-screen{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+#pv-box.is-max{position:fixed;inset:0;z-index:1000;width:100vw;height:100dvh;aspect-ratio:auto;border-radius:0}
+.player .pv-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;opacity:.55}
+.vid .th{position:relative;overflow:hidden}
+.vid .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vid .th svg{position:relative;filter:drop-shadow(0 1px 2px color-mix(in srgb,var(--color-photo) 80%,transparent))}
+@keyframes pv-pulse{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){#pv-box .pv-wait{animation:none}#pv-box .pv-toggle{transition:none}}
+
 /* The sign-in page's video (4 Dec 2026): YouTube's picture with the play button, then the player in its place. */
 .photo.sv{aspect-ratio:16/9;height:auto;padding:0;overflow:hidden;cursor:pointer}
 .photo.sv .sv-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

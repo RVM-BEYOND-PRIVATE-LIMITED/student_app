@@ -34,7 +34,7 @@ or VdoCipher, with the server's heartbeat, test scores, interview packs, the
 daily quiz and the timed mock interview), live Razorpay Checkout, community
 polls and student moderation, practice timings and the visitor course list.
 
-The app calls the published contract (0.42.0, 125 live operations): the typed
+The app calls the published contract (0.44.0, 126 live operations): the typed
 client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 `test/core/api/student_api_contract_test.dart` fails when the two drift.
 
@@ -43,7 +43,7 @@ client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 The app is built against the published Student API contract in
 [`packages/openapi`](../packages/openapi/README.md), never against guesses. That file is a
 copy of the backend's contract (the Student API is built in the backend repository, not here).
-It is at **0.42.0**, with `x-source-commit` naming the backend commit it was copied from.
+It is at **0.44.0**, with `x-source-commit` naming the backend commit it was copied from.
 
 `packages/openapi/README.md` says how to start a mock server from its examples and how to pick a
 named example; point the dev configuration's API base URL at the mock. The Dart client is

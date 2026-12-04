@@ -865,7 +865,7 @@ class JoiningApi {
 
   /// Upload the ID
   ///
-  /// multipart/form-data: `file` (JPEG, PNG or PDF, at most 5 MB), `id_type`, and `id_last4`: only the last 4 characters of the ID number. The full number is never sent or kept. 
+  /// multipart/form-data: `file` (JPEG, PNG or PDF, at most 5 MB), `id_type`, `id_last4`: only the last 4 characters of the ID number, and an optional `side` (`front` or `back`, default `front`). Send the back as a second upload with `side=back`. The full number is never sent or kept. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -884,7 +884,10 @@ class JoiningApi {
   ///
   /// * [String] xAppVersion:
   ///   The app's version, for example 1.2.0. The web version sends none.
-  Future<Response> uploadIdDocumentWithHttpInfo(String id, String idempotencyKey, MultipartFile file, String idType, String idLast4, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+  ///
+  /// * [String] side:
+  ///   The side of the ID; default front.
+  Future<Response> uploadIdDocumentWithHttpInfo(String id, String idempotencyKey, MultipartFile file, String idType, String idLast4, { String? xAppVersion, String? side, Future<void>? abortTrigger, }) async {
     // ignore: prefer_const_declarations
     final path = r'/v1/me/registrations/{id}/id-document'
       .replaceAll('{id}', id);
@@ -918,6 +921,10 @@ class JoiningApi {
       hasFields = true;
       mp.fields[r'id_last4'] = parameterToString(idLast4);
     }
+    if (side != null) {
+      hasFields = true;
+      mp.fields[r'side'] = parameterToString(side);
+    }
     if (hasFields) {
       postBody = mp;
     }
@@ -936,7 +943,7 @@ class JoiningApi {
 
   /// Upload the ID
   ///
-  /// multipart/form-data: `file` (JPEG, PNG or PDF, at most 5 MB), `id_type`, and `id_last4`: only the last 4 characters of the ID number. The full number is never sent or kept. 
+  /// multipart/form-data: `file` (JPEG, PNG or PDF, at most 5 MB), `id_type`, `id_last4`: only the last 4 characters of the ID number, and an optional `side` (`front` or `back`, default `front`). Send the back as a second upload with `side=back`. The full number is never sent or kept. 
   ///
   /// Parameters:
   ///
@@ -953,8 +960,11 @@ class JoiningApi {
   ///
   /// * [String] xAppVersion:
   ///   The app's version, for example 1.2.0. The web version sends none.
-  Future<Registration?> uploadIdDocument(String id, String idempotencyKey, MultipartFile file, String idType, String idLast4, { String? xAppVersion, Future<void>? abortTrigger, }) async {
-    final response = await uploadIdDocumentWithHttpInfo(id, idempotencyKey, file, idType, idLast4, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+  ///
+  /// * [String] side:
+  ///   The side of the ID; default front.
+  Future<Registration?> uploadIdDocument(String id, String idempotencyKey, MultipartFile file, String idType, String idLast4, { String? xAppVersion, String? side, Future<void>? abortTrigger, }) async {
+    final response = await uploadIdDocumentWithHttpInfo(id, idempotencyKey, file, idType, idLast4, xAppVersion: xAppVersion, side: side, abortTrigger: abortTrigger,);
     if (response.statusCode >= HttpStatus.badRequest) {
       throw ApiException(response.statusCode, await _decodeBodyBytes(response));
     }

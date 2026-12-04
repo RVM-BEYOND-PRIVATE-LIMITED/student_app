@@ -25,6 +25,8 @@ class VideoLibraryVideosInner {
     required this.accessEndsOn,
     required this.lastPositionS,
     required this.lastWatchedAt,
+    this.description,
+    this.thumbnailUrl,
   });
 
   String id;
@@ -57,6 +59,12 @@ class VideoLibraryVideosInner {
   /// When that position was recorded. Null when never started.
   DateTime? lastWatchedAt;
 
+  /// What the video covers, in a few lines (0.44.0). Null when none was written.
+  String? description;
+
+  /// A picture of the video (0.44.0), a JPEG link valid for a few hours; fetch the library again for a fresh one. Null when there is none.
+  String? thumbnailUrl;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is VideoLibraryVideosInner &&
     other.id == id &&
@@ -70,7 +78,9 @@ class VideoLibraryVideosInner {
     other.lockedReason == lockedReason &&
     other.accessEndsOn == accessEndsOn &&
     other.lastPositionS == lastPositionS &&
-    other.lastWatchedAt == lastWatchedAt;
+    other.lastWatchedAt == lastWatchedAt &&
+    other.description == description &&
+    other.thumbnailUrl == thumbnailUrl;
 
   @override
   int get hashCode =>
@@ -86,10 +96,12 @@ class VideoLibraryVideosInner {
     (lockedReason == null ? 0 : lockedReason!.hashCode) +
     (accessEndsOn == null ? 0 : accessEndsOn!.hashCode) +
     (lastPositionS == null ? 0 : lastPositionS!.hashCode) +
-    (lastWatchedAt == null ? 0 : lastWatchedAt!.hashCode);
+    (lastWatchedAt == null ? 0 : lastWatchedAt!.hashCode) +
+    (description == null ? 0 : description!.hashCode) +
+    (thumbnailUrl == null ? 0 : thumbnailUrl!.hashCode);
 
   @override
-  String toString() => 'VideoLibraryVideosInner[id=$id, kind=$kind, title=$title, course=$course, moduleName=$moduleName, batchId=$batchId, durationS=$durationS, viewsLeft=$viewsLeft, lockedReason=$lockedReason, accessEndsOn=$accessEndsOn, lastPositionS=$lastPositionS, lastWatchedAt=$lastWatchedAt]';
+  String toString() => 'VideoLibraryVideosInner[id=$id, kind=$kind, title=$title, course=$course, moduleName=$moduleName, batchId=$batchId, durationS=$durationS, viewsLeft=$viewsLeft, lockedReason=$lockedReason, accessEndsOn=$accessEndsOn, lastPositionS=$lastPositionS, lastWatchedAt=$lastWatchedAt, description=$description, thumbnailUrl=$thumbnailUrl]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -137,6 +149,16 @@ class VideoLibraryVideosInner {
     } else {
       json[r'last_watched_at'] = null;
     }
+    if (this.description != null) {
+      json[r'description'] = this.description;
+    } else {
+      json[r'description'] = null;
+    }
+    if (this.thumbnailUrl != null) {
+      json[r'thumbnail_url'] = this.thumbnailUrl;
+    } else {
+      json[r'thumbnail_url'] = null;
+    }
     return json;
   }
 
@@ -183,6 +205,8 @@ class VideoLibraryVideosInner {
         accessEndsOn: mapDateTime(json, r'access_ends_on', r''),
         lastPositionS: mapValueOfType<int>(json, r'last_position_s'),
         lastWatchedAt: mapDateTime(json, r'last_watched_at', r''),
+        description: mapValueOfType<String>(json, r'description'),
+        thumbnailUrl: mapValueOfType<String>(json, r'thumbnail_url'),
       );
     }
     return null;

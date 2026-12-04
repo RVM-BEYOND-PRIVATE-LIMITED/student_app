@@ -237,6 +237,7 @@ part 'model/refresh_request.dart';
 part 'model/registration.dart';
 part 'model/registration_fields.dart';
 part 'model/registration_id_document.dart';
+part 'model/registration_id_documents_inner.dart';
 part 'model/registration_joining_payment.dart';
 part 'model/registration_undertaking.dart';
 part 'model/request_deletion_request.dart';

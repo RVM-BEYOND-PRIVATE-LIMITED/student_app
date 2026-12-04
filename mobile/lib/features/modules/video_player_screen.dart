@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 import 'package:vdocipher_flutter/vdocipher_flutter.dart';
@@ -24,7 +26,10 @@ import '../../widgets/student_reveal.dart';
 /// session and a view is counted only on its side. RVM's own stream plays in
 /// an ordinary player with a moving watermark and no download, share, cast or
 /// picture-in-picture control; the VdoCipher player stays as the fallback the
-/// server can switch back to.
+/// server can switch back to. Since 3 Dec 2026 the stream may be a
+/// time-limited Cloudflare R2 link: the player re-opens a lapsed or dropped
+/// one and carries on from the same second, with a seek bar, the video's
+/// picture while it starts and a full-screen mode that keeps the watermark.
 class VideoPlaybackScreen extends StatefulWidget {
   const VideoPlaybackScreen({super.key, required this.video});
 
@@ -35,16 +40,43 @@ class VideoPlaybackScreen extends StatefulWidget {
 }
 
 class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
+  /// Cloudflare R2 (KP, 3 Dec 2026): `stream_url` may be a time-limited
+  /// storage link. A link that lapses (a long pause) or a dropped connection
+  /// must not end the lesson: the player asks the server whether this
+  /// playback is still open, opens it again (inside the resume window that
+  /// spends no view) and carries on from the same second. A playback ended
+  /// on purpose (opened on another phone, stopped by the centre) is never
+  /// opened again. At most [_recoverMax] re-opens in [_recoverWindow].
+  static const _recoverMax = 4;
+  static const _recoverWindow = Duration(minutes: 10);
+
+  /// Waiting this long for data while meant to be playing counts as a
+  /// dropped link.
+  static const _stallAfter = Duration(seconds: 25);
+
+  /// A failed re-open (no connection) is tried again after this long.
+  static const _retryAfter = Duration(seconds: 4);
+
   Map<String, dynamic>? _session;
   VdoPlayerController? _vdo;
   VideoPlayerController? _video;
   Timer? _beat;
   Timer? _watermark;
+  Timer? _stall;
+  Timer? _retry;
   DateTime? _lastBeat;
   int _furthest = 0;
   int _corner = 0;
   bool _starting = true;
   bool _stopped = false;
+  bool _recovering = false;
+  bool _wantPlay = true;
+  bool _full = false;
+
+  /// The last second the player reached before anything failed: a failed
+  /// player reports 0, so a re-open starts from here.
+  int _lastGood = 0;
+  final List<DateTime> _recoveries = [];
   String? _message;
 
   /// The video came with no id: there is nothing to ask the server for.
@@ -63,8 +95,11 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
   void dispose() {
     _beat?.cancel();
     _watermark?.cancel();
+    _stall?.cancel();
+    _retry?.cancel();
     _video?.removeListener(_onVideoChanged);
     unawaited(_video?.dispose());
+    if (_full) _restoreScreen().catchError((Object _) {}).ignore();
     final sessionId = '${_session?['session_id'] ?? ''}';
     if (sessionId.isNotEmpty) {
       getIt<StudentApi>()
@@ -76,6 +111,12 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     } catch (_) {}
     super.dispose();
   }
+
+  String get _couldNotPlay => tr(
+    context,
+    'The video could not play. Try again.',
+    'वीडियो नहीं चल सका। फिर कोशिश करें।',
+  );
 
   Future<void> _start() async {
     if (_videoId.isEmpty) {
@@ -114,25 +155,22 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       _lastBeat = DateTime.now();
     });
     if ('${session['provider'] ?? 'vdocipher'}' == 'self') {
-      await _startSelf(session);
+      // Where the student stopped last time (0.38.0).
+      final at = (session['last_position_s'] as num?)?.toInt() ?? 0;
+      if (!await _startSelf(session, at: at) && mounted && !_stopped) {
+        setState(() => _message = _couldNotPlay);
+      }
     }
   }
 
-  /// RVM's own stream (#85): a signed URL from the server, read like any
-  /// HTTP video. It carries no Authorization header and is never cached.
-  Future<void> _startSelf(Map<String, dynamic> session) async {
-    final raw = '${session['stream_url'] ?? ''}';
-    final uri = Uri.tryParse(raw);
-    if (uri == null || !uri.hasScheme) {
-      setState(() {
-        _message = tr(
-          context,
-          'The video could not play. Try again.',
-          'वीडियो नहीं चल सका। फिर कोशिश करें।',
-        );
-      });
-      return;
-    }
+  /// RVM's own stream (#85), or a Cloudflare R2 link (3 Dec 2026): read like
+  /// any HTTP video. It carries no Authorization header and is never cached.
+  /// The new player replaces the old one only once it holds its first
+  /// picture at [at] seconds, so a re-open never shows an empty frame.
+  /// False when the stream could not be opened.
+  Future<bool> _startSelf(Map<String, dynamic> session, {int at = 0}) async {
+    final uri = Uri.tryParse('${session['stream_url'] ?? ''}');
+    if (uri == null || !uri.hasScheme) return false;
     final controller = VideoPlayerController.networkUrl(
       uri,
       videoPlayerOptions: VideoPlayerOptions(
@@ -140,49 +178,168 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
         allowBackgroundPlayback: false,
       ),
     );
-    _video = controller;
-    controller.addListener(_onVideoChanged);
     try {
       await controller.initialize();
-      if (!mounted) return;
-      await controller.play();
-      if (!mounted) return;
-      setState(() {});
-      _startHeartbeat();
-      _startWatermark();
+      final length = controller.value.duration.inSeconds;
+      if (at > 0 && (length == 0 || at < length - 2)) {
+        await controller.seekTo(Duration(seconds: at));
+      }
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _message = tr(
-          context,
-          'The video could not play. Try again.',
-          'वीडियो नहीं चल सका। फिर कोशिश करें।',
-        );
-      });
+      unawaited(controller.dispose());
+      return false;
     }
+    if (!mounted || _stopped) {
+      unawaited(controller.dispose());
+      return true;
+    }
+    final old = _video;
+    old?.removeListener(_onVideoChanged);
+    controller.addListener(_onVideoChanged);
+    _lastGood = controller.value.position.inSeconds;
+    setState(() => _video = controller);
+    if (old != null) unawaited(old.dispose());
+    if (_wantPlay) {
+      try {
+        await controller.play();
+      } catch (_) {}
+    }
+    if (!mounted) return true;
+    _startHeartbeat();
+    _startWatermark();
+    return true;
   }
 
   void _onVideoChanged() {
     final value = _video?.value;
-    if (value == null || !mounted) return;
-    if (value.hasError && !_stopped) {
-      _stopped = true;
-      _beat?.cancel();
-      _watermark?.cancel();
-      setState(() {
-        _message = value.errorDescription?.contains('410') == true
-            ? tr(
-                context,
-                'This playback has ended. Open the video again.',
-                'यह प्लेबैक खत्म हो गया। वीडियो फिर खोलें।',
-              )
-            : tr(
-                context,
-                'The video could not play. Try again.',
-                'वीडियो नहीं चल सका। फिर कोशिश करें।',
-              );
-      });
+    if (value == null || !mounted || _stopped) return;
+    if (value.hasError) {
+      unawaited(_recover());
+      return;
     }
+    if (value.isInitialized) _lastGood = value.position.inSeconds;
+    // Waiting for data for long while meant to be playing: a lapsed link.
+    if (value.isBuffering && _wantPlay && !_recovering) {
+      _stall ??= Timer(_stallAfter, () {
+        _stall = null;
+        if (mounted && !_stopped && (_video?.value.isBuffering ?? false)) {
+          unawaited(_recover());
+        }
+      });
+    } else {
+      _stall?.cancel();
+      _stall = null;
+    }
+  }
+
+  /// Opens this playback again after a lapsed link or a dropped connection
+  /// and carries on from the same second (see [_recoverMax]).
+  Future<void> _recover() async {
+    if (_recovering || _stopped || !mounted) return;
+    final now = DateTime.now();
+    _recoveries.removeWhere((t) => now.difference(t) > _recoverWindow);
+    if (_recoveries.length >= _recoverMax) {
+      await _stopWith(
+        tr(
+          context,
+          'The video keeps stopping. Check your internet, then open it again.',
+          'वीडियो बार-बार रुक रहा है। इंटरनेट देखें, फिर वीडियो खोलें।',
+        ),
+      );
+      return;
+    }
+    _recoveries.add(now);
+    final at = _lastGood;
+    if (at > _furthest) _furthest = at;
+    _beat?.cancel();
+    _stall?.cancel();
+    _stall = null;
+    setState(() => _recovering = true);
+    final api = getIt<StudentApi>();
+    var again = false;
+    try {
+      // Is this playback still ours? Opened on another phone or stopped by
+      // the centre: never take it back. A failed beat says nothing: the new
+      // playback below answers for the video.
+      final old = '${_session?['session_id'] ?? ''}';
+      final (beat, _) = await api.tryPostJson(
+        '/v1/playback/sessions/$old/heartbeat',
+        {'position_s': _furthest, 'elapsed_s': 0},
+      );
+      if (!mounted || _stopped) return;
+      final reason = '${beat?['reason'] ?? ''}';
+      if (beat?['stop'] == true && reason != 'closed') {
+        await _stopWith(_stopLine(reason));
+        return;
+      }
+      final (data, failure) = await api.tryPostJson('/v1/playback/sessions', {
+        'video_id': _videoId,
+      });
+      if (!mounted || _stopped) {
+        final opened = '${data?['session_id'] ?? ''}';
+        if (opened.isNotEmpty) {
+          api.tryPostJson('/v1/playback/sessions/$opened/end', {}).ignore();
+        }
+        return;
+      }
+      if (failure != null) {
+        final passing =
+            failure is NoConnectionFailure ||
+            failure is TimeoutFailure ||
+            (failure.statusCode ?? 0) >= 500;
+        if (passing) {
+          again = true;
+        } else {
+          await _stopWith(failureLine(failure, context.l10n));
+        }
+        return;
+      }
+      final next = data ?? const <String, dynamic>{};
+      if ('${next['provider'] ?? ''}' != 'self') {
+        await _stopWith(_stopLine('closed'));
+        return;
+      }
+      _session = next;
+      _lastBeat = DateTime.now();
+      if (!await _startSelf(next, at: at)) again = true;
+    } finally {
+      if (mounted) setState(() => _recovering = false);
+      if (again && mounted && !_stopped) {
+        _retry?.cancel();
+        _retry = Timer(_retryAfter, () => unawaited(_recover()));
+      }
+    }
+  }
+
+  /// Why the server stopped this playback, in the student's words.
+  String _stopLine(String reason) => switch (reason) {
+    'revoked' => tr(
+      context,
+      'This video was stopped by your centre.',
+      'यह वीडियो आपके सेंटर ने रोक दिया।',
+    ),
+    'replaced' => tr(
+      context,
+      'This video was opened on another phone.',
+      'यह वीडियो दूसरे फ़ोन पर खुल गया।',
+    ),
+    _ => tr(
+      context,
+      'This video was closed. Open it again to continue.',
+      'यह वीडियो बंद हो गया। जारी रखने के लिए फिर खोलें।',
+    ),
+  };
+
+  /// Stops for good and says [line] where the player was.
+  Future<void> _stopWith(String line) async {
+    _stopped = true;
+    _beat?.cancel();
+    _watermark?.cancel();
+    _stall?.cancel();
+    _retry?.cancel();
+    await _pauseAll();
+    if (_full) await _setFull(false);
+    if (!mounted) return;
+    setState(() => _message = line);
   }
 
   void _onVdoCreated(VdoPlayerController controller) {
@@ -238,7 +395,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
 
   Future<void> _sendBeat() async {
     final sessionId = '${_session?['session_id'] ?? ''}';
-    if (sessionId.isEmpty || _stopped) return;
+    if (sessionId.isEmpty || _stopped || _recovering) return;
     final position = await _positionSeconds();
     if (position > _furthest) _furthest = position;
     final now = DateTime.now();
@@ -251,68 +408,81 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       {'position_s': _furthest, 'elapsed_s': elapsed < 0 ? 0 : elapsed},
     );
     if (!mounted) return;
+    // A re-open replaced this playback while the beat was on its way.
+    if (_recovering || '${_session?['session_id'] ?? ''}' != sessionId) return;
     if (failure != null) {
       // 410 SESSION_ENDED means the server has ended this playback: the
       // stream URL is now a 410 too, so stop and say so.
       if (failure.statusCode == 410 || failure.code == 'SESSION_ENDED') {
-        _stopped = true;
-        _beat?.cancel();
-        _watermark?.cancel();
-        await _pauseAll();
-        if (!mounted) return;
-        setState(() {
-          _message = tr(
+        await _stopWith(
+          tr(
             context,
             'This playback has ended. Open the video again.',
             'यह प्लेबैक खत्म हो गया। वीडियो फिर खोलें।',
-          );
-        });
+          ),
+        );
       }
       // Any other failed beat is ignored; the next one tries again.
       return;
     }
     final reply = replyData ?? const <String, dynamic>{};
-    if (reply['stop'] == true) {
-      _stopped = true;
-      _beat?.cancel();
-      _watermark?.cancel();
-      await _pauseAll();
-      if (!mounted) return;
-      setState(() {
-        _message = switch ('${reply['reason'] ?? ''}') {
-          'revoked' => tr(
-            context,
-            'This video was stopped by your centre.',
-            'यह वीडियो आपके सेंटर ने रोक दिया।',
-          ),
-          'replaced' => tr(
-            context,
-            'This video was opened on another phone.',
-            'यह वीडियो दूसरे फ़ोन पर खुल गया।',
-          ),
-          _ => tr(
-            context,
-            'This video was closed. Open it again to continue.',
-            'यह वीडियो बंद हो गया। जारी रखने के लिए फिर खोलें।',
-          ),
-        };
-      });
+    if (reply['stop'] != true) return;
+    final reason = '${reply['reason'] ?? ''}';
+    // Closed for silence (the phone slept): the own stream opens it again
+    // and carries on; a playback ended on purpose stays ended.
+    if (reason == 'closed' && _isSelf) {
+      unawaited(_recover());
+      return;
     }
+    await _stopWith(_stopLine(reason));
   }
 
   Future<void> _toggle() async {
     if (_stopped) return;
+    // While the playback is re-opened a tap only changes what happens next.
+    if (_recovering) {
+      _wantPlay = !_wantPlay;
+      return;
+    }
     final video = _video;
     if (video != null) {
       if (video.value.isPlaying) {
+        _wantPlay = false;
         await video.pause();
       } else {
+        _wantPlay = true;
         await video.play();
       }
       if (mounted) setState(() {});
       return;
     }
     // The VdoCipher player owns its controls; a tap on our page does nothing.
+  }
+
+  /// Full screen: the phone turns sideways and the bars hide; the watermark
+  /// stays on the picture. Back leaves full screen first.
+  Future<void> _setFull(bool on) async {
+    if (mounted) setState(() => _full = on);
+    try {
+      if (on) {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        await SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      } else {
+        await _restoreScreen();
+      }
+    } catch (_) {}
+  }
+
+  /// The app's own screen settings: both bars, any way the phone is held.
+  static Future<void> _restoreScreen() async {
+    await SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: SystemUiOverlay.values,
+    );
+    await SystemChrome.setPreferredOrientations(const []);
   }
 
   @override
@@ -335,6 +505,28 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       ),
       false => ('player', _player(watermark)),
     };
+    if (_full && state == 'player' && _isSelf) {
+      final video = _video?.value;
+      return SecureScreen(
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) unawaited(_setFull(false));
+          },
+          child: Scaffold(
+            backgroundColor: context.palette.photo,
+            body: Center(
+              child: AspectRatio(
+                aspectRatio: video != null && video.isInitialized
+                    ? video.aspectRatio
+                    : VideoFrameLayout.wide,
+                child: _selfPlayer(watermark),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return SecureScreen(
       child: Scaffold(
         appBar: AppBar(title: Text('${widget.video['title'] ?? ''}')),
@@ -352,6 +544,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
   Widget _player(String watermark) {
     final text = Theme.of(context).textTheme;
     final video = _video?.value;
+    final about = '${widget.video['description'] ?? ''}'.trim();
     return VideoFrameLayout(
       aspectRatio: _isSelf && video != null && video.isInitialized
           ? video.aspectRatio
@@ -373,13 +566,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
               onFullscreenChange: (_) {},
               onError: (error) {
                 if (!mounted) return;
-                setState(() {
-                  _message = tr(
-                    context,
-                    'The video could not play. Try again.',
-                    'वीडियो नहीं चल सका। फिर कोशिश करें।',
-                  );
-                });
+                setState(() => _message = _couldNotPlay);
               },
             ),
       below: StudentPageBody(
@@ -391,6 +578,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
                   tr(context, 'Continuing the same view.', 'वही व्यू जारी है।'),
                   style: text.labelSmall,
                 ),
+              if (about.isNotEmpty) StudentParagraph(about),
               StudentParagraph(
                 '${tr(context, 'Views left', 'बचे व्यू')}: ${_session?['views_left'] ?? 0}',
               ),
@@ -409,56 +597,209 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     );
   }
 
+  /// The video's picture (0.44.0), shown while the stream starts.
+  Widget? _poster() {
+    final url =
+        '${_session?['thumbnail_url'] ?? widget.video['thumbnail_url'] ?? ''}';
+    if (!url.startsWith('https://') && !url.startsWith('http://')) return null;
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+
   /// RVM's own stream in the frame [_player] sizes: its dark block pulsing
-  /// while the stream starts (never a spinner, rvm-ds@1), then the video
-  /// with the play mark when paused and the moving watermark.
+  /// while the stream starts (never a spinner, rvm-ds@1) with the video's
+  /// picture over it, then the video with the play mark when paused, a
+  /// quiet "Loading" while data is on its way, the moving watermark, and
+  /// the seek bar with the full-screen button.
   Widget _selfPlayer(String watermark) {
     final controller = _video;
+    final poster = _poster();
     if (controller == null || !controller.value.isInitialized) {
       return Semantics(
         label: context.l10n.loading,
-        child: const ExcludeSemantics(child: _FrameBlock()),
+        child: ExcludeSemantics(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const _FrameBlock(),
+              if (poster != null) Opacity(opacity: 0.6, child: poster),
+              if (_recovering)
+                Center(
+                  child: _PlayerNote(
+                    tr(context, 'Reconnecting…', 'फिर से जुड़ रहा है…'),
+                  ),
+                ),
+            ],
+          ),
+        ),
       );
     }
-    final value = controller.value;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _toggle,
-          child: VideoPlayer(controller),
-        ),
-        // Paused: the design system's play mark (the orange fade).
-        if (!value.isPlaying)
-          const IgnorePointer(child: Center(child: StudentPlayMark())),
-        if (watermark.isNotEmpty)
-          IgnorePointer(
-            child: AnimatedAlign(
-              duration: const Duration(milliseconds: 700),
-              alignment: _watermarkAlignment,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  watermark,
-                  style: TextStyle(
-                    color: context.palette.white.withValues(alpha: 0.7),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    shadows: [
-                      Shadow(
-                        blurRadius: 4,
-                        color: context.palette.navyDeep.withValues(alpha: 0.54),
-                      ),
-                    ],
-                  ),
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final waiting = _recovering || (value.isBuffering && _wantPlay);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: context.palette.photo),
+            if (poster != null &&
+                !value.isPlaying &&
+                value.position == Duration.zero)
+              poster,
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggle,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: value.aspectRatio,
+                  child: VideoPlayer(controller),
                 ),
               ),
             ),
-          ),
-      ],
+            // Paused: the design system's play mark (the orange fade).
+            if (!value.isPlaying && !waiting)
+              const IgnorePointer(child: Center(child: StudentPlayMark())),
+            if (waiting)
+              IgnorePointer(
+                child: Center(
+                  child: _PlayerNote(
+                    _recovering
+                        ? tr(context, 'Reconnecting…', 'फिर से जुड़ रहा है…')
+                        : context.l10n.loading,
+                  ),
+                ),
+              ),
+            if (watermark.isNotEmpty)
+              IgnorePointer(
+                child: AnimatedAlign(
+                  duration: const Duration(milliseconds: 700),
+                  alignment: _watermarkAlignment,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 56),
+                    child: Text(
+                      watermark,
+                      style: TextStyle(
+                        color: context.palette.white.withValues(alpha: 0.7),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        shadows: [
+                          Shadow(
+                            blurRadius: 4,
+                            color: context.palette.navyDeep.withValues(
+                              alpha: 0.54,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _controls(controller, value),
+            ),
+          ],
+        );
+      },
     );
   }
+
+  /// The strip along the frame's foot: where the video is, the seek bar
+  /// (drag or tap to move), its length and the full-screen button. Its
+  /// words are held at 1.5x so the bar keeps room at the largest text.
+  Widget _controls(VideoPlayerController controller, VideoPlayerValue value) {
+    final palette = context.palette;
+    final style = TextStyle(
+      color: palette.onPhoto,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final fullLabel = _full
+        ? tr(context, 'Leave full screen', 'पूरी स्क्रीन से बाहर')
+        : tr(context, 'Full screen', 'पूरी स्क्रीन');
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.5,
+      child: ColoredBox(
+        color: palette.photo.withValues(alpha: 0.62),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 12),
+          child: Row(
+            children: [
+              Text(_clock(value.position), style: style),
+              const SizedBox(width: 10),
+              Expanded(
+                child: VideoProgressIndicator(
+                  controller,
+                  allowScrubbing: true,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  colors: VideoProgressColors(
+                    playedColor: palette.accent,
+                    bufferedColor: palette.onPhoto.withValues(alpha: 0.32),
+                    backgroundColor: palette.onPhoto.withValues(alpha: 0.14),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(_clock(value.duration), style: style),
+              IconButton(
+                onPressed: () => unawaited(_setFull(!_full)),
+                tooltip: fullLabel,
+                color: palette.onPhoto,
+                icon: Icon(
+                  _full
+                      ? Icons.fullscreen_exit_rounded
+                      : Icons.fullscreen_rounded,
+                  semanticLabel: fullLabel,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _clock(Duration d) {
+    final s = d.inSeconds < 0 ? 0 : d.inSeconds;
+    final h = s ~/ 3600;
+    final m = (s % 3600) ~/ 60;
+    final sec = (s % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+  }
+}
+
+/// A quiet note over the picture ("Loading", "Reconnecting"): no spinner
+/// (rvm-ds@1), the photo colour under the words.
+class _PlayerNote extends StatelessWidget {
+  const _PlayerNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+    decoration: BoxDecoration(
+      color: context.palette.photo.withValues(alpha: 0.78),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: context.palette.onPhoto,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 }
 
 /// The player's frame over the working area under it (the player and its

@@ -565,6 +565,8 @@ class ApiClient {
           return RegistrationFields.fromJson(value);
         case 'RegistrationIdDocument':
           return RegistrationIdDocument.fromJson(value);
+        case 'RegistrationIdDocumentsInner':
+          return RegistrationIdDocumentsInner.fromJson(value);
         case 'RegistrationJoiningPayment':
           return RegistrationJoiningPayment.fromJson(value);
         case 'RegistrationUndertaking':

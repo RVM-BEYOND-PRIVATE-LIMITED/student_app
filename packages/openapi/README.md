@@ -4,8 +4,12 @@
 against. It is a **copy**: the Student API is built in the backend repository, and the backend's
 contract is the source of truth. This copy never leads.
 
-**Status: 0.42.0 is published** (1 Dec 2026): the whole Stage 1A, Stage 3 and Stage 4 `/v1`
-surface. This copy adds the Pack 03 shapes (0.42.0, #784): coins, leaderboard, the home class
+**Status: 0.44.0 is published** (3 Dec 2026): the whole Stage 1A, Stage 3 and Stage 4 `/v1`
+surface. This copy adds recorded videos from Cloudflare R2 storage (0.44.0: a description and a
+picture on each video, a poster on the playback, and a `stream_url` that may be a time-limited
+storage link), the pilot phone change (0.43.1) and the Pack 03 web gaps (0.43.0, #832: any fee
+amount from Rs 1, qualification, ID document sides and community search). It also carries the
+Pack 03 shapes (0.42.0, #784): coins, leaderboard, the home class
 card, video access end, planned tests, interview prep, course family and short names, the profile
 batch/email/admission date, and the community photo, share and in-post moderation. It also carries
 the public batches, videos and seat-request forms (0.39.0 to 0.41.0, student_app #103), continue
