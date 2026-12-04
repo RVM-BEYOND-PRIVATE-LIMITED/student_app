@@ -119,6 +119,32 @@ function isoDay(date) {
 }
 function serverText(value) { return String(value ?? '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()); }
 async function safeCall(path) { try { return await call(path); } catch { return null; } }
+// Like safeCall, but a refusal comes back as { error: code }, so a screen can say why a list is empty.
+async function callOrError(path) { try { return await call(path); } catch (e) { return { error: e.code || 'ERROR' }; } }
+function videosEmpty(videos) {
+  if (videos?.error === 'MODULE_OFF') return 'Videos are not open yet.';
+  if (videos?.error) return 'Videos could not load. Try again later.';
+  return 'No videos yet. Your centre adds them here.';
+}
+
+// What is owed and when (Fees, Home). An instalment order pays everything still due up to its date
+// (the server's rule), so a plan row's amount to pay counts the earlier unpaid rows too.
+function unpaidRows(fees) {
+  return (fees?.plan || [])
+    .filter((p) => p.status !== 'paid' && Number(p.balance_due_paise ?? p.amount_paise) > 0)
+    .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+}
+function dueUpTo(fees, date) {
+  return unpaidRows(fees).filter((p) => p.due_date <= date).reduce((sum, p) => sum + Number(p.balance_due_paise ?? p.amount_paise), 0);
+}
+function nextFee(fees) {
+  const rows = unpaidRows(fees);
+  if (!rows.length) return { amount: Number(fees?.due_paise || 0), dueDate: null, date: fees?.next_due_date || null, overdue: false };
+  const overdue = rows.filter((p) => p.status === 'overdue');
+  // Overdue rows are paid together; otherwise the next row on its own.
+  const target = overdue.length ? overdue[overdue.length - 1] : rows[0];
+  return { amount: dueUpTo(fees, target.due_date), dueDate: target.due_date, date: overdue.length ? overdue[0].due_date : target.due_date, overdue: overdue.length > 0 };
+}
 
 // The Pack 03 web shell: the dark side menu (W01–W07) and the working area.
 const NAV = [
@@ -205,7 +231,7 @@ function setupAction(el) {
     const action = el.dataset.action;
     const id = el.dataset.id;
     try {
-      if (action === 'pay') return payInstalment(el.dataset.due);
+      if (action === 'pay') return openPayPanel(el.dataset.due ? { purpose: 'instalment', dueDate: el.dataset.due, amount: Number(el.dataset.amount || 0) } : { purpose: 'balance', full: el.dataset.full === '1' });
       if (action === 'receipt') return downloadReceipt(id);
       if (action === 'video') return openVideo(id);
       if (action === 'group') return renderCommunityGroup(id, el.dataset.name);
@@ -667,7 +693,7 @@ async function renderHome() {
   const [me, today, fees, attendance, tests, quiz, notices, videos, coins, jobs, registration] = await Promise.all([
     safeCall('/v1/me'), safeCall('/v1/me/today'), safeCall('/v1/me/fees'),
     safeCall('/v1/me/attendance'), safeCall('/v1/me/test-scores'),
-    safeCall('/v1/quizzes/daily'), safeCall('/v1/me/announcements'), safeCall('/v1/me/videos'),
+    safeCall('/v1/quizzes/daily'), safeCall('/v1/me/announcements'), callOrError('/v1/me/videos'),
     safeCall('/v1/me/coins'), safeCall('/v1/me/jobs-access'), safeCall('/v1/me/registrations'),
   ]);
   if (me) account = { ...(account || {}), ...me };
@@ -676,6 +702,9 @@ async function renderHome() {
   const visitor = isVisitor();
   const hold = !visitor && (today?.fee_hold?.on_hold === true || fees?.fee_hold?.on_hold === true);
   const due = Number(fees?.due_paise || 0);
+  // The next instalment, not the whole balance (it showed the balance before 4 Dec 2026).
+  const nf = nextFee(fees);
+  const holdAmount = nf.overdue ? nf.amount : due;
   // An unread fee (the call failed) is not "Fully paid": the account's own flag says then.
   const fullyPaid = !visitor && !hold && (fees ? due === 0 : Boolean(account?.fee_fully_paid));
   const classes = today?.classes || [];
@@ -695,7 +724,7 @@ async function renderHome() {
         <span class="muted sm">Pick the batch timing that suits you. A seat is checked when you confirm.</span>
         <div class="hstack" style="margin-top:10px"><button class="btn btn-primary btn-sm" data-screen="join">Choose your batch</button></div></div>`
     : hold
-    ? `<div class="w-last" style="background:var(--color-danger-tint);color:var(--color-danger)"><b>Fee hold.</b> ${escape(money(due))} was due ${escape(dayText(fees?.next_due_date) || 'now')}. You cannot attend or join online until it is paid. <button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(due))}</button></div>`
+    ? `<div class="w-last" style="background:var(--color-danger-tint);color:var(--color-danger)"><b>Fee hold.</b> ${escape(money(holdAmount))} was due ${escape(dayText(nf.date || fees?.next_due_date) || 'now')}. You cannot attend or join online until it is paid. <button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(holdAmount))}</button></div>`
     : first
     ? `<div class="w-last">
         <span class="cap muted">Today · ${escape(timeRange(first.start_time, first.end_time))}${first.mode ? ` · ${escape(serverText(first.mode))}` : ''}</span><br>
@@ -732,14 +761,14 @@ async function renderHome() {
     <div class="w-split">
       <div class="w-wide">
         ${quizCard}
-        <h2 class="h3">This week's videos</h2>
-        <div class="card tight">${videoRows || '<p class="p sm muted">No videos yet.</p>'}</div>
+        <div class="hstack between"><h2 class="h3">Your videos</h2>${(videos?.videos || []).length > 3 ? '<button class="btn btn-text btn-sm" data-screen="learn" data-learn-tab="videos">See all</button>' : ''}</div>
+        <div class="card tight">${videoRows || `<p class="p sm muted">${escape(videosEmpty(videos))}</p>`}</div>
       </div>
       <aside class="w-panel">
         ${!visitor && !hold && !fullyPaid && fees ? `<div class="card"><div class="stack">
           <span class="pill warm" style="align-self:flex-start">Next fee</span>
-          <span class="big">${escape(money(due))}</span>
-          <span class="cap">Due ${escape(dayText(fees?.next_due_date) || 'now')}</span>
+          <span class="big">${escape(money(nf.amount))}</span>
+          <span class="cap">${nf.overdue ? 'Overdue since' : 'Due'} ${escape(dayText(nf.date) || 'now')}${nf.amount < due ? ` · ${escape(money(due))} left in all` : ''}</span>
           <button class="btn btn-primary btn-md btn-block" data-screen="fees">Pay now</button>
         </div></div>` : ''}
         <button class="jobsbtn" data-action="jobs"><span class="ic"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11H4zM9 8V5h6v3"></path></svg></span><span class="grow"><b>Bada Bhai se miliye</b><small>${jobs?.allowed ? 'Jobs are open for you. Free for life.' : 'Opens when your full fee is paid'}</small></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></button>
@@ -847,7 +876,7 @@ async function renderTimetable(offset = 0) {
 // ── Learn (web.student_learning) ──────────────────────────────────────────
 async function renderLearn() {
   const [videos, tests, packs, fees] = await Promise.all([
-    safeCall('/v1/me/videos'), safeCall('/v1/me/test-scores'),
+    callOrError('/v1/me/videos'), safeCall('/v1/me/test-scores'),
     safeCall('/v1/interview-packs'), safeCall('/v1/me/fees'),
   ]);
   const locked = videos?.videos?.[0]?.locked_reason;
@@ -869,7 +898,7 @@ async function renderLearn() {
     `<div class="w-split">
       <div class="w-wide">
         <div class="tabs">${tab('videos', 'Videos')}${tab('tests', 'Tests')}${tab('interview', 'Interview prep')}</div>
-        ${pane('videos', `${locked ? `<div class="card note"><div class="hstack between wrap" style="gap:12px"><span><b>Videos open at full fee.</b> ${escape(money(fees?.due_paise))} left.</span><button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(fees?.due_paise))}</button></div></div>` : ''}<div class="w-scroll"><table class="w-table"><thead><tr><th>Video</th><th>Length</th><th>Views</th></tr></thead><tbody>${videoRows || '<tr><td colspan="3"><span class="cap muted">No videos yet.</span></td></tr>'}</tbody></table></div>
+        ${pane('videos', `${locked ? `<div class="card note"><div class="hstack between wrap" style="gap:12px"><span><b>Videos open at full fee.</b> ${escape(money(fees?.due_paise))} left.</span><button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(fees?.due_paise))}</button></div></div>` : ''}<div class="w-scroll"><table class="w-table"><thead><tr><th>Video</th><th>Length</th><th>Views</th></tr></thead><tbody>${videoRows || `<tr><td colspan="3"><span class="cap muted">${escape(videosEmpty(videos))}</span></td></tr>`}</tbody></table></div>
           <div class="card note"><p class="p sm"><b>Each video plays once.</b> A view counts after the first 5%; carry on within 60 minutes after a break. On the web the same watermark and one active session apply.</p></div>`)}
         ${pane('tests', `<h2 class="h3">Test marks</h2><div class="card"><div class="mini"><div><b>${escape(tests?.overall_pct ?? '—')}</b><span>Course score</span></div><div><b>${escape(count)} of ${escape(tests?.tests_planned ?? count)}</b><span>Tests</span></div></div></div>
           <div class="w-scroll"><table class="w-table"><thead><tr><th>Test</th><th>Marks</th><th>Status</th></tr></thead><tbody>${testRows || '<tr><td colspan="3"><span class="cap muted">No tests yet.</span></td></tr>'}</tbody></table></div>`)}
@@ -905,9 +934,17 @@ async function renderFees() {
   ]);
   const hold = fees?.fee_hold?.on_hold === true;
   const plan = fees?.plan || [];
-  const next = plan.find((p) => p.status !== 'paid') || null;
-  const nextAmount = next ? (next.balance_due_paise ?? next.amount_paise) : fees?.due_paise;
-  const planRows = plan.map((p) => `<tr><td>${escape(dayText(p.due_date))}</td><td>Instalment</td><td><span class="mono">${escape(money(p.amount_paise))}</span></td><td><span class="pill ${p.status === 'paid' ? 'good' : p.status === 'overdue' ? 'warm' : ''}">${escape(serverText(p.status))}</span></td><td>${p.status === 'paid' ? '<span class="cap">Paid</span>' : '<span class="cap">Not paid</span>'}</td></tr>`).join('');
+  const nf = nextFee(fees);
+  const nextAmount = nf.amount;
+  const due = Number(fees?.due_paise || 0);
+  feesTerms = terms;
+  feesNow = fees;
+  // Every unpaid row can be paid now, before its date (KP, 4 Dec 2026): the order pays everything due up to it.
+  const payRow = (p) => {
+    const amount = dueUpTo(fees, p.due_date);
+    return amount > 0 ? `<button class="btn btn-outline btn-sm" data-action="pay" data-due="${escape(p.due_date)}" data-amount="${escape(amount)}">Pay ${escape(money(amount))}</button>` : '<span class="cap">Not paid</span>';
+  };
+  const planRows = plan.map((p) => `<tr><td>${escape(dayText(p.due_date))}</td><td>Instalment${p.status !== 'paid' && Number(p.balance_due_paise) < Number(p.amount_paise) ? `<span class="s">${escape(money(p.balance_due_paise))} left</span>` : ''}</td><td><span class="mono">${escape(money(p.amount_paise))}</span></td><td><span class="pill ${p.status === 'paid' ? 'good' : p.status === 'overdue' ? 'warm' : ''}">${escape(serverText(p.status))}</span></td><td>${p.status === 'paid' ? '<span class="cap">Paid</span>' : payRow(p)}</td></tr>`).join('');
   const receiptRows = (receipts?.receipts || []).map((r) => `<tr><td>${escape(dayText(r.payment_date))}</td><td>Receipt</td><td><span class="mono">${escape(money(r.amount_paise))}</span></td><td><span class="pill good">Paid</span></td><td><button class="btn btn-text" data-action="receipt" data-id="${escape(r.id)}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"></path></svg><span>${escape(r.receipt_number)}</span></button></td></tr>`).join('');
   const rows = `${planRows}${receiptRows}`;
 
@@ -915,15 +952,18 @@ async function renderFees() {
     `<section class="w-hero" data-region="summary"><div class="stats">
       <div class="stat"><b>${escape(money(fees?.paid_paise))}</b><span>Paid</span></div>
       <div class="stat"><b>${escape(money(fees?.due_paise))}</b><span>Left</span></div>
-      <div class="stat"><b class="${hold ? 'bad' : ''}">${escape(money(nextAmount))}</b><span>Next · ${hold ? 'overdue' : escape(dayText(next?.due_date || fees?.next_due_date) || '—')}</span></div>
-    </div><div class="w-last">${hold ? `<b>Fee hold.</b> Pay ${escape(money(nextAmount))} to attend class again. The hold lifts by itself after payment.` : 'Reminders come 3 days before and on the due date. They never show amounts.'}<div class="hstack" style="margin-top:10px">
-      <button class="btn btn-primary btn-sm" data-action="pay" data-due="${escape(next?.due_date || '')}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4c6 0 8 1.5 8 5s-3 5-8 5l8 7"></path></svg><span>Pay ${escape(money(nextAmount))}</span></button>
+      <div class="stat"><b class="${hold || nf.overdue ? 'bad' : ''}">${escape(money(nextAmount))}</b><span>Next · ${nf.overdue ? 'overdue' : escape(dayText(nf.date) || '—')}</span></div>
+    </div><div class="w-last">${hold ? `<b>Fee hold.</b> Pay ${escape(money(nextAmount))} to attend class again. The hold lifts by itself after payment.` : due > 0 ? 'Pay any time before the date, or pay more to finish early. Reminders come 3 days before and on the due date.' : 'Your fee is fully paid.'}
+      ${due > 0 ? `<div class="hstack wrap keep" style="margin-top:10px;gap:8px">
+      <button class="btn btn-primary btn-sm" data-action="pay"${nf.dueDate ? ` data-due="${escape(nf.dueDate)}" data-amount="${escape(nextAmount)}"` : ''}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h11M7 9h11M7 4c6 0 8 1.5 8 5s-3 5-8 5l8 7"></path></svg><span>Pay ${escape(money(nextAmount))}</span></button>
+      ${nextAmount < due ? `<button class="btn btn-outline btn-sm" data-action="pay" data-full="1">Pay all ${escape(money(due))}</button>` : ''}
       <button class="btn btn-outline btn-sm" id="fees-another">Another amount</button>
-    </div></div></section>
+    </div>` : ''}</div></section>
+    <div class="card" id="pay-panel" hidden></div>
     <div class="w-split">
       <div class="w-wide">
         <h2 class="h3">Fee plan and receipts</h2>
-        <div class="w-scroll"><table class="w-table"><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Status</th><th>Receipt</th></tr></thead><tbody>${rows || '<tr><td colspan="5"><span class="cap muted">No plan yet.</span></td></tr>'}</tbody></table></div>
+        <div class="w-scroll"><table class="w-table"><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Status</th><th>Pay or receipt</th></tr></thead><tbody>${rows || '<tr><td colspan="5"><span class="cap muted">No plan yet.</span></td></tr>'}</tbody></table></div>
         ${terms?.text ? `<div class="card note"><p class="p sm">${escape(terms.text)}</p></div>` : ''}
       </div>
       <aside class="w-panel">
@@ -939,30 +979,68 @@ async function renderFees() {
       </aside>
     </div>`));
   wire();
-  on('fees-another', () => alert('Another amount is waiting on the fee-payment API (Scheduler_Backend #832).'));
+  on('fees-another', () => openPayPanel({ purpose: 'balance' }));
 }
-async function payInstalment(dueDate) {
-  const terms = await safeCall('/v1/me/payment-terms');
-  const order = await call('/v1/me/payment-orders', { method: 'POST', body: {
-    purpose: 'instalment',
-    due_date: dueDate || terms?.due_date,
-    accept_non_refundable: true,
-    text_version: terms?.text_version,
-  } });
-  if (!order?.checkout) {
-    alert(`Payment order ${order?.status || 'created'}. Complete it in the Android app for now.`);
-    return;
-  }
-  const checkout = order.checkout;
-  if (checkout.key && checkout.order_id) {
-    await loadScript('https://checkout.razorpay.com/v1/checkout.js');
-    new window.Razorpay({
-      key: checkout.key, order_id: checkout.order_id, amount: order.amount_paise,
-      name: 'RVM', description: 'Fees', handler: () => { renderFees(); },
-    }).open();
-  } else {
-    alert('This payment needs the Android app.');
-  }
+
+// The pay panel on the Fees screen. Before 4 Dec 2026 the web's fee payment sent `text_version` from a field
+// the terms reply does not have and read checkout fields the API does not send, so every order was refused;
+// it now sends the terms' `version` and opens Razorpay through openCheckout, as the joining payment does.
+//   instalment: everything due up to dueDate (paying a later row early pays the earlier ones with it);
+//   balance:    any amount from Rs 1 up to all that is left (full: all of it).
+let feesTerms = null;
+let feesNow = null;
+function openPayPanel({ purpose, dueDate = null, amount = 0, full = false }) {
+  const panel = document.getElementById('pay-panel');
+  if (!panel) { go('fees'); return; }
+  const left = Number(feesNow?.due_paise || 0);
+  const fixed = purpose === 'instalment' ? (amount || dueUpTo(feesNow, dueDate)) : full ? left : null;
+  const row = unpaidRows(feesNow).find((p) => p.due_date === dueDate);
+  const withEarlier = row && fixed > Number(row.balance_due_paise);
+  const title = purpose === 'instalment'
+    ? `Pay ${money(fixed)}: the fee due ${dayText(dueDate)}${withEarlier ? ' and the instalments before it' : ''}`
+    : full ? `Pay all that is left: ${money(left)}` : 'Pay another amount';
+  panel.innerHTML = `<div class="stack" style="gap:10px">
+    <b>${escape(title)}</b>
+    ${fixed === null ? `<label class="field"><span class="cap">Amount in rupees (₹1 to ${escape(money(left))})</span>
+      <input class="input" id="pay-amount" type="number" inputmode="numeric" min="1" max="${escape(Math.floor(left / 100))}" step="1" placeholder="e.g. 2000" /></label>` : ''}
+    ${feesTerms?.text ? `<p class="p sm">${escape(feesTerms.text)}</p>` : ''}
+    <label class="hstack" style="gap:8px;align-items:flex-start"><input type="checkbox" id="pay-accept" /><span class="sm">I understand every payment is part of the course fee and is non-refundable and non-transferable.</span></label>
+    <div class="hstack wrap keep" style="gap:8px">
+      <button class="btn btn-primary btn-sm" id="pay-go">${fixed === null ? 'Pay with Razorpay' : `Pay ${escape(money(fixed))} with Razorpay`}</button>
+      <button class="btn btn-outline btn-sm" id="pay-cancel">Cancel</button>
+    </div>
+    <p class="cap" id="pay-msg" role="status"></p>
+  </div>`;
+  panel.hidden = false;
+  panel.scrollIntoView?.({ block: 'nearest' });
+  const msg = document.getElementById('pay-msg');
+  on('pay-cancel', () => { panel.hidden = true; panel.innerHTML = ''; });
+  on('pay-go', async () => {
+    if (!feesTerms?.version) { msg.textContent = 'The payment terms did not load. Open Fees again.'; return; }
+    if (!document.getElementById('pay-accept').checked) { msg.textContent = 'Tick the non-refundable term first.'; return; }
+    const body = { purpose, accept_non_refundable: true, text_version: feesTerms.version };
+    if (purpose === 'instalment') body.due_date = dueDate;
+    if (fixed === null) {
+      const rupees = Number(document.getElementById('pay-amount').value || 0);
+      const paise = Math.round(rupees * 100);
+      if (!Number.isInteger(rupees) || paise < 100 || paise > left) { msg.textContent = `Enter a whole amount from ₹1 to ${money(left)}.`; return; }
+      body.amount_paise = paise;
+    } else if (purpose === 'balance') {
+      body.amount_paise = fixed;
+    }
+    const button = document.getElementById('pay-go');
+    button.disabled = true;
+    msg.textContent = '';
+    try {
+      const order = await call('/v1/me/payment-orders', { method: 'POST', body });
+      if (order.mode === 'dry_run' || !order.checkout) { msg.textContent = 'Dry run: payments are not live yet, so no money can be taken.'; button.disabled = false; return; }
+      await openCheckout(order, { description: 'Course fee', after: renderFees });
+      msg.textContent = 'Payment window opened. The receipt shows here once the payment is made.';
+    } catch (e) {
+      msg.textContent = e.message;
+      button.disabled = false;
+    }
+  });
 }
 
 function loadScript(src) {
@@ -1189,21 +1267,21 @@ async function loadRazorpay() {
   });
 }
 
-async function watchOrder(id) {
+async function watchOrder(id, after = renderJoin) {
   for (let i = 0; i < 20; i += 1) {
     const order = await call(`/v1/me/payment-orders/${id}`);
     if (order.paid) {
-      // The payment made the admission: the account is Registered now, and step 5 opens.
+      // A joining payment made the admission: the account is Registered now, and step 5 opens.
       const me = await safeCall('/v1/me');
       if (me) account = { ...(account || {}), ...me };
-      await renderJoin();
+      await after();
       return;
     }
     await new Promise((r) => setTimeout(r, 3000));
   }
 }
 
-async function openCheckout(order) {
+async function openCheckout(order, { description = 'Course fee', after = renderJoin } = {}) {
   const c = order.checkout;
   await loadRazorpay();
   new window.Razorpay({
@@ -1212,8 +1290,8 @@ async function openCheckout(order) {
     amount: c.amount_paise,
     currency: c.currency,
     name: 'RVM',
-    description: 'Course fee',
-    handler: () => { watchOrder(order.id); },
+    description,
+    handler: () => { watchOrder(order.id, after); },
   }).open();
 }
 
