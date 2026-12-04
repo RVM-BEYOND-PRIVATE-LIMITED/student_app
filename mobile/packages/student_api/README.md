@@ -20,6 +20,12 @@ in with fingerprint or face (a passkey).
   - `Config` gains `password_sign_in` and `passkey_sign_in`: which sign-in forms to show.
 Additive: older apps keep signing in with codes, and every new route answers 404 until the switch is open.
 
+Changes in 0.45.0 (feedback on recorded videos, 4 Dec 2026): `GET /v1/videos/{id}/feedback` and
+`PUT /v1/videos/{id}/feedback`. A student rates a video they have opened (1 to 5 stars) with an optional comment
+of at most 500 characters; saving again edits it. The answer carries `can_give` (false until the video has been
+opened once) and the student's own feedback with RVM's reply, if any. Feedback is private to RVM staff: no
+student sees another's. A video never opened answers 409 `NOT_WATCHED`. Additive: older apps keep working.
+
 Changes in 0.44.1 (4 Dec 2026): `POST /v1/auth/otp/verify` no longer answers 409
 `DEVICE_CHANGE_NEEDS_CENTRE` to anyone once migration 20261231000192 is applied: a student who signs in on a
 new phone, or reinstalls the app, moves the account to it at once, and the old phone's app session ends.
@@ -349,10 +355,12 @@ Class | Method | HTTP request | Description
 *RewardsApi* | [**setPayoutAccount**](doc//RewardsApi.md#setpayoutaccount) | **PUT** /v1/me/payout-account | Set my UPI ID or bank account
 *RewardsApi* | [**submitPlacementProof**](doc//RewardsApi.md#submitplacementproof) | **POST** /v1/me/placement-proofs | Send proof of a job
 *VideosApi* | [**endPlayback**](doc//VideosApi.md#endplayback) | **POST** /v1/playback/sessions/{id}/end | Close a playback
+*VideosApi* | [**getMyVideoFeedback**](doc//VideosApi.md#getmyvideofeedback) | **GET** /v1/videos/{id}/feedback | My feedback on a video, and RVM's reply
 *VideosApi* | [**listContinueWatching**](doc//VideosApi.md#listcontinuewatching) | **GET** /v1/me/videos/continue | Continue watching
 *VideosApi* | [**listMyVideos**](doc//VideosApi.md#listmyvideos) | **GET** /v1/me/videos | My video library
 *VideosApi* | [**playbackHeartbeat**](doc//VideosApi.md#playbackheartbeat) | **POST** /v1/playback/sessions/{id}/heartbeat | Report the position every 15 seconds
 *VideosApi* | [**requestExtraView**](doc//VideosApi.md#requestextraview) | **POST** /v1/videos/{id}/extra-view-requests | Ask my centre for another view of a video
+*VideosApi* | [**setMyVideoFeedback**](doc//VideosApi.md#setmyvideofeedback) | **PUT** /v1/videos/{id}/feedback | Give or edit my feedback on a video
 *VideosApi* | [**startPlayback**](doc//VideosApi.md#startplayback) | **POST** /v1/playback/sessions | Start playing a video
 *VideosApi* | [**streamPlayback**](doc//VideosApi.md#streamplayback) | **GET** /v1/playback/sessions/{id}/stream | The video of an open playback, range by range (own storage)
 *VisitorApi* | [**bookVisit**](doc//VisitorApi.md#bookvisit) | **POST** /v1/visitor/visits | Book a demo class, a centre visit or a counsellor call
@@ -592,6 +600,9 @@ Class | Method | HTTP request | Description
  - [UndertakingVideo](doc//UndertakingVideo.md)
  - [Username](doc//Username.md)
  - [UsernameChoice](doc//UsernameChoice.md)
+ - [VideoFeedback](doc//VideoFeedback.md)
+ - [VideoFeedbackMine](doc//VideoFeedbackMine.md)
+ - [VideoFeedbackPut](doc//VideoFeedbackPut.md)
  - [VideoLibrary](doc//VideoLibrary.md)
  - [VideoLibraryVideosInner](doc//VideoLibraryVideosInner.md)
  - [VideoLibraryVideosInnerCourse](doc//VideoLibraryVideosInnerCourse.md)

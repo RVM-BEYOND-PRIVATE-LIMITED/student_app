@@ -95,6 +95,74 @@ class VideosApi {
     return null;
   }
 
+  /// My feedback on a video, and RVM's reply
+  ///
+  /// 0.45.0. Show it under the video. `can_give` is false until I have opened the video once; then the stars and the comment box can be offered. `feedback` is null until I have given it. Only my own feedback is ever returned: no student sees another's. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> getMyVideoFeedbackWithHttpInfo(String id, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/videos/{id}/feedback'
+      .replaceAll('{id}', id);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// My feedback on a video, and RVM's reply
+  ///
+  /// 0.45.0. Show it under the video. `can_give` is false until I have opened the video once; then the stars and the comment box can be offered. `feedback` is null until I have given it. Only my own feedback is ever returned: no student sees another's. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<VideoFeedbackMine?> getMyVideoFeedback(String id, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await getMyVideoFeedbackWithHttpInfo(id, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'VideoFeedbackMine',) as VideoFeedbackMine;
+    
+    }
+    return null;
+  }
+
   /// Continue watching
   ///
   /// The videos of my library that I started and have not finished, newest first, at most 20 (0.38.0, #698). Started: `last_position_s` above 0. Finished: stopped at or after 95% of the length; a finished video leaves this list and stays in the library. A video I never opened is not here. An item that cannot be played now keeps its `locked_reason` (for example `NO_VIEWS_LEFT` once the 60-minute resume has passed): show why, and offer the extra-view request. To continue, start a playback and seek to the `last_position_s` of its answer. 
@@ -370,6 +438,85 @@ class VideosApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'ExtraViewRequested',) as ExtraViewRequested;
+    
+    }
+    return null;
+  }
+
+  /// Give or edit my feedback on a video
+  ///
+  /// 0.45.0. One per video: saving again replaces my stars and comment (RVM's reply stays). Only on a video I have opened at least once; otherwise 409 `NOT_WATCHED`. A blank or null comment saves the stars alone. Private to RVM staff. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [VideoFeedbackPut] videoFeedbackPut (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> setMyVideoFeedbackWithHttpInfo(String id, String idempotencyKey, VideoFeedbackPut videoFeedbackPut, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/videos/{id}/feedback'
+      .replaceAll('{id}', id);
+
+    // ignore: prefer_final_locals
+    Object? postBody = videoFeedbackPut;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'PUT',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Give or edit my feedback on a video
+  ///
+  /// 0.45.0. One per video: saving again replaces my stars and comment (RVM's reply stays). Only on a video I have opened at least once; otherwise 409 `NOT_WATCHED`. A blank or null comment saves the stars alone. Private to RVM staff. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [VideoFeedbackPut] videoFeedbackPut (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<VideoFeedbackMine?> setMyVideoFeedback(String id, String idempotencyKey, VideoFeedbackPut videoFeedbackPut, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await setMyVideoFeedbackWithHttpInfo(id, idempotencyKey, videoFeedbackPut, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'VideoFeedbackMine',) as VideoFeedbackMine;
     
     }
     return null;

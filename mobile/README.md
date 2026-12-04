@@ -37,7 +37,7 @@ or VdoCipher, with the server's heartbeat, test scores, interview packs, the
 daily quiz and the timed mock interview), live Razorpay Checkout, community
 polls and student moderation, practice timings and the visitor course list.
 
-The app calls the published contract (0.46.0, 135 live operations): the typed
+The app calls the published contract (0.46.0, 137 live operations): the typed
 client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 `test/core/api/student_api_contract_test.dart` fails when the two drift.
 

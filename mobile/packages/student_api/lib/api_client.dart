@@ -633,6 +633,12 @@ class ApiClient {
           return Username.fromJson(value);
         case 'UsernameChoice':
           return UsernameChoice.fromJson(value);
+        case 'VideoFeedback':
+          return VideoFeedback.fromJson(value);
+        case 'VideoFeedbackMine':
+          return VideoFeedbackMine.fromJson(value);
+        case 'VideoFeedbackPut':
+          return VideoFeedbackPut.fromJson(value);
         case 'VideoLibrary':
           return VideoLibrary.fromJson(value);
         case 'VideoLibraryVideosInner':

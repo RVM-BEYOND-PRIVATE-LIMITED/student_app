@@ -6,9 +6,10 @@ app version, and the old path keeps working until that version is enforced.
 
 ## 0.46.0 (4 Dec 2026)
 
-Copied from Scheduler_Backend at commit `cc4ef8e8` (branch `hotfix/student-password-sign-in`).
-Additive; older apps ignore what they do not know. 0.45.0 is the video feedback contract, in its
-own pull request.
+Copied from Scheduler_Backend at commit `0b012d9f` (branch `hotfix/student-password-sign-in`
+after it took the backend's main, so the file carries 0.45.0 below as well: the video feedback
+routes and `NOT_WATCHED` sit beside the password codes in `Error.code`). Additive; older apps
+ignore what they do not know.
 
 - Password sign-in, so the SMS code is needed only for the first sign-in, a new phone and a
   forgotten password. New `POST /v1/auth/password/sign-in` takes `login` (the phone number or the
@@ -30,6 +31,22 @@ own pull request.
 - `Config` gains `password_sign_in` and `passkey_sign_in`.
 
 The generated Dart client is regenerated.
+
+## 0.45.0 (4 Dec 2026)
+
+Copied from Scheduler_Backend at commit `7d738b44` (branch `hotfix/lms-video-feedback`, KP's
+students' feedback on recorded videos). It covers 0.44.1 and 0.45.0. Additive; older apps ignore
+what they do not know.
+
+- 0.45.0 (feedback on recorded videos): new `GET /v1/videos/{id}/feedback` and
+  `PUT /v1/videos/{id}/feedback`, with the schemas `VideoFeedbackMine`, `VideoFeedback` and
+  `VideoFeedbackPut`. A student rates a video they have opened (1 to 5 stars) with an optional
+  comment of at most 500 characters; saving again edits it. The answer carries `can_give` (false
+  until the video has been opened once) and the student's own feedback with RVM's reply, if any.
+  Feedback is private to RVM staff: no student sees another's. A video never opened answers 409
+  `NOT_WATCHED`, which joins the `Error.code` list.
+- 0.44.1: `POST /v1/auth/otp/verify` no longer answers 409 `DEVICE_CHANGE_NEEDS_CENTRE` once the
+  backend's handset move is applied: a new phone or a reinstall moves the account at once.
 
 ## 0.44.0 (3 Dec 2026)
 

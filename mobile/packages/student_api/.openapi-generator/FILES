@@ -243,6 +243,9 @@ doc/UndertakingTermsInner.md
 doc/UndertakingVideo.md
 doc/Username.md
 doc/UsernameChoice.md
+doc/VideoFeedback.md
+doc/VideoFeedbackMine.md
+doc/VideoFeedbackPut.md
 doc/VideoLibrary.md
 doc/VideoLibraryVideosInner.md
 doc/VideoLibraryVideosInnerCourse.md
@@ -504,6 +507,9 @@ lib/model/undertaking_terms_inner.dart
 lib/model/undertaking_video.dart
 lib/model/username.dart
 lib/model/username_choice.dart
+lib/model/video_feedback.dart
+lib/model/video_feedback_mine.dart
+lib/model/video_feedback_put.dart
 lib/model/video_library.dart
 lib/model/video_library_videos_inner.dart
 lib/model/video_library_videos_inner_course.dart
@@ -752,6 +758,9 @@ test/undertaking_test.dart
 test/undertaking_video_test.dart
 test/username_choice_test.dart
 test/username_test.dart
+test/video_feedback_mine_test.dart
+test/video_feedback_put_test.dart
+test/video_feedback_test.dart
 test/video_library_test.dart
 test/video_library_videos_inner_course_test.dart
 test/video_library_videos_inner_test.dart

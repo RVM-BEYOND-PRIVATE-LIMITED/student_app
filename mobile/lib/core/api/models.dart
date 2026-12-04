@@ -1702,3 +1702,53 @@ class LeaderboardMe {
   final int rank;
   final int points;
 }
+
+/// `GET/PUT /v1/videos/{id}/feedback` (0.45.0): my feedback on a recorded
+/// video and RVM's reply. Private to RVM staff: only my own comes back.
+class MyVideoFeedback {
+  const MyVideoFeedback({required this.canGive, this.feedback});
+
+  factory MyVideoFeedback.fromJson(Map<String, dynamic> json) =>
+      MyVideoFeedback(
+        canGive: asBool(json['can_give']),
+        feedback: json['feedback'] is Map<String, dynamic>
+            ? VideoFeedback.fromJson(asMap(json['feedback']))
+            : null,
+      );
+
+  /// True once I have opened the video: only then are the stars offered.
+  final bool canGive;
+
+  /// Mine; null until I have given it.
+  final VideoFeedback? feedback;
+}
+
+class VideoFeedback {
+  const VideoFeedback({
+    required this.rating,
+    this.comment,
+    this.reply,
+    this.repliedAt,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory VideoFeedback.fromJson(Map<String, dynamic> json) => VideoFeedback(
+    rating: asInt(json['rating']).clamp(1, 5),
+    comment: asStringOrNull(json['comment']),
+    reply: asStringOrNull(json['reply']),
+    repliedAt: asDateOrNull(json['replied_at']),
+    createdAt: asDateOrNull(json['created_at']),
+    updatedAt: asDateOrNull(json['updated_at']),
+  );
+
+  /// 1 to 5 stars.
+  final int rating;
+  final String? comment;
+
+  /// RVM's answer, shown under mine with its date; null until RVM replies.
+  final String? reply;
+  final DateTime? repliedAt;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+}
