@@ -33,6 +33,7 @@ class StudentConfig {
     required this.maintenanceActive,
     required this.maintenanceMessage,
     required this.jobsHeader,
+    this.passwordSignIn = false,
   });
 
   factory StudentConfig.fromJson(Map<String, dynamic> json) {
@@ -44,6 +45,7 @@ class StudentConfig {
       maintenanceActive: asBool(maintenance['active']),
       maintenanceMessage: asStringOrNull(maintenance['message']),
       jobsHeader: JobsHeader.fromJson(asMap(json['jobs_header'])),
+      passwordSignIn: asBool(json['password_sign_in']),
     );
   }
 
@@ -53,6 +55,11 @@ class StudentConfig {
   final bool maintenanceActive;
   final String? maintenanceMessage;
   final JobsHeader jobsHeader;
+
+  /// Contract 0.46.0: true when students may sign in with a password, so the
+  /// sign-in screen opens on the password form. False (and absent from an
+  /// older server) keeps today's SMS code sign-in only.
+  final bool passwordSignIn;
 }
 
 /// The strip above the Jobs tab, set on the server.
@@ -179,11 +186,13 @@ class StudentAccount {
     required this.requiredConsentGiven,
     required this.placementPrompts,
     required this.consentRequests,
+    this.signIn,
   });
 
   factory StudentAccount.fromJson(Map<String, dynamic> json) {
     final onboarding = asMap(json['onboarding']);
     final counts = asMap(json['counts']);
+    final signIn = json['sign_in'];
     return StudentAccount(
       id: asString(json['id']),
       phoneMasked: asString(json['phone_masked']),
@@ -196,6 +205,9 @@ class StudentAccount {
       requiredConsentGiven: asBool(onboarding['required_consent_given']),
       placementPrompts: asInt(counts['placement_prompts']),
       consentRequests: asInt(counts['consent_requests']),
+      signIn: signIn is Map<String, dynamic>
+          ? SignInFacts.fromJson(signIn)
+          : null,
     );
   }
 
@@ -211,7 +223,86 @@ class StudentAccount {
   final int placementPrompts;
   final int consentRequests;
 
+  /// Contract 0.46.0 `Me.sign_in`: the password and the username. Null while
+  /// the server's password switch is closed to this student (or from an
+  /// older server): then the app shows no password screen or setting.
+  final SignInFacts? signIn;
+
   bool get onboardingComplete => ageConfirmed && requiredConsentGiven;
+
+  /// The same account with [signIn] in place of its own, for a change the
+  /// app made itself (a password or username saved) before the next read.
+  StudentAccount withSignIn(SignInFacts signIn) => StudentAccount(
+    id: id,
+    phoneMasked: phoneMasked,
+    language: language,
+    stage: stage,
+    feeFullyPaid: feeFullyPaid,
+    isAlumni: isAlumni,
+    linkState: linkState,
+    ageConfirmed: ageConfirmed,
+    requiredConsentGiven: requiredConsentGiven,
+    placementPrompts: placementPrompts,
+    consentRequests: consentRequests,
+    signIn: signIn,
+  );
+}
+
+/// `MeSignIn` (contract 0.46.0): how this student signs in.
+class SignInFacts {
+  const SignInFacts({
+    this.passwordSet = false,
+    this.username,
+    this.needsPassword = false,
+    this.passkeys = 0,
+  });
+
+  factory SignInFacts.fromJson(Map<String, dynamic> json) => SignInFacts(
+    passwordSet: asBool(json['password_set']),
+    username: asStringOrNull(json['username']),
+    needsPassword: asBool(json['needs_password']),
+    passkeys: asInt(json['passkeys']),
+  );
+
+  final bool passwordSet;
+
+  /// The username the student chose (lower case), or null.
+  final String? username;
+
+  /// True when the student must create a password before anything else (the
+  /// first sign-in with a code, while the switch is open).
+  final bool needsPassword;
+
+  /// Fingerprint/face keys saved in the web version; the app has none.
+  final int passkeys;
+
+  SignInFacts copyWith({
+    bool? passwordSet,
+    String? username,
+    bool? needsPassword,
+  }) => SignInFacts(
+    passwordSet: passwordSet ?? this.passwordSet,
+    username: username ?? this.username,
+    needsPassword: needsPassword ?? this.needsPassword,
+    passkeys: passkeys,
+  );
+}
+
+/// `PUT /v1/me/password`'s reply.
+class PasswordChanged {
+  const PasswordChanged({required this.changed, required this.otherSessionsEnded});
+
+  factory PasswordChanged.fromJson(Map<String, dynamic> json) =>
+      PasswordChanged(
+        changed: asBool(json['changed']),
+        otherSessionsEnded: asInt(json['other_sessions_ended']),
+      );
+
+  /// True when a password was replaced (false the first time one is set).
+  final bool changed;
+
+  /// The other sessions the change signed out (the web version, say).
+  final int otherSessionsEnded;
 }
 
 /// The theme a student picks, or System to follow the phone (Scheduler_Backend #450).

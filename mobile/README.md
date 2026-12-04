@@ -21,7 +21,10 @@ the launch version gate (fail-open), dev and prod configurations, on-device
 crash capture, the capture guard and the device hints (student_app #8), the
 release hardening and release checks (student_app #8), and these screens:
 Splash, Update required, Language, the shared states (skeleton, empty, error
-with request id, offline banner), Welcome, phone and OTP sign-in, the 18+
+with request id, offline banner), Welcome, phone and OTP sign-in, password
+sign-in when the server offers it (contract 0.46.0: the number or a username
+and a password, "Forgot password?" by SMS code, "Create your password" after
+the first code, and the Sign-in card on Profile), the 18+
 tick and consent lines, the two doors, "I have already paid", the holding
 screen for "I want to join", the Home / Jobs / More / Profile shell, the
 Campus web view, and a dev-only Developer menu (student_app #2). The Stage 3/4
@@ -34,7 +37,7 @@ or VdoCipher, with the server's heartbeat, test scores, interview packs, the
 daily quiz and the timed mock interview), live Razorpay Checkout, community
 polls and student moderation, practice timings and the visitor course list.
 
-The app calls the published contract (0.45.0, 128 live operations): the typed
+The app calls the published contract (0.46.0, 137 live operations): the typed
 client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 `test/core/api/student_api_contract_test.dart` fails when the two drift.
 
@@ -43,7 +46,7 @@ client in `lib/core/api/` mirrors the paths and bodies the app uses, and
 The app is built against the published Student API contract in
 [`packages/openapi`](../packages/openapi/README.md), never against guesses. That file is a
 copy of the backend's contract (the Student API is built in the backend repository, not here).
-It is at **0.45.0**, with `x-source-commit` naming the backend commit it was copied from.
+It is at **0.46.0**, with `x-source-commit` naming the backend commit it was copied from.
 
 `packages/openapi/README.md` says how to start a mock server from its examples and how to pick a
 named example; point the dev configuration's API base URL at the mock. The Dart client is

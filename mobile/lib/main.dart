@@ -18,6 +18,7 @@ import 'core/deep_links/deep_links.dart';
 import 'core/env/student_env.dart';
 import 'core/push/push_service.dart';
 import 'core/version/config_version_source.dart';
+import 'features/auth/sign_in_options.dart';
 import 'features/language/language_store.dart';
 import 'features/theme/theme_store.dart';
 import 'features/startup/bloc/startup_bloc.dart';
@@ -81,9 +82,14 @@ void main() {
       savedTheme: savedTheme,
       // The launch minimum comes from the published contract now
       // (student_app #1, item 10). A server that cannot be read fails open.
-      versionSource: ConfigVersionSource(
-        () async => (await getIt<StudentApi>().config()).minSupportedVersion,
-      ),
+      versionSource: ConfigVersionSource(() async {
+        final config = await getIt<StudentApi>().config();
+        // The same reply says whether password sign-in is on (contract
+        // 0.46.0), so the sign-in screen need not ask again.
+        getIt<SignInOptions>().remember(config);
+        return config.minSupportedVersion;
+      }),
+      signInOptions: SignInOptions(read: () => getIt<StudentApi>().config()),
     );
     getIt<StartupBloc>().add(const StartupStarted());
 

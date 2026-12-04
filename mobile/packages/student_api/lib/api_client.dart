@@ -415,6 +415,8 @@ class ApiClient {
           return MeCounts.fromJson(value);
         case 'MeOnboarding':
           return MeOnboarding.fromJson(value);
+        case 'MeSignIn':
+          return MeSignIn.fromJson(value);
         case 'MockAttempt':
           return MockAttempt.fromJson(value);
         case 'MockAttemptQuestionsInner':
@@ -447,6 +449,24 @@ class ApiClient {
           return OtpResend.fromJson(value);
         case 'OtpVerify':
           return OtpVerify.fromJson(value);
+        case 'Passkey':
+          return Passkey.fromJson(value);
+        case 'PasskeyAdd':
+          return PasskeyAdd.fromJson(value);
+        case 'PasskeyChallenge':
+          return PasskeyChallenge.fromJson(value);
+        case 'PasskeyList':
+          return PasskeyList.fromJson(value);
+        case 'PasskeyOptionsRequest':
+          return PasskeyOptionsRequest.fromJson(value);
+        case 'PasskeySignIn':
+          return PasskeySignIn.fromJson(value);
+        case 'PasswordChange':
+          return PasswordChange.fromJson(value);
+        case 'PasswordChanged':
+          return PasswordChanged.fromJson(value);
+        case 'PasswordSignIn':
+          return PasswordSignIn.fromJson(value);
         case 'PaymentOrder':
           return PaymentOrder.fromJson(value);
         case 'PaymentOrderCreate':
@@ -609,6 +629,10 @@ class ApiClient {
           return UndertakingTermsInner.fromJson(value);
         case 'UndertakingVideo':
           return UndertakingVideo.fromJson(value);
+        case 'Username':
+          return Username.fromJson(value);
+        case 'UsernameChoice':
+          return UsernameChoice.fromJson(value);
         case 'VideoFeedback':
           return VideoFeedback.fromJson(value);
         case 'VideoFeedbackMine':

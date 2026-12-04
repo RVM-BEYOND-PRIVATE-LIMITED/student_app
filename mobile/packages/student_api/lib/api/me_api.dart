@@ -16,6 +16,80 @@ class MeApi {
 
   final ApiClient apiClient;
 
+  /// Turn on fingerprint or face sign-in on this device (web)
+  ///
+  /// 0.46.0. The web version only (an app session gets 404). Send the browser's answer to `POST /v1/me/passkeys/options`. 400 `PASSKEY_FAILED` (the challenge was used or expired, or the browser's answer did not check), 409 `PASSKEY_EXISTS` (already on for this device) or `PASSKEY_LIMIT` (10 already). 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [PasskeyAdd] passkeyAdd (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> addPasskeyWithHttpInfo(String idempotencyKey, PasskeyAdd passkeyAdd, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/passkeys';
+
+    // ignore: prefer_final_locals
+    Object? postBody = passkeyAdd;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Turn on fingerprint or face sign-in on this device (web)
+  ///
+  /// 0.46.0. The web version only (an app session gets 404). Send the browser's answer to `POST /v1/me/passkeys/options`. 400 `PASSKEY_FAILED` (the challenge was used or expired, or the browser's answer did not check), 409 `PASSKEY_EXISTS` (already on for this device) or `PASSKEY_LIMIT` (10 already). 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [PasskeyAdd] passkeyAdd (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Passkey?> addPasskey(String idempotencyKey, PasskeyAdd passkeyAdd, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await addPasskeyWithHttpInfo(idempotencyKey, passkeyAdd, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'Passkey',) as Passkey;
+    
+    }
+    return null;
+  }
+
   /// My attendance
   ///
   /// Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days. 
@@ -735,6 +809,69 @@ class MeApi {
     return null;
   }
 
+  /// Fingerprint or face sign-ins (web passkeys)
+  ///
+  /// 0.46.0. `available` says whether this server accepts passkeys from the web version.
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> listPasskeysWithHttpInfo({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/passkeys';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Fingerprint or face sign-ins (web passkeys)
+  ///
+  /// 0.46.0. `available` says whether this server accepts passkeys from the web version.
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<PasskeyList?> listPasskeys({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await listPasskeysWithHttpInfo(xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'PasskeyList',) as PasskeyList;
+    
+    }
+    return null;
+  }
+
   /// Practice timings at every centre for the next 7 days
   ///
   /// Only for a student on a hybrid batch; anyone else gets an empty list. India time, never a past slot. There is no booking: the student calls the centre's reception (`call_number`). 
@@ -929,6 +1066,143 @@ class MeApi {
     
     }
     return null;
+  }
+
+  /// A challenge for turning on fingerprint or face sign-in (web)
+  ///
+  /// 0.46.0. The web version only. Needs a sign-in in the last 15 minutes, or `current_password` (403 `CURRENT_PASSWORD_REQUIRED`, 401 `PASSWORD_WRONG`). Pass `options` to `navigator.credentials.create`. The passkey stays on this phone or computer: offer it only on the student's own device. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  ///
+  /// * [PasskeyOptionsRequest] passkeyOptionsRequest:
+  Future<Response> passkeyAddOptionsWithHttpInfo(String idempotencyKey, { String? xAppVersion, PasskeyOptionsRequest? passkeyOptionsRequest, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/passkeys/options';
+
+    // ignore: prefer_final_locals
+    Object? postBody = passkeyOptionsRequest;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'POST',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// A challenge for turning on fingerprint or face sign-in (web)
+  ///
+  /// 0.46.0. The web version only. Needs a sign-in in the last 15 minutes, or `current_password` (403 `CURRENT_PASSWORD_REQUIRED`, 401 `PASSWORD_WRONG`). Pass `options` to `navigator.credentials.create`. The passkey stays on this phone or computer: offer it only on the student's own device. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  ///
+  /// * [PasskeyOptionsRequest] passkeyOptionsRequest:
+  Future<PasskeyChallenge?> passkeyAddOptions(String idempotencyKey, { String? xAppVersion, PasskeyOptionsRequest? passkeyOptionsRequest, Future<void>? abortTrigger, }) async {
+    final response = await passkeyAddOptionsWithHttpInfo(idempotencyKey, xAppVersion: xAppVersion, passkeyOptionsRequest: passkeyOptionsRequest, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'PasskeyChallenge',) as PasskeyChallenge;
+    
+    }
+    return null;
+  }
+
+  /// Turn off one fingerprint or face sign-in
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> removePasskeyWithHttpInfo(String id, String idempotencyKey, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/passkeys/{id}'
+      .replaceAll('{id}', id);
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'DELETE',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Turn off one fingerprint or face sign-in
+  ///
+  /// Parameters:
+  ///
+  /// * [String] id (required):
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<void> removePasskey(String id, String idempotencyKey, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await removePasskeyWithHttpInfo(id, idempotencyKey, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
   }
 
   /// Ask to correct a missed class
@@ -1223,6 +1497,80 @@ class MeApi {
     return null;
   }
 
+  /// Make or change the password
+  ///
+  /// 0.46.0. Signed in is enough (before onboarding too): the app asks for a password right after the first sign-in with a code (`Me.sign_in.needs_password`). - The first password needs no `current_password`. - Changing one needs `current_password` (401 `PASSWORD_WRONG` when it is not right), or a sign-in with an   SMS code in the last 15 minutes: the \"Forgot password?\" path is a code sign-in, then this.   Otherwise 403 `CURRENT_PASSWORD_REQUIRED`. - 400 `PASSWORD_WEAK`: the message says what to change. - Changing a password ends the account's other session (the app or the web version). Five wrong current passwords in 15 minutes answer 429. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [PasswordChange] passwordChange (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> setPasswordWithHttpInfo(String idempotencyKey, PasswordChange passwordChange, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/password';
+
+    // ignore: prefer_final_locals
+    Object? postBody = passwordChange;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'PUT',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Make or change the password
+  ///
+  /// 0.46.0. Signed in is enough (before onboarding too): the app asks for a password right after the first sign-in with a code (`Me.sign_in.needs_password`). - The first password needs no `current_password`. - Changing one needs `current_password` (401 `PASSWORD_WRONG` when it is not right), or a sign-in with an   SMS code in the last 15 minutes: the \"Forgot password?\" path is a code sign-in, then this.   Otherwise 403 `CURRENT_PASSWORD_REQUIRED`. - 400 `PASSWORD_WEAK`: the message says what to change. - Changing a password ends the account's other session (the app or the web version). Five wrong current passwords in 15 minutes answer 429. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [PasswordChange] passwordChange (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<PasswordChanged?> setPassword(String idempotencyKey, PasswordChange passwordChange, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await setPasswordWithHttpInfo(idempotencyKey, passwordChange, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'PasswordChanged',) as PasswordChanged;
+    
+    }
+    return null;
+  }
+
   /// Register this handset for push
   ///
   /// The FCM token of this install (the install_id it signed in with).
@@ -1292,6 +1640,80 @@ class MeApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'Ok',) as Ok;
+    
+    }
+    return null;
+  }
+
+  /// Choose, change or clear the username
+  ///
+  /// 0.46.0. Optional: the phone number always works as the sign-in name. 400 `USERNAME_INVALID` (the message says why), 409 `USERNAME_TAKEN`. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [UsernameChoice] usernameChoice (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> setUsernameWithHttpInfo(String idempotencyKey, UsernameChoice usernameChoice, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/username';
+
+    // ignore: prefer_final_locals
+    Object? postBody = usernameChoice;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'PUT',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Choose, change or clear the username
+  ///
+  /// 0.46.0. Optional: the phone number always works as the sign-in name. 400 `USERNAME_INVALID` (the message says why), 409 `USERNAME_TAKEN`. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [UsernameChoice] usernameChoice (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Username?> setUsername(String idempotencyKey, UsernameChoice usernameChoice, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await setUsernameWithHttpInfo(idempotencyKey, usernameChoice, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'Username',) as Username;
     
     }
     return null;

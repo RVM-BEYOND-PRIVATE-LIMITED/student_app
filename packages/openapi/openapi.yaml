@@ -1,12 +1,30 @@
 openapi: 3.1.0
 info:
   title: RVM Student API
-  version: 0.45.0
-  x-source-commit: 7d738b44d08b840122e65862ae82efd760ca305e
+  version: 0.46.0
+  x-source-commit: 0b012d9fd1cf7d8e0aaa3c6a781bc39d9784daf1
   summary: What the RVM student app and its web version call.
   description: |
     The `/v1` surface of Stage 1A: sign-in, linking a student to their admission, consents and
     the age tick, Jobs access, the Campus hand-off and the prompts that come back from Campus.
+
+    Changes in 0.46.0 (password sign-in, KP 4 Dec 2026; migration 20261231000187; the switch `student_password`):
+    a student signs in with a password, using the phone number or a username they choose, so the SMS code is needed
+    only for the first sign-in, a new phone, and a forgotten password. In the web version a student can also sign
+    in with fingerprint or face (a passkey).
+      - `POST /v1/auth/password/sign-in` replies as `POST /v1/auth/otp/verify` does (`SignedIn`; the web version's
+        refresh token in the cookie). A wrong login, an unknown one and an account with no password all answer
+        401 `INVALID_LOGIN`. Five wrong passwords lock password sign-in for 15 minutes: 429 `PASSWORD_LOCKED`
+        (`details.retry_after`); the SMS code still works. On a phone that is not the account's handset the right
+        password answers 409 `NEEDS_SMS_CODE`: sign in with a code, which moves the account to this phone as today.
+      - `POST /v1/auth/passkey/options` and `POST /v1/auth/passkey/sign-in`: the web version's fingerprint or face
+        sign-in (WebAuthn; pass `options` to `navigator.credentials.get`).
+      - `Me.sign_in` (present while the switch is open for the account): `needs_password` true means the student
+        signed in with a code and has no password yet; the app and the web version ask for one before anything else.
+      - `PUT /v1/me/password` (no current password needed for the first one, or within 15 minutes of a sign-in with
+        an SMS code: "Forgot password?"), `PUT /v1/me/username`, and `/v1/me/passkeys` in the web version.
+      - `Config` gains `password_sign_in` and `passkey_sign_in`: which sign-in forms to show.
+    Additive: older apps keep signing in with codes, and every new route answers 404 until the switch is open.
 
     Changes in 0.45.0 (feedback on recorded videos, 4 Dec 2026): `GET /v1/videos/{id}/feedback` and
     `PUT /v1/videos/{id}/feedback`. A student rates a video they have opened (1 to 5 stars) with an optional comment
@@ -407,6 +425,163 @@ paths:
         '503': { $ref: '#/components/responses/Unavailable' }
         '400': { $ref: '#/components/responses/BadRequest' }
 
+  /v1/auth/password/sign-in:
+    post:
+      tags: [auth]
+      operationId: signInWithPassword
+      summary: Sign in with the phone number or username and a password
+      description: |
+        0.46.0 (KP, 4 Dec 2026). Replies as a code sign-in does: the account, and the pair (the web version's
+        refresh token in the cookie). One app session and one web session per account, as with a code.
+
+        - 401 `INVALID_LOGIN`: not this password, an unknown phone or username, or an account with no password yet.
+          The reply is the same for each, so it never says which accounts exist. Offer "Sign in with an SMS code".
+        - 429 `PASSWORD_LOCKED` (`details.retry_after`, seconds): five wrong passwords in a row lock password sign-in
+          for 15 minutes. The SMS code still works.
+        - 409 `NEEDS_SMS_CODE`: the password is right, but this phone is not the account's handset (a new phone,
+          a reinstall, or the first time in the app). Sign in once with a code; that moves the account here as
+          today, and the password works on this phone from then on.
+        - 404 `NOT_FOUND`: password sign-in is off (`Config.password_sign_in` false).
+      x-status: live
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordSignIn' }
+            examples:
+              web:
+                value:
+                  login: ravi.k
+                  password: blue-tiger-river
+                  device: { install_id: 3f2b8a90-55c1-4d8e-a2b7-6c9d0e1f2a3b, platform: web }
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedIn' }
+              examples:
+                signed_in: { $ref: '#/components/examples/SignedInNew' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: The login and password do not match (or there is no password).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                invalid: { $ref: '#/components/examples/ErrorInvalidLogin' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: A new phone for the account (sign in with a code), a failed device check, or the key reused.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                needs_code: { $ref: '#/components/examples/ErrorNeedsSmsCode' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429':
+          description: Locked after wrong passwords, or too many attempts from this network.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                locked: { $ref: '#/components/examples/ErrorPasswordLocked' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/auth/passkey/options:
+    post:
+      tags: [auth]
+      operationId: passkeySignInOptions
+      summary: A challenge for fingerprint or face sign-in (web)
+      description: |
+        0.46.0. The web version only. Pass `options` to the browser (`navigator.credentials.get`); the browser shows
+        the student's passkeys for this site, so nothing is typed. 404 while passkeys are off
+        (`Config.passkey_sign_in` false).
+      x-status: live
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200':
+          description: The challenge.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyChallenge' }
+              examples:
+                sign_in: { $ref: '#/components/examples/PasskeySignInChallenge' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/auth/passkey/sign-in:
+    post:
+      tags: [auth]
+      operationId: signInWithPasskey
+      summary: Sign in with fingerprint or face (web)
+      description: |
+        0.46.0. The browser's answer to the challenge. Replies as a code sign-in does, always as the web version
+        (the refresh token in the cookie). 401 `PASSKEY_FAILED`: the challenge was used or expired, the passkey was
+        removed, or the check failed; offer the password.
+      x-status: live
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeySignIn' }
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedIn' }
+              examples:
+                signed_in: { $ref: '#/components/examples/SignedInNew' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: The passkey did not sign in.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                failed: { $ref: '#/components/examples/ErrorPasskeyFailed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/auth/logout:
     post:
       tags: [auth]
@@ -573,6 +748,243 @@ paths:
               examples:
                 two: { $ref: '#/components/examples/SessionsTwo' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/password:
+    put:
+      tags: [me]
+      operationId: setPassword
+      summary: Make or change the password
+      description: |
+        0.46.0. Signed in is enough (before onboarding too): the app asks for a password right after the first
+        sign-in with a code (`Me.sign_in.needs_password`).
+        - The first password needs no `current_password`.
+        - Changing one needs `current_password` (401 `PASSWORD_WRONG` when it is not right), or a sign-in with an
+          SMS code in the last 15 minutes: the "Forgot password?" path is a code sign-in, then this.
+          Otherwise 403 `CURRENT_PASSWORD_REQUIRED`.
+        - 400 `PASSWORD_WEAK`: the message says what to change.
+        - Changing a password ends the account's other session (the app or the web version).
+        Five wrong current passwords in 15 minutes answer 429.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+            examples:
+              first: { value: { password: blue-tiger-river } }
+      responses:
+        '200':
+          description: The password is set.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasswordChanged' }
+              examples:
+                first: { value: { password_set: true, changed: false, other_sessions_ended: 0 } }
+        '400':
+          description: Not a password that will do, or the request is not valid.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                weak: { $ref: '#/components/examples/ErrorPasswordWeak' }
+        '401':
+          description: Not signed in, or the current password is not right.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                unauthenticated: { $ref: '#/components/examples/ErrorUnauthenticated' }
+        '403':
+          description: The current password is needed, or the account is blocked.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                blocked: { $ref: '#/components/examples/ErrorAccountBlocked' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/username:
+    put:
+      tags: [me]
+      operationId: setUsername
+      summary: Choose, change or clear the username
+      description: |
+        0.46.0. Optional: the phone number always works as the sign-in name. 400 `USERNAME_INVALID` (the message
+        says why), 409 `USERNAME_TAKEN`.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UsernameChoice' }
+            examples:
+              choose: { value: { username: ravi.k } }
+      responses:
+        '200':
+          description: The username now (null when cleared).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Username' }
+              examples:
+                chosen: { value: { username: ravi.k } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The username is taken, or the key was reused.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                taken: { $ref: '#/components/examples/ErrorUsernameTaken' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/passkeys:
+    get:
+      tags: [me]
+      operationId: listPasskeys
+      summary: Fingerprint or face sign-ins (web passkeys)
+      description: 0.46.0. `available` says whether this server accepts passkeys from the web version.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: The passkeys, oldest first.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyList' }
+              examples:
+                one: { $ref: '#/components/examples/PasskeyListOne' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [me]
+      operationId: addPasskey
+      summary: Turn on fingerprint or face sign-in on this device (web)
+      description: |
+        0.46.0. The web version only (an app session gets 404). Send the browser's answer to
+        `POST /v1/me/passkeys/options`. 400 `PASSKEY_FAILED` (the challenge was used or expired, or the browser's
+        answer did not check), 409 `PASSKEY_EXISTS` (already on for this device) or `PASSKEY_LIMIT` (10 already).
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyAdd' }
+      responses:
+        '201':
+          description: Turned on.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Passkey' }
+              examples:
+                added: { $ref: '#/components/examples/PasskeyAdded' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/passkeys/options:
+    post:
+      tags: [me]
+      operationId: passkeyAddOptions
+      summary: A challenge for turning on fingerprint or face sign-in (web)
+      description: |
+        0.46.0. The web version only. Needs a sign-in in the last 15 minutes, or `current_password`
+        (403 `CURRENT_PASSWORD_REQUIRED`, 401 `PASSWORD_WRONG`). Pass `options` to `navigator.credentials.create`.
+        The passkey stays on this phone or computer: offer it only on the student's own device.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasskeyOptionsRequest' }
+      responses:
+        '200':
+          description: The challenge.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasskeyChallenge' }
+              examples:
+                add: { $ref: '#/components/examples/PasskeyAddChallenge' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/passkeys/{id}:
+    delete:
+      tags: [me]
+      operationId: removePasskey
+      summary: Turn off one fingerprint or face sign-in
+      x-status: live
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '204':
+          description: Removed.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -4771,7 +5183,9 @@ components:
             REGISTRATION_SUBMITTED, REGISTRATION_INCOMPLETE, VIDEO_NOT_STARTED, VIDEO_TOO_SOON, BATCH_FULL,
             ALREADY_CHOSEN, FEE_HOLD, CORRECTION_TOO_OLD, NOT_A_SESSION, CORRECTION_OPEN, COMMUNITY_MUTED,
             CONSENT_TEXT_OUTDATED, DEVICE_INTEGRITY_FAILED, NOT_WATCHED, UPGRADE_REQUIRED, RATE_LIMITED,
-            MODULE_OFF, MAINTENANCE, NOT_READY, INTERNAL.
+            MODULE_OFF, MAINTENANCE, NOT_READY, INTERNAL. 0.46.0 (passwords): INVALID_LOGIN, PASSWORD_LOCKED,
+            NEEDS_SMS_CODE, PASSWORD_WEAK, PASSWORD_WRONG, CURRENT_PASSWORD_REQUIRED, USERNAME_INVALID,
+            USERNAME_TAKEN, PASSKEY_FAILED, PASSKEY_EXISTS, PASSKEY_LIMIT.
           pattern: '^[A-Z][A-Z0-9_]+$'
         message: { type: string }
         details:
@@ -4783,7 +5197,7 @@ components:
 
     Config:
       type: object
-      required: [min_supported_version, latest_version, store_url, maintenance, jobs_header, sign_in_open, sign_in_public]
+      required: [min_supported_version, latest_version, store_url, maintenance, jobs_header, sign_in_open, sign_in_public, password_sign_in, passkey_sign_in]
       additionalProperties: false
       properties:
         min_supported_version: { $ref: '#/components/schemas/Version' }
@@ -4816,6 +5230,16 @@ components:
             Whether the student app is open to everyone (0.37.0): true only while the `student_app` switch is on. False
             during a pilot, when only listed phones get a code. The website and the web version show their student
             links and sign-in form only when it is true. The same for every caller.
+        password_sign_in:
+          type: boolean
+          description: |
+            0.46.0: whether the sign-in screen offers a password (the `student_password` switch on or in pilot). When
+            false, sign in with an SMS code only. The same for every caller.
+        passkey_sign_in:
+          type: boolean
+          description: |
+            0.46.0: whether the web version offers fingerprint or face sign-in (password sign-in is on and this server
+            accepts passkeys from the web version). Always false for the app. The same for every caller.
 
     JobsHeader:
       type: object
@@ -4969,6 +5393,176 @@ components:
           properties:
             placement_prompts: { type: integer, minimum: 0 }
             consent_requests: { type: integer, minimum: 0 }
+        sign_in: { $ref: '#/components/schemas/MeSignIn' }
+
+    MeSignIn:
+      type: object
+      description: |
+        0.46.0: how this student signs in. Present only while the `student_password` switch is open for the account;
+        absent, the app offers SMS codes only and asks for nothing.
+      required: [password_set, username, needs_password, passkeys]
+      additionalProperties: false
+      properties:
+        password_set: { type: boolean }
+        username:
+          description: The username the student chose (lower case), or null. The phone number always works too.
+          oneOf:
+            - type: 'null'
+            - type: string
+              pattern: '^[a-z][a-z0-9._]{3,19}$'
+        needs_password:
+          type: boolean
+          description: |
+            True until the student makes a password. Show the "Create your password" screen before anything else
+            (KP: required after the first sign-in with a code). Older apps that do not know it still work.
+        passkeys: { type: integer, minimum: 0, description: How many fingerprint or face sign-ins (web passkeys) the account has. }
+
+    PasswordSignIn:
+      type: object
+      required: [login, password, device]
+      additionalProperties: false
+      properties:
+        login:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: The phone number (ten digits; +91 or a leading 0 is fine) or the username.
+        password: { type: string, minLength: 1, maxLength: 200 }
+        device:
+          $ref: '#/components/schemas/Device'
+          description: |
+            As for a code. On Android, `integrity_token` is Play Integrity's token for nonce
+            sign_in:<this request's Idempotency-Key>:<install_id> (the same nonceFor as a code sign-in, with the key
+            in place of the challenge id).
+
+    PasskeyChallenge:
+      type: object
+      required: [challenge_id, options]
+      additionalProperties: false
+      properties:
+        challenge_id: { type: string, format: uuid, description: Send it back with the browser's answer. Used once; 5 minutes. }
+        options:
+          type: object
+          description: |
+            WebAuthn options as JSON (PublicKeyCredentialRequestOptionsJSON for sign-in,
+            PublicKeyCredentialCreationOptionsJSON for adding one). Hand them to the browser
+            (`PublicKeyCredential.parseRequestOptionsFromJSON` / `parseCreationOptionsFromJSON`, or decode the
+            base64url fields yourself).
+          additionalProperties: true
+
+    PasskeySignIn:
+      type: object
+      required: [challenge_id, response]
+      additionalProperties: false
+      properties:
+        challenge_id: { type: string, format: uuid }
+        response:
+          type: object
+          description: The browser's answer as JSON (AuthenticationResponseJSON, `credential.toJSON()`).
+          additionalProperties: true
+
+    PasswordChange:
+      type: object
+      required: [password]
+      additionalProperties: false
+      properties:
+        password:
+          type: string
+          maxLength: 200
+          description: |
+            At least 8 characters. Refused (400 `PASSWORD_WEAK`, the message says why) when it is a common password,
+            one character repeated, a run like 12345678, contains the phone number or the username, or is the
+            current password.
+        current_password:
+          type: string
+          maxLength: 200
+          description: |
+            Needed to change an existing password, except within 15 minutes of a sign-in with an SMS code (the
+            "Forgot password?" path). Not needed for the first password.
+
+    PasswordChanged:
+      type: object
+      required: [password_set, changed, other_sessions_ended]
+      additionalProperties: false
+      properties:
+        password_set: { type: boolean, const: true }
+        changed: { type: boolean, description: True when a password existed before. }
+        other_sessions_ended:
+          type: integer
+          minimum: 0
+          description: Changing a password signs the account out of its other session (the app or the web version).
+
+    UsernameChoice:
+      type: object
+      required: [username]
+      additionalProperties: false
+      properties:
+        username:
+          description: |
+            4 to 20 characters, starting with a letter: letters, numbers, dots and underscores; stored in lower case.
+            Null or empty clears it (the phone number always works).
+          oneOf:
+            - type: 'null'
+            - type: string
+              maxLength: 40
+
+    Username:
+      type: object
+      required: [username]
+      additionalProperties: false
+      properties:
+        username:
+          oneOf:
+            - type: 'null'
+            - type: string
+
+    PasskeyOptionsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        current_password:
+          type: string
+          maxLength: 200
+          description: Needed unless the student signed in within the last 15 minutes.
+
+    PasskeyAdd:
+      type: object
+      required: [challenge_id, response]
+      additionalProperties: false
+      properties:
+        challenge_id: { type: string, format: uuid }
+        response:
+          type: object
+          description: The browser's answer as JSON (RegistrationResponseJSON, `credential.toJSON()`).
+          additionalProperties: true
+        label: { type: string, minLength: 1, maxLength: 60, description: 'A name the student gives it, for example "My phone".' }
+
+    Passkey:
+      type: object
+      required: [id, label, created_at, last_used_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        label:
+          oneOf:
+            - type: 'null'
+            - type: string
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          oneOf:
+            - type: 'null'
+            - type: string
+              format: date-time
+
+    PasskeyList:
+      type: object
+      required: [available, passkeys]
+      additionalProperties: false
+      properties:
+        available: { type: boolean, description: Whether this server accepts passkeys from the web version. }
+        passkeys:
+          type: array
+          items: { $ref: '#/components/schemas/Passkey' }
 
     Stage:
       type: string
@@ -7037,6 +7631,8 @@ components:
             - { key: campus, url: 'https://cdn.example.org/logos/campus.png' }
         sign_in_open: true
         sign_in_public: true
+        password_sign_in: true
+        passkey_sign_in: true
     ConfigMaintenance:
       value:
         min_supported_version: 1.0.0
@@ -7046,6 +7642,8 @@ components:
         jobs_header: { title: Jobs on BadaBhai Campus, subtitle: null, logos: [] }
         sign_in_open: true
         sign_in_public: true
+        password_sign_in: true
+        passkey_sign_in: false
     ChallengeWhatsapp:
       value: { challenge_id: 7d1f8c2e-1b3a-4c5d-9e6f-0a1b2c3d4e5f, channel: whatsapp, expires_at: '2026-12-01T10:05:00Z', resend_available_at: '2026-12-01T10:00:30Z' }
     ChallengeSms:
@@ -7296,6 +7894,40 @@ components:
       value: { code: CODE_WRONG, message: That code is not right., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
     ErrorCodeExpired:
       value: { code: CODE_EXPIRED, message: That code has expired. Ask for a new one., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
+    PasskeySignInChallenge:
+      value:
+        challenge_id: 2b7e1c9a-0d4f-4a3b-8c6d-5e7f8091a2b3
+        options: { challenge: Zm9vYmFyYmF6cXV4cXV1eA, timeout: 120000, rpId: app.example.org, userVerification: required }
+    PasskeyAddChallenge:
+      value:
+        challenge_id: 4c8d2e0b-1f5a-4b4c-9d7e-6f8091a2b3c4
+        options:
+          challenge: YmF6cXV4Zm9vYmFycXV1eA
+          rp: { name: RVM CAD, id: app.example.org }
+          user: { id: 3q2-7wAAAAAAAAAAAAAAAA, name: ravi.k, displayName: ravi.k }
+          pubKeyCredParams: [{ alg: -8, type: public-key }, { alg: -7, type: public-key }, { alg: -257, type: public-key }]
+          timeout: 120000
+          attestation: none
+          excludeCredentials: []
+          authenticatorSelection: { authenticatorAttachment: platform, residentKey: required, requireResidentKey: true, userVerification: required }
+    PasskeyListOne:
+      value:
+        available: true
+        passkeys: [{ id: 5d9e3f1c-2a6b-4c5d-8e7f-8091a2b3c4d5, label: My phone, created_at: '2026-12-04T10:00:00Z', last_used_at: null }]
+    PasskeyAdded:
+      value: { id: 5d9e3f1c-2a6b-4c5d-8e7f-8091a2b3c4d5, label: My phone, created_at: '2026-12-04T10:00:00Z', last_used_at: null }
+    ErrorInvalidLogin:
+      value: { code: INVALID_LOGIN, message: 'That phone number or username and password do not match. No password yet, or forgot it? Sign in with an SMS code.', details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
+    ErrorPasswordLocked:
+      value: { code: PASSWORD_LOCKED, message: 'Too many wrong passwords. Try again in 15 minutes, or sign in with an SMS code.', details: { retry_after: 900 }, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
+    ErrorNeedsSmsCode:
+      value: { code: NEEDS_SMS_CODE, message: 'This phone is new for your account. Sign in once with an SMS code to move your account to it; after that your password works here.', details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
+    ErrorPasswordWeak:
+      value: { code: PASSWORD_WEAK, message: That password is too common. Choose another., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
+    ErrorUsernameTaken:
+      value: { code: USERNAME_TAKEN, message: That username is taken. Choose another., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
+    ErrorPasskeyFailed:
+      value: { code: PASSKEY_FAILED, message: 'Fingerprint or face sign-in did not work. Try again, or sign in with your password.', details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
     ErrorOnboarding:
       value: { code: ONBOARDING_INCOMPLETE, message: Finish the first steps first., details: { age_confirmed: false, required_consent_given: true }, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b }
     ErrorAccountBlocked:

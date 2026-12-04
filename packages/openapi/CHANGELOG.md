@@ -4,6 +4,34 @@ Additive changes stay in v1: new paths, new optional fields, new enum values the
 tolerates. A breaking change is never made in place: it gets a new path and a raised minimum
 app version, and the old path keeps working until that version is enforced.
 
+## 0.46.0 (4 Dec 2026)
+
+Copied from Scheduler_Backend at commit `0b012d9f` (branch `hotfix/student-password-sign-in`
+after it took the backend's main, so the file carries 0.45.0 below as well: the video feedback
+routes and `NOT_WATCHED` sit beside the password codes in `Error.code`). Additive; older apps
+ignore what they do not know.
+
+- Password sign-in, so the SMS code is needed only for the first sign-in, a new phone and a
+  forgotten password. New `POST /v1/auth/password/sign-in` takes `login` (the phone number or the
+  username the student chose), `password`, `install_id` and `platform`, and answers like the code
+  sign-in. Refusals: 401 `INVALID_LOGIN` (one answer for a wrong password, an unknown login and an
+  account with no password), 429 `PASSWORD_LOCKED` (five wrong in a row lock it for 15 minutes;
+  the SMS code still works), 409 `NEEDS_SMS_CODE` (the right password on a phone that is not the
+  account's: sign in with the code, which moves the account as today). On Android the request
+  carries a Play Integrity token whose nonce binds the request's `Idempotency-Key`.
+- `Me.sign_in` (optional; absent while the backend switch is closed): `password_set`, `username`,
+  `needs_password` (show "Create your password" before anything else) and `passkeys`.
+- `PUT /v1/me/password` sets or changes the password. Changing it needs `current_password`, or a
+  sign-in with an SMS code in the last 15 minutes ("Forgot password?"); it ends the account's
+  other session. `PUT /v1/me/username` chooses a username (4 to 20 characters, starting with a
+  letter).
+- Web passkeys (fingerprint, face or screen lock in the browser): `POST /v1/auth/passkey/options`,
+  `POST /v1/auth/passkey/sign-in`, `GET`/`POST /v1/me/passkeys`, `POST /v1/me/passkeys/options`
+  and `DELETE /v1/me/passkeys/{id}`. The app does not call them.
+- `Config` gains `password_sign_in` and `passkey_sign_in`.
+
+The generated Dart client is regenerated.
+
 ## 0.45.0 (4 Dec 2026)
 
 Copied from Scheduler_Backend at commit `7d738b44` (branch `hotfix/lms-video-feedback`, KP's

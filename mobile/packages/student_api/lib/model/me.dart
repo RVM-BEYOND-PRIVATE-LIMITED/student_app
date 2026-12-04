@@ -22,6 +22,7 @@ class Me {
     required this.linkState,
     required this.onboarding,
     required this.counts,
+    this.signIn,
   });
 
   /// The student's account id. The same id is the student's reference on Campus.
@@ -44,6 +45,14 @@ class Me {
 
   MeCounts counts;
 
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  MeSignIn? signIn;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is Me &&
     other.id == id &&
@@ -54,7 +63,8 @@ class Me {
     other.isAlumni == isAlumni &&
     other.linkState == linkState &&
     other.onboarding == onboarding &&
-    other.counts == counts;
+    other.counts == counts &&
+    other.signIn == signIn;
 
   @override
   int get hashCode =>
@@ -67,10 +77,11 @@ class Me {
     (isAlumni.hashCode) +
     (linkState.hashCode) +
     (onboarding.hashCode) +
-    (counts.hashCode);
+    (counts.hashCode) +
+    (signIn == null ? 0 : signIn!.hashCode);
 
   @override
-  String toString() => 'Me[id=$id, phoneMasked=$phoneMasked, language=$language, stage=$stage, feeFullyPaid=$feeFullyPaid, isAlumni=$isAlumni, linkState=$linkState, onboarding=$onboarding, counts=$counts]';
+  String toString() => 'Me[id=$id, phoneMasked=$phoneMasked, language=$language, stage=$stage, feeFullyPaid=$feeFullyPaid, isAlumni=$isAlumni, linkState=$linkState, onboarding=$onboarding, counts=$counts, signIn=$signIn]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -83,6 +94,11 @@ class Me {
       json[r'link_state'] = this.linkState;
       json[r'onboarding'] = this.onboarding;
       json[r'counts'] = this.counts;
+    if (this.signIn != null) {
+      json[r'sign_in'] = this.signIn;
+    } else {
+      json[r'sign_in'] = null;
+    }
     return json;
   }
 
@@ -128,6 +144,7 @@ class Me {
         linkState: MeLinkStateEnum.fromJson(json[r'link_state'])!,
         onboarding: MeOnboarding.fromJson(json[r'onboarding'])!,
         counts: MeCounts.fromJson(json[r'counts'])!,
+        signIn: MeSignIn.fromJson(json[r'sign_in']),
       );
     }
     return null;

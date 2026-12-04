@@ -74,6 +74,14 @@ class StudentAuthInterceptor extends Interceptor {
   /// request that must not carry the session's token.
   static const skipAuthKey = 'student.auth.skip';
 
+  /// `Options(extra: {StudentAuthInterceptor.ownRefusalsKey: {'CODE'}})`
+  /// for a signed-in request whose 401 with one of these error codes is
+  /// about what it sent, not about the token: a wrong current password
+  /// (`PUT /v1/me/password`, `PASSWORD_WRONG`). That 401 is passed on as it
+  /// is, so the session is neither renewed nor ended. Any other 401 on the
+  /// same request is still a refused token.
+  static const ownRefusalsKey = 'student.auth.own_refusals';
+
   static const _retriedKey = 'student.auth.retried';
 
   Future<bool>? _renewing;
@@ -97,7 +105,7 @@ class StudentAuthInterceptor extends Interceptor {
   ) async {
     // Calls made by StudentApi accept every status, so a refused token
     // arrives here, not in onError. Renew it and send the request again.
-    if (response.statusCode != 401) {
+    if (response.statusCode != 401 || _ownRefusal(response)) {
       handler.next(response);
       return;
     }
@@ -114,7 +122,10 @@ class StudentAuthInterceptor extends Interceptor {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    if (err.response?.statusCode != 401) {
+    final response = err.response;
+    if (response == null ||
+        response.statusCode != 401 ||
+        _ownRefusal(response)) {
       handler.next(err);
       return;
     }
@@ -171,6 +182,14 @@ class StudentAuthInterceptor extends Interceptor {
       if (e.response?.statusCode == 401) await _endSession();
       return null;
     }
+  }
+
+  /// True when [response] is a 401 its request expects ([ownRefusalsKey]):
+  /// the reply's error code is one the request listed.
+  static bool _ownRefusal(Response<dynamic> response) {
+    final codes = response.requestOptions.extra[ownRefusalsKey];
+    final data = response.data;
+    return codes is Set && data is Map && codes.contains(data['code']);
   }
 
   /// True when [uri] is on the Student API's own origin: the same scheme,

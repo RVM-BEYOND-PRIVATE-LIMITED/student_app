@@ -398,6 +398,11 @@ details > summary.row::-webkit-details-marker { display: none; }
 .photo.sv iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 @media (prefers-reduced-motion:reduce){.photo.sv .play{transition:none}}
 
+/* Password sign-in (Student API 0.46.0): the longer buttons and links fit a phone. */
+@media (max-width:720px){.wsign .r{padding:32px 24px}}
+.wsign .r .btn{white-space:normal;text-align:center;line-height:1.2}
+.pw-eye{color:var(--color-text-muted)}
+
 /* "Your feedback" under the video (contract 0.45.0): five star buttons, the comment, RVM's reply. */
 .vfb-stars{display:flex;gap:2px;color:var(--color-text-muted)}
 .vfb-star{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;background:none;border:0;border-radius:var(--radius-lg);color:var(--color-border);cursor:pointer}

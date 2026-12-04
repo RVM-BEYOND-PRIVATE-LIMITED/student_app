@@ -25,6 +25,9 @@ class StudentApi {
   static const otpVerifyPath = '/v1/auth/otp/verify';
   static const refreshPath = '/v1/auth/refresh';
   static const logoutPath = '/v1/auth/logout';
+  static const passwordSignInPath = '/v1/auth/password/sign-in';
+  static const passwordPath = '/v1/me/password';
+  static const usernamePath = '/v1/me/username';
   static const mePath = '/v1/me';
   static const todayPath = '/v1/me/today';
   static const languagePath = '/v1/me/language';
@@ -64,6 +67,10 @@ class StudentApi {
     '/v1/auth/otp/request',
     '/v1/auth/otp/resend',
     '/v1/auth/otp/verify',
+    '/v1/auth/password/sign-in',
+    // 0.46.0: passkeys are for the web version only; the app never calls these.
+    '/v1/auth/passkey/options',
+    '/v1/auth/passkey/sign-in',
     '/v1/auth/refresh',
     '/v1/branches',
     '/v1/community/groups',
@@ -122,6 +129,10 @@ class StudentApi {
     '/v1/me/notifications',
     '/v1/me/notifications/read',
     '/v1/me/online-classes',
+    '/v1/me/passkeys',
+    '/v1/me/passkeys/options',
+    '/v1/me/passkeys/{id}',
+    '/v1/me/password',
     '/v1/me/payment-orders',
     '/v1/me/payment-orders/{id}',
     '/v1/me/payment-terms',
@@ -149,6 +160,7 @@ class StudentApi {
     '/v1/me/test-scores',
     '/v1/me/timetable',
     '/v1/me/today',
+    '/v1/me/username',
     '/v1/me/videos',
     '/v1/me/videos/continue',
     '/v1/playback/sessions',
@@ -232,6 +244,79 @@ class StudentApi {
       ),
     ),
   );
+
+  /// Contract 0.46.0: a sign-in with the phone number or the username and a
+  /// password. It replies like [verifyOtp]. Refusals the screen branches on:
+  /// 401 `INVALID_LOGIN` (one answer for a wrong password, an unknown login
+  /// and an account with no password), 429 `PASSWORD_LOCKED` and 409
+  /// `NEEDS_SMS_CODE` (this phone is not the account's: the code moves it).
+  ///
+  /// No Play Integrity token is sent, as none is with a code sign-in: the
+  /// app has no Play Integrity client yet. When it gets one, the nonce for
+  /// this call binds the request's Idempotency-Key and the install id
+  /// (`nonceFor('sign_in', [Idempotency-Key, install_id])` on the server).
+  Future<SignedIn> signInWithPassword({
+    required String login,
+    required String password,
+    required String installId,
+    String? appVersion,
+  }) async => SignedIn.fromJson(
+    asMap(
+      await _post<dynamic>(
+        passwordSignInPath,
+        body: {
+          'login': login,
+          'password': password,
+          'device': {
+            'install_id': installId,
+            'platform': 'android',
+            if (appVersion != null) 'app_version': appVersion,
+          },
+        },
+        options: _anonymous,
+      ),
+    ),
+  );
+
+  /// Sets or changes the password (contract 0.46.0). [currentPassword] is
+  /// needed to change one, unless the student signed in with an SMS code in
+  /// the last 15 minutes ("Forgot password?"). A wrong current password is a
+  /// 401 `PASSWORD_WRONG` about what was typed, not about the session, so
+  /// it neither renews nor ends the session.
+  Future<(PasswordChanged?, Failure?)> setPasswordResult({
+    required String password,
+    String? currentPassword,
+  }) async {
+    final (json, failure) = await _tryJson(
+      () => _dio.put<dynamic>(
+        passwordPath,
+        data: {
+          'password': password,
+          'current_password': ?currentPassword,
+        },
+        options: _acceptAll(
+          Options(
+            extra: {
+              StudentAuthInterceptor.ownRefusalsKey: const {'PASSWORD_WRONG'},
+            },
+          ),
+        ),
+      ),
+    );
+    if (failure != null) return (null, failure);
+    return (PasswordChanged.fromJson(json ?? const <String, dynamic>{}), null);
+  }
+
+  /// Chooses the username (contract 0.46.0), or clears it with null. The
+  /// reply's username (lower case, or null); refusals: 400
+  /// `USERNAME_INVALID`, 409 `USERNAME_TAKEN`.
+  Future<(String?, Failure?)> setUsernameResult(String? username) async {
+    final (json, failure) = await tryPutJson(usernamePath, {
+      'username': username,
+    });
+    if (failure != null) return (null, failure);
+    return (asStringOrNull(asMap(json)['username']), null);
+  }
 
   Future<TokenPair> refreshSession({
     required String refreshToken,

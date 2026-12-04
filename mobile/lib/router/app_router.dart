@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/bloc/auth_bloc.dart';
 import '../features/auth/otp_screen.dart';
+import '../features/auth/set_password_screen.dart';
 import '../features/auth/sign_in_screen.dart';
 import '../features/auth/session_error_screen.dart';
 import '../features/dev_menu/capture_guard_screen.dart';
@@ -36,6 +37,7 @@ abstract final class Routes {
   static const welcome = '/welcome';
   static const signIn = '/sign-in';
   static const otp = '/sign-in/code';
+  static const setPassword = '/set-password';
   static const consent = '/consent';
   static const home = '/home';
   static const alreadyPaid = '/already-paid';
@@ -78,6 +80,7 @@ class AuthRedirect {
     this.signedIn = false,
     this.onboardingComplete = true,
     this.failed = false,
+    this.needsPassword = false,
   });
 
   final bool checking;
@@ -85,11 +88,15 @@ class AuthRedirect {
   final bool onboardingComplete;
   final bool failed;
 
+  /// The student must create or reset the password first (contract 0.46.0).
+  final bool needsPassword;
+
   const AuthRedirect.signedOut()
     : checking = false,
       signedIn = false,
       onboardingComplete = true,
-      failed = false;
+      failed = false,
+      needsPassword = false;
 }
 
 /// Where the app must be, given the launch state (student_app #1) and the
@@ -100,6 +107,9 @@ class AuthRedirect {
 /// * no language chosen yet: the language screen;
 /// * no session: Welcome, where sign-in starts;
 /// * a session whose account could not be read: the session-error screen;
+/// * signed in and the password must be created (the first sign-in with a
+///   code) or reset ("Forgot password?"): the password screen, before
+///   anything else (contract 0.46.0);
 /// * signed in without the age tick or the required consent: Consent;
 /// * signed in and onboarded: the tabbed Home shell.
 ///
@@ -132,6 +142,9 @@ String? redirectFor({
         final devOk = isDev && location.startsWith(Routes.devMenu);
         return _signedOutMaySee(location) || devOk ? null : Routes.welcome;
       }
+      if (auth.needsPassword) {
+        return location == Routes.setPassword ? null : Routes.setPassword;
+      }
       if (!auth.onboardingComplete) {
         return location == Routes.consent ? null : Routes.consent;
       }
@@ -161,7 +174,8 @@ bool _signedOutOnly(String location) =>
     location == Routes.welcome ||
     location == Routes.signIn ||
     location == Routes.otp ||
-    location == Routes.consent;
+    location == Routes.consent ||
+    location == Routes.setPassword;
 
 GoRouter createRouter({
   required StartupBloc startup,
@@ -183,6 +197,7 @@ GoRouter createRouter({
           signedIn: authState.signedIn,
           onboardingComplete: authState.account?.onboardingComplete ?? false,
           failed: authState.status == AuthStatus.failure,
+          needsPassword: authState.needsPassword,
         ),
       );
     },
@@ -208,6 +223,10 @@ GoRouter createRouter({
         builder: (context, state) => const SignInScreen(),
       ),
       GoRoute(path: Routes.otp, builder: (context, state) => const OtpScreen()),
+      GoRoute(
+        path: Routes.setPassword,
+        builder: (context, state) => const SetPasswordScreen(),
+      ),
       GoRoute(
         path: Routes.consent,
         builder: (context, state) => const ConsentScreen(),
