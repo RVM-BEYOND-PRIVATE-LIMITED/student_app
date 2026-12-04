@@ -14,6 +14,7 @@ import 'core/session/student_renewer.dart';
 import 'core/session/student_session.dart';
 import 'core/version/version_gate.dart';
 import 'features/auth/bloc/auth_bloc.dart';
+import 'features/auth/sign_in_options.dart';
 import 'features/connectivity/connectivity_bloc.dart';
 import 'features/language/bloc/language_bloc.dart';
 import 'features/language/language_store.dart';
@@ -35,6 +36,8 @@ final GetIt getIt = GetIt.instance;
 /// #158 publishes one, nothing does. [httpAdapter] replaces the network in
 /// tests. [deviceHints] reads the phone's device hints (student_app #8,
 /// item 2); they are for messages only and never decide anything.
+/// [signInOptions] says whether the server offers password sign-in (contract
+/// 0.46.0); without it the sign-in screen is the SMS code sign-in only.
 void configureDependencies({
   required StudentEnv env,
   required AppInfo appInfo,
@@ -48,6 +51,7 @@ void configureDependencies({
   VersionSource versionSource = const UnpublishedVersionSource(),
   HttpClientAdapter? httpAdapter,
   DeviceHintsSource? deviceHints,
+  SignInOptions? signInOptions,
 }) {
   final session = StudentSession(secureStore);
   final renewer = ApiSessionRenewer(session);
@@ -62,6 +66,7 @@ void configureDependencies({
     ..registerSingleton<SecureStore>(secureStore)
     ..registerSingleton<CrashLogStore>(crashLog)
     ..registerSingleton<DeviceHintsSource>(deviceHints ?? PlatformDeviceHints())
+    ..registerSingleton<SignInOptions>(signInOptions ?? SignInOptions())
     ..registerSingleton<StudentSession>(session)
     ..registerSingleton<LanguageBloc>(language)
     ..registerSingleton<StartupBloc>(

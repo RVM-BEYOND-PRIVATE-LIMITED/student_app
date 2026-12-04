@@ -21,7 +21,10 @@ the launch version gate (fail-open), dev and prod configurations, on-device
 crash capture, the capture guard and the device hints (student_app #8), the
 release hardening and release checks (student_app #8), and these screens:
 Splash, Update required, Language, the shared states (skeleton, empty, error
-with request id, offline banner), Welcome, phone and OTP sign-in, the 18+
+with request id, offline banner), Welcome, phone and OTP sign-in, password
+sign-in when the server offers it (contract 0.46.0: the number or a username
+and a password, "Forgot password?" by SMS code, "Create your password" after
+the first code, and the Sign-in card on Profile), the 18+
 tick and consent lines, the two doors, "I have already paid", the holding
 screen for "I want to join", the Home / Jobs / More / Profile shell, the
 Campus web view, and a dev-only Developer menu (student_app #2). The Stage 3/4

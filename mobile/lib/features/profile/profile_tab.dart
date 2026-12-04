@@ -20,6 +20,7 @@ import '../home/home_parts.dart';
 import '../jobs/campus_web_view.dart';
 import '../language/bloc/language_bloc.dart';
 import '../theme/theme_controller.dart';
+import 'sign_in_settings.dart';
 
 /// Profile (student_app #2, item 13): read-only details, the language, each
 /// consent with its date and a withdraw action, the bound phone and sign-out.
@@ -261,6 +262,14 @@ class _ProfileTabState extends State<ProfileTab> {
                   },
                 ),
               ),
+              // Contract 0.46.0: the username and the password, while the
+              // server sends them (its password switch is open).
+              if (account.signIn case final signIn?) ...[
+                HomeSection(
+                  child: HomeSectionTitle(title: l10n.profileSignInTitle),
+                ),
+                HomeSection(child: SignInSettingsCard(facts: signIn)),
+              ],
               if (_admission != null)
                 HomeSection(
                   child: FutureBuilder<(Admission?, Failure?)>(

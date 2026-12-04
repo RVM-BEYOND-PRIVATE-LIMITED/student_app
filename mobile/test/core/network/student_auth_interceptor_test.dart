@@ -210,6 +210,48 @@ void main() {
     },
   );
 
+  test('a 401 the request expects (a wrong current password) is passed on: '
+      'no renewal, and the session stays', () async {
+    final adapter = ScriptedAdapter(
+      (_, _) => jsonReply(401, {'code': 'PASSWORD_WRONG'}),
+    );
+    final renewer = _FakeRenewer(session);
+
+    await expectLater(
+      client(adapter, renewer).put<dynamic>(
+        '/v1/me/password',
+        data: {'password': 'green lake stone', 'current_password': 'x'},
+        options: Options(
+          extra: {
+            StudentAuthInterceptor.ownRefusalsKey: const {'PASSWORD_WRONG'},
+          },
+        ),
+      ),
+      throwsA(isA<DioException>()),
+    );
+    expect(renewer.calls, 0);
+    expect(adapter.seen, hasLength(1));
+    expect(await session.hasSession(), isTrue);
+  });
+
+  test('any other 401 on that request is still a refused token', () async {
+    final adapter = refusesOldToken();
+    final renewer = _FakeRenewer(session);
+
+    final res = await client(adapter, renewer).put<dynamic>(
+      '/v1/me/password',
+      data: {'password': 'green lake stone'},
+      options: Options(
+        extra: {
+          StudentAuthInterceptor.ownRefusalsKey: const {'PASSWORD_WRONG'},
+        },
+      ),
+    );
+    expect(res.statusCode, 200);
+    expect(renewer.calls, 1);
+    expect(await session.hasSession(), isTrue);
+  });
+
   test('a 401 with no session to renew is passed on as it is', () async {
     await session.endSession();
     final adapter = ScriptedAdapter((_, _) => jsonReply(401, {'code': 'X'}));

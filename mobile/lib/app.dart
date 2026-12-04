@@ -128,7 +128,8 @@ class _StudentAppState extends State<StudentApp> {
     final account = _auth.state.account;
     if (!_auth.state.signedIn ||
         account == null ||
-        !account.onboardingComplete) {
+        !account.onboardingComplete ||
+        _auth.state.needsPassword) {
       return;
     }
     PushService.instance.openedRoute.value = null;
@@ -147,7 +148,8 @@ class _StudentAppState extends State<StudentApp> {
     final account = _auth.state.account;
     if (!_auth.state.signedIn ||
         account == null ||
-        !account.onboardingComplete) {
+        !account.onboardingComplete ||
+        _auth.state.needsPassword) {
       return;
     }
     DeepLinks.pending.value = null;
@@ -188,7 +190,8 @@ class _StudentAppState extends State<StudentApp> {
               listenWhen: (p, c) =>
                   p.status != c.status ||
                   p.account?.onboardingComplete !=
-                      c.account?.onboardingComplete,
+                      c.account?.onboardingComplete ||
+                  p.needsPassword != c.needsPassword,
               listener: (context, state) {
                 _router.refresh();
                 if (state.signedIn) {

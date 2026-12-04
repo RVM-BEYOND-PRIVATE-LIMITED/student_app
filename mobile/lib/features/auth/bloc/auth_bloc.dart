@@ -20,9 +20,35 @@ final class AuthStarted extends AuthEvent {
 
 /// "Send code" on the phone screen.
 final class AuthOtpRequested extends AuthEvent {
-  const AuthOtpRequested(this.phone);
+  const AuthOtpRequested(this.phone, {this.resetPassword = false});
 
   final String phone;
+
+  /// True for "Forgot password?": once the code signs the student in, they
+  /// choose a new password before anything else (contract 0.46.0).
+  final bool resetPassword;
+}
+
+/// "Sign in" on the password form (contract 0.46.0).
+final class AuthPasswordSubmitted extends AuthEvent {
+  const AuthPasswordSubmitted({required this.login, required this.password});
+
+  /// The phone number (ten digits) or the username, as the student typed it.
+  final String login;
+  final String password;
+}
+
+/// A password or a username was saved (the password screens, Profile): the
+/// account's sign-in facts change on the phone at once, before the next
+/// read of the account.
+final class AuthSignInSaved extends AuthEvent {
+  const AuthSignInSaved({this.passwordSet = false, this.username});
+
+  /// True when a password was saved.
+  final bool passwordSet;
+
+  /// The username the server kept, when one was saved.
+  final String? username;
 }
 
 /// "Send again" on the code screen.
@@ -75,7 +101,7 @@ enum AuthStatus {
   failure,
 }
 
-enum AuthPhase { idle, sendingCode, codeSent, verifying }
+enum AuthPhase { idle, sendingCode, codeSent, verifying, signingIn }
 
 class AuthState extends Equatable {
   const AuthState({
@@ -86,6 +112,7 @@ class AuthState extends Equatable {
     this.phone,
     this.failure,
     this.resending = false,
+    this.passwordReset = false,
   });
 
   final AuthStatus status;
@@ -100,7 +127,18 @@ class AuthState extends Equatable {
   final Failure? failure;
   final bool resending;
 
+  /// "Forgot password?" is under way: after the code, the student chooses a
+  /// new password before anything else.
+  final bool passwordReset;
+
   bool get signedIn => status == AuthStatus.signedIn && account != null;
+
+  /// The student must create or reset the password before anything else:
+  /// the server says so (`Me.sign_in.needs_password`, the first sign-in with
+  /// a code) or the student came in through "Forgot password?".
+  bool get needsPassword =>
+      signedIn &&
+      (passwordReset || (account?.signIn?.needsPassword ?? false));
 
   AuthState copyWith({
     AuthStatus? status,
@@ -111,6 +149,7 @@ class AuthState extends Equatable {
     Failure? failure,
     bool clearFailure = false,
     bool? resending,
+    bool? passwordReset,
   }) => AuthState(
     status: status ?? this.status,
     phase: phase ?? this.phase,
@@ -119,6 +158,7 @@ class AuthState extends Equatable {
     phone: phone ?? this.phone,
     failure: clearFailure ? null : (failure ?? this.failure),
     resending: resending ?? this.resending,
+    passwordReset: passwordReset ?? this.passwordReset,
   );
 
   @override
@@ -130,6 +170,7 @@ class AuthState extends Equatable {
     phone,
     failure,
     resending,
+    passwordReset,
   ];
 }
 
@@ -151,6 +192,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthOtpRequested>(_onOtpRequested);
     on<AuthOtpResent>(_onOtpResent);
     on<AuthOtpSubmitted>(_onOtpSubmitted);
+    on<AuthPasswordSubmitted>(_onPasswordSubmitted);
+    on<AuthSignInSaved>(_onSignInSaved);
     on<AuthAccountUpdated>((event, emit) {
       emit(
         state.copyWith(
@@ -244,6 +287,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       state.copyWith(
         phase: AuthPhase.sendingCode,
         phone: event.phone,
+        passwordReset: event.resetPassword,
         clearFailure: true,
       ),
     );
@@ -319,6 +363,66 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         ),
       );
     }
+  }
+
+  Future<void> _onPasswordSubmitted(
+    AuthPasswordSubmitted event,
+    Emitter<AuthState> emit,
+  ) async {
+    if (state.phase == AuthPhase.signingIn) return;
+    emit(
+      state.copyWith(
+        phase: AuthPhase.signingIn,
+        passwordReset: false,
+        clearFailure: true,
+      ),
+    );
+    try {
+      final installId = await _session.installId();
+      final signedIn = await _api.signInWithPassword(
+        login: event.login,
+        password: event.password,
+        installId: installId,
+        appVersion: _appVersion,
+      );
+      await _session.saveTokens(
+        accessToken: signedIn.tokens.accessToken,
+        refreshToken: signedIn.tokens.refreshToken,
+      );
+      emit(
+        state.copyWith(
+          status: AuthStatus.signedIn,
+          phase: AuthPhase.idle,
+          account: signedIn.account,
+          clearFailure: true,
+        ),
+      );
+      _registerPushWhenOnboarded(signedIn.account);
+    } on Failure catch (failure) {
+      emit(state.copyWith(phase: AuthPhase.idle, failure: failure));
+    } catch (_) {
+      emit(
+        state.copyWith(phase: AuthPhase.idle, failure: const UnknownFailure()),
+      );
+    }
+  }
+
+  void _onSignInSaved(AuthSignInSaved event, Emitter<AuthState> emit) {
+    final account = state.account;
+    if (account == null) return;
+    final facts = account.signIn ?? const SignInFacts();
+    emit(
+      state.copyWith(
+        account: account.withSignIn(
+          facts.copyWith(
+            passwordSet: event.passwordSet ? true : null,
+            needsPassword: event.passwordSet ? false : null,
+            username: event.username,
+          ),
+        ),
+        passwordReset: event.passwordSet ? false : null,
+      ),
+    );
   }
 
   /// Registers the push token only once onboarding is done.

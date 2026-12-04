@@ -80,7 +80,13 @@ class _OtpScreenState extends State<OtpScreen> {
               state.failure?.code == 'DEVICE_CHANGE_NEEDS_CENTRE';
           final phone = maskPhone(state.phone ?? '');
           return Scaffold(
-            appBar: AppBar(title: Text(l10n.otpTitle)),
+            // "Forgot password?" (contract 0.46.0) names what the code is
+            // for; a new password is chosen once it signs the student in.
+            appBar: AppBar(
+              title: Text(
+                state.passwordReset ? l10n.signInResetTitle : l10n.otpTitle,
+              ),
+            ),
             body: StudentPageBody(
               children: [
                 StudentHeading(
