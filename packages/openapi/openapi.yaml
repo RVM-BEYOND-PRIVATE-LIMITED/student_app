@@ -1,12 +1,29 @@
 openapi: 3.1.0
 info:
   title: RVM Student API
-  version: 0.46.0
-  x-source-commit: 0b012d9fd1cf7d8e0aaa3c6a781bc39d9784daf1
+  version: 0.47.0
+  x-source-commit: 474151676b2a204360cdb2accbf804c36c7f6239
   summary: What the RVM student app and its web version call.
   description: |
     The `/v1` surface of Stage 1A: sign-in, linking a student to their admission, consents and
     the age tick, Jobs access, the Campus hand-off and the prompts that come back from Campus.
+
+    Changes in 0.47.0 (the student portal gaps, KP 4 Dec 2026; migration 20261231000196; the switch `student_feedback`):
+      - `GET /v1/me/attendance`: each item of `batches` gains the batch's `batch_name`, `faculty_name`, `courses`,
+        `start_date`, `end_date`, `start_time`, `end_time`, `days`, `mode`, `room`, `branch_name`, `joined_on` and
+        `to_date` (the batch's figures from its start to today), and every batch that ran in the range is listed even
+        with no session in it. New `course_to_date`: the figures for the whole course so far. The range rule is
+        unchanged (at most 62 days a request): show a month at a time and move by month.
+      - `GET /v1/me/fees` gains `follow_ups`: how many times RVM followed up the fees, how many were answered, the
+        last date, and each one's date, channel (`call`, `whatsapp`, `message`, `visit`) and outcome (`answered`,
+        `not_answered`, `called`). Never the staff's notes or names.
+      - New `GET`/`PUT /v1/me/feedback`: the student rates each current batch's faculty and course, the centre and
+        the app (1 to 5 stars, a comment of at most 500 characters), once a calendar month per target; saving again
+        in the month edits it. Private to RVM staff; the student sees their own and RVM's reply. 409
+        `NOT_YOUR_BATCH`, 409 `NO_FACULTY`, 409 `NOT_LINKED`; 503 `MODULE_OFF` while the switch is off.
+      - `POST /v1/me/payment-orders`: the description now says what 0.43.0 made true: an instalment or balance order
+        takes any `amount_paise` from Rs 1 up to the balance.
+    All additive: older apps ignore the new fields.
 
     Changes in 0.46.0 (password sign-in, KP 4 Dec 2026; migration 20261231000187; the switch `student_password`):
     a student signs in with a password, using the phone number or a username they choose, so the SMS code is needed
@@ -1901,6 +1918,8 @@ paths:
         Read live from the centre's records; nothing is stored. `plan_pending` is true until the
         centre enters the instalment plan. `fee_hold.on_hold` true means classes are closed until
         the overdue instalment is paid (the app shows the pay screen); fees and payment stay open.
+        0.47.0: `follow_ups`, how many times RVM followed up the fees and each one's date, channel and outcome
+        (newest first, the last 50); never the staff's notes or names. Absent before migration 20261231000196.
       x-status: live
       parameters:
         - $ref: '#/components/parameters/AppVersion'
@@ -1915,6 +1934,7 @@ paths:
               examples:
                 on_track: { value: { total_paise: 3000000, paid_paise: 1000000, due_paise: 2000000, next_due_date: '2026-12-01', plan: [{ due_date: '2026-11-01', amount_paise: 1000000, balance_due_paise: 0, status: paid }, { due_date: '2026-12-01', amount_paise: 2000000, balance_due_paise: 2000000, status: pending }], plan_pending: false, fee_hold: { on_hold: false, since: null } } }
                 on_hold: { value: { total_paise: 3000000, paid_paise: 1000000, due_paise: 2000000, next_due_date: '2026-11-01', plan: [{ due_date: '2026-11-01', amount_paise: 2000000, balance_due_paise: 1000000, status: overdue }, { due_date: '2026-12-01', amount_paise: 1000000, balance_due_paise: 1000000, status: pending }], plan_pending: false, fee_hold: { on_hold: true, since: '2026-11-01' } } }
+                with_follow_ups: { value: { total_paise: 3600000, paid_paise: 1200000, due_paise: 2400000, next_due_date: '2026-12-22', plan: [{ due_date: '2026-11-22', amount_paise: 1200000, balance_due_paise: 0, status: paid }, { due_date: '2026-12-22', amount_paise: 1200000, balance_due_paise: 1200000, status: pending }, { due_date: '2027-01-22', amount_paise: 1200000, balance_due_paise: 1200000, status: pending }], plan_pending: false, fee_hold: { on_hold: false, since: null }, follow_ups: { count: 3, answered: 2, last_date: '2026-12-03', items: [{ date: '2026-12-03', channel: call, outcome: answered }, { date: '2026-12-01', channel: call, outcome: not_answered }, { date: '2026-11-20', channel: call, outcome: answered }] } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2045,7 +2065,10 @@ paths:
       operationId: getAttendance
       summary: My attendance
       description: |
-        Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days.
+        Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days; at most 62 days a request.
+        0.47.0: each batch carries its name, faculty, courses, dates, timing, days, mode, room, branch and the figures
+        from its start to today (`to_date`), and `course_to_date` gives the whole course so far. A batch that ran in
+        the range is listed even with no session in it. Before migration 20261231000196 these are absent.
       x-status: live
       parameters:
         - name: from
@@ -2065,9 +2088,90 @@ paths:
               schema: { $ref: '#/components/schemas/Attendance' }
               examples:
                 one: { value: { from: '2026-10-02', to: '2026-12-01', overall: { present: 18, marked: 20, percent: 90 }, batches: [{ batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, present: 18, marked: 20, percent: 90 }], sessions: [{ date: '2026-12-01', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, state: present }] } }
+                with_batch_facts: { value: { from: '2026-12-01', to: '2026-12-31', overall: { present: 2, marked: 3, percent: 66.7 }, batches: [{ batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, present: 2, marked: 3, percent: 66.7, batch_name: AutoCAD Morning B12, faculty_name: Ravi Kumar, courses: [AutoCAD], start_date: '2026-10-05', end_date: null, start_time: '09:00', end_time: '11:00', days: [mon, tue, wed, thu, fri, sat], mode: offline, room: Lab 2, branch_name: Faridabad, joined_on: '2026-10-05', to_date: { present: 40, marked: 44, percent: 90.9 } }], sessions: [{ date: '2026-12-03', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, state: present }, { date: '2026-12-02', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, state: absent }, { date: '2026-12-01', batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, state: present }], course_to_date: { from: '2026-10-05', to: '2026-12-04', present: 40, marked: 44, percent: 90.9 } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/me/feedback:
+    get:
+      tags: [me]
+      operationId: getMyFeedback
+      summary: What I may rate this month, and what I gave
+      description: |
+        0.47.0. Behind the switch `student_feedback` (503 `MODULE_OFF` while it is off) and the Registered stage.
+        409 `NOT_LINKED` until the account is linked to an admission.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: This month's targets and the earlier feedback.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentFeedback' }
+              examples:
+                none_yet: { value: { period: 2026-12, targets: [{ topic: faculty, batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, batch_name: AutoCAD Morning B12, faculty_name: Ravi Kumar, courses: null, branch_name: null, mine: null }, { topic: course, batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, batch_name: AutoCAD Morning B12, faculty_name: null, courses: [AutoCAD], branch_name: null, mine: null }, { topic: centre, batch_id: null, batch_name: null, faculty_name: null, courses: null, branch_name: Faridabad, mine: null }, { topic: app, batch_id: null, batch_name: null, faculty_name: null, courses: null, branch_name: null, mine: null }], earlier: [] } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Not linked to an admission yet.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                not_linked: { value: { code: NOT_LINKED, message: Link your account to your admission first., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [me]
+      operationId: saveMyFeedback
+      summary: Rate a faculty member, a course, the centre or the app
+      description: |
+        0.47.0. Once a calendar month per target; saving again in the month edits it. 409 `NOT_YOUR_BATCH` (not one of
+        the current batches), 409 `NO_FACULTY` (the batch has no faculty member set), 409 `NOT_LINKED`.
+      x-status: live
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackSave' }
+            examples:
+              faculty: { value: { topic: faculty, batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, rating: 5, comment: Explains every command slowly. } }
+              app: { value: { topic: app, rating: 4 } }
+      responses:
+        '200':
+          description: Saved; the same answer as GET.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentFeedback' }
+              examples:
+                saved: { value: { period: 2026-12, targets: [{ topic: faculty, batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, batch_name: AutoCAD Morning B12, faculty_name: Ravi Kumar, courses: null, branch_name: null, mine: { rating: 5, comment: Explains every command slowly., reply: null, replied_at: null, created_at: '2026-12-04T10:00:00Z', updated_at: '2026-12-04T10:00:00Z' } }, { topic: course, batch_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d, batch_name: AutoCAD Morning B12, faculty_name: null, courses: [AutoCAD], branch_name: null, mine: null }, { topic: centre, batch_id: null, batch_name: null, faculty_name: null, courses: null, branch_name: Faridabad, mine: null }, { topic: app, batch_id: null, batch_name: null, faculty_name: null, courses: null, branch_name: null, mine: null }], earlier: [] } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Not one of the current batches, no faculty set, not linked, or the key was reused.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                not_your_batch: { value: { code: NOT_YOUR_BATCH, message: That is not one of your current batches., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
+                no_faculty: { value: { code: NO_FACULTY, message: This batch has no faculty member set yet., details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
+                key_reused: { $ref: '#/components/examples/ErrorKeyReused' }
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -3754,9 +3858,10 @@ paths:
       operationId: createPaymentOrder
       summary: Start a payment
       description: |
-        The server decides every amount: a joining payment from Rs 1,000 to the course fee; an
-        instalment is the balance due up to `due_date` (any amount sent is ignored); `balance` is
-        everything still due. The non-refundable tick of the current text version is required:
+        A joining payment is from Rs 1,000 to the course fee. An instalment pays the balance due up to
+        `due_date`, so a later instalment can be paid early (it pays the earlier ones with it); `balance` is
+        everything still due. Since 0.43.0 an instalment or balance order takes any `amount_paise` from Rs 1 up
+        to the balance instead (omitted, the rule above). The non-refundable tick of the current text version is required:
         `text_version` is the `version` of `GET /v1/me/payment-terms`. The joining limits, with any
         referral discount already taken off, are the registration's `joining_payment`.
         Until payments go live the order is a dry run: `mode: dry_run` and `checkout: null`, and no
@@ -5185,7 +5290,8 @@ components:
             CONSENT_TEXT_OUTDATED, DEVICE_INTEGRITY_FAILED, NOT_WATCHED, UPGRADE_REQUIRED, RATE_LIMITED,
             MODULE_OFF, MAINTENANCE, NOT_READY, INTERNAL. 0.46.0 (passwords): INVALID_LOGIN, PASSWORD_LOCKED,
             NEEDS_SMS_CODE, PASSWORD_WEAK, PASSWORD_WRONG, CURRENT_PASSWORD_REQUIRED, USERNAME_INVALID,
-            USERNAME_TAKEN, PASSKEY_FAILED, PASSKEY_EXISTS, PASSKEY_LIMIT.
+            USERNAME_TAKEN, PASSKEY_FAILED, PASSKEY_EXISTS, PASSKEY_LIMIT. 0.47.0 (feedback): NOT_LINKED,
+            NOT_YOUR_BATCH, NO_FACULTY.
           pattern: '^[A-Z][A-Z0-9_]+$'
         message: { type: string }
         details:
@@ -6008,7 +6114,18 @@ components:
         from: { type: string, format: date }
         to: { type: string, format: date }
         overall: { $ref: '#/components/schemas/AttendanceSummary' }
-        batches: { type: array, items: { $ref: '#/components/schemas/AttendanceSummary' } }
+        batches: { type: array, items: { $ref: '#/components/schemas/AttendanceBatch' } }
+        course_to_date:
+          description: 0.47.0. The whole course so far, from the first batch's start to today.
+          type: object
+          required: [from, to, present, marked, percent]
+          additionalProperties: false
+          properties:
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+            present: { type: integer, minimum: 0 }
+            marked: { type: integer, minimum: 0 }
+            percent: { oneOf: [{ type: 'null' }, { type: number }] }
         sessions:
           type: array
           items:
@@ -6019,6 +6136,32 @@ components:
               date: { type: string, format: date }
               batch_id: { type: string, format: uuid }
               state: { type: string, enum: [present, absent, not_marked, not_counted] }
+
+    AttendanceBatch:
+      description: |
+        One batch's figures in the range (`batch_id`, `present`, `marked`, `percent`). 0.47.0 adds the batch's facts
+        and `to_date`; they are absent before migration 20261231000196.
+      type: object
+      required: [batch_id, present, marked, percent]
+      additionalProperties: false
+      properties:
+        batch_id: { type: string, format: uuid }
+        present: { type: integer, minimum: 0 }
+        marked: { type: integer, minimum: 0 }
+        percent: { oneOf: [{ type: 'null' }, { type: number }] }
+        batch_name: { oneOf: [{ type: 'null' }, { type: string }] }
+        faculty_name: { oneOf: [{ type: 'null' }, { type: string }] }
+        courses: { type: array, items: { type: string } }
+        start_date: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+        end_date: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+        start_time: { oneOf: [{ type: 'null' }, { type: string, description: 'HH:MM' }] }
+        end_time: { oneOf: [{ type: 'null' }, { type: string, description: 'HH:MM' }] }
+        days: { type: array, items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] } }
+        mode: { type: string, enum: [offline, online, hybrid] }
+        room: { oneOf: [{ type: 'null' }, { type: string }] }
+        branch_name: { oneOf: [{ type: 'null' }, { type: string }] }
+        joined_on: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+        to_date: { $ref: '#/components/schemas/AttendanceSummary' }
 
     CorrectionRequest:
       type: object
@@ -6781,6 +6924,90 @@ components:
           properties:
             on_hold: { type: boolean }
             since: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+        follow_ups: { $ref: '#/components/schemas/FeeFollowUps' }
+
+    FeeFollowUps:
+      description: 0.47.0. RVM's follow-ups on the fees, newest first (the last 50). No notes, no staff names.
+      type: object
+      required: [count, answered, last_date, items]
+      additionalProperties: false
+      properties:
+        count: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        last_date: { oneOf: [{ type: 'null' }, { type: string, format: date }] }
+        items:
+          type: array
+          items:
+            type: object
+            required: [date, channel, outcome]
+            additionalProperties: false
+            properties:
+              date: { type: string, format: date }
+              channel: { type: string, enum: [call, whatsapp, message, visit] }
+              outcome: { type: string, enum: [answered, not_answered, called] }
+
+    FeedbackMine:
+      type: object
+      required: [rating, comment, reply, replied_at, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { oneOf: [{ type: 'null' }, { type: string, maxLength: 500 }] }
+        reply: { oneOf: [{ type: 'null' }, { type: string }], description: RVM's reply. }
+        replied_at: { oneOf: [{ type: 'null' }, { type: string, format: date-time }] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    StudentFeedback:
+      description: |
+        0.47.0. What the student may rate this calendar month (India time) and what they gave. `targets`: each current
+        batch's faculty (when the batch has one) and course, then the centre and the app; `mine` is this month's
+        feedback on it, or null. `earlier`: the last 20 from earlier months, with RVM's replies.
+      type: object
+      required: [period, targets, earlier]
+      additionalProperties: false
+      properties:
+        period: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        targets:
+          type: array
+          items:
+            type: object
+            required: [topic, batch_id, batch_name, faculty_name, courses, branch_name, mine]
+            additionalProperties: false
+            properties:
+              topic: { type: string, enum: [faculty, course, centre, app] }
+              batch_id: { oneOf: [{ type: 'null' }, { type: string, format: uuid }] }
+              batch_name: { oneOf: [{ type: 'null' }, { type: string }] }
+              faculty_name: { oneOf: [{ type: 'null' }, { type: string }] }
+              courses: { oneOf: [{ type: 'null' }, { type: array, items: { type: string } }] }
+              branch_name: { oneOf: [{ type: 'null' }, { type: string }] }
+              mine: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/FeedbackMine' }] }
+        earlier:
+          type: array
+          items:
+            type: object
+            required: [period, topic, batch_name, faculty_name, rating, comment, reply, replied_at]
+            additionalProperties: false
+            properties:
+              period: { type: string }
+              topic: { type: string, enum: [faculty, course, centre, app] }
+              batch_name: { oneOf: [{ type: 'null' }, { type: string }] }
+              faculty_name: { oneOf: [{ type: 'null' }, { type: string }] }
+              rating: { type: integer, minimum: 1, maximum: 5 }
+              comment: { oneOf: [{ type: 'null' }, { type: string }] }
+              reply: { oneOf: [{ type: 'null' }, { type: string }] }
+              replied_at: { oneOf: [{ type: 'null' }, { type: string, format: date-time }] }
+
+    FeedbackSave:
+      description: 0.47.0. `batch_id` goes with `faculty` and `course` only.
+      type: object
+      required: [topic, rating]
+      additionalProperties: false
+      properties:
+        topic: { type: string, enum: [faculty, course, centre, app] }
+        batch_id: { oneOf: [{ type: 'null' }, { type: string, format: uuid }] }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { oneOf: [{ type: 'null' }, { type: string, maxLength: 500 }] }
 
     PracticeSlot:
       type: object

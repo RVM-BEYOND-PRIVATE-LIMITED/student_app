@@ -120,6 +120,7 @@ class StudentApi {
     '/v1/me/consent-requests/{id}/answer',
     '/v1/me/consents',
     '/v1/me/deletion-request',
+    '/v1/me/feedback',
     '/v1/me/fees',
     '/v1/me/jobs-access',
     '/v1/me/language',
