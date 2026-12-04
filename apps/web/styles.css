@@ -195,6 +195,8 @@ body{margin:0;background:var(--color-paper);color:var(--color-text);font-family:
 .w-cell{min-height:104px;padding:8px;border-radius:14px;background:var(--color-surface);border:2px solid transparent;display:flex;flex-direction:column;gap:4px;min-width:0;text-align:left} .w-cell.is-on{background:var(--color-bg);border-color:var(--color-secondary)} .w-cell.out b{color:var(--color-text-muted)}
 .w-cell b{font-family:var(--font-display);font-weight:600;font-size:16px} .w-cell span{display:block;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--color-primary-tint)} .w-cell span.s{background:var(--color-secondary);color:var(--color-on-secondary)}
 @media (max-width:720px){.w-side{max-width:none;border-radius:0 0 26px 26px}.w-main{padding:20px 16px 32px}}
+/* The hero's three figures fit a phone (the third was cut off), and its buttons wrap instead of squeezing. */
+@media (max-width:720px){.w-hero{padding:18px 16px}.w-hero .stat{padding:0 var(--space-2)}.w-hero .stat b{font-size:20px;line-height:26px}}
 
 .input.val>span{color:var(--color-text);font-weight:600}
 .input.err{border-color:var(--color-danger);border-width:1.5px}
