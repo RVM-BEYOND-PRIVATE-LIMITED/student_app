@@ -1556,8 +1556,9 @@ async function openVideo(videoId, start = false, knownTitle = '') {
 
     if (session.provider === 'vdocipher') {
       const query = new URLSearchParams({ otp: session.otp || '', playbackInfo: session.playback_info || '' });
-      host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><iframe id="player-video" src="https://player.vdocipher.com/v2/?${query.toString()}" title="Video" allow="encrypted-media; fullscreen" allowfullscreen style="border:0;width:100%;height:100%;border-radius:inherit"></iframe></div><p class="cap" id="player-message"></p>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+      host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><iframe id="player-video" src="https://player.vdocipher.com/v2/?${query.toString()}" title="Video" allow="encrypted-media; fullscreen" allowfullscreen style="border:0;width:100%;height:100%;border-radius:inherit"></iframe></div><p class="cap" id="player-message"></p><div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
       wire();
+      mountFeedback(videoId);
       const iframe = document.getElementById('player-video');
       try {
         await loadScript('https://player.vdocipher.com/v2/api.js');
@@ -1590,6 +1591,78 @@ async function openVideo(videoId, start = false, knownTitle = '') {
     wire();
   }
 }
+// "Your feedback" under the video (contract 0.45.0, KP 4 Dec 2026): 1 to 5 stars and an optional comment of at most
+// 500 characters, one per video and editable, and RVM's reply with its date. Private to RVM staff: no other student
+// sees it. Mounted once the playback has started, so the server knows the video was opened. A server without
+// feedback yet (503), or any failed read, shows nothing: the player never depends on it.
+const FEEDBACK_MAX = 500;
+const STAR = (on) => `<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"></path></svg>`;
+const feedbackDate = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); };
+
+async function mountFeedback(videoId) {
+  const host = document.getElementById('vfb');
+  if (!host || !videoId) return;
+  let mine;
+  try { mine = await call(`/v1/videos/${encodeURIComponent(videoId)}/feedback`); } catch { return; }
+  if (document.getElementById('vfb') !== host) return; // the student has moved on
+  const saved = mine?.feedback || null;
+  if (!mine?.can_give && !saved) return;
+  drawFeedback(host, videoId, saved, !saved);
+}
+
+function drawFeedback(host, videoId, saved, editing) {
+  let rating = saved?.rating || 0;
+  const reply = saved?.reply && String(saved.reply).trim()
+    ? `<div class="vfb-reply" id="vfb-reply"><p class="cap"><strong>Reply from RVM</strong>${saved.replied_at ? ` · ${escape(feedbackDate(saved.replied_at))}` : ''}</p><p class="p sm">${escape(saved.reply)}</p></div>`
+    : '';
+  const head = '<h2 class="h3" id="vfb-h">Your feedback</h2><p class="cap">Only RVM sees it. Other students do not.</p>';
+  if (!editing && saved) {
+    host.innerHTML = `<section class="card stack vfb" aria-labelledby="vfb-h">${head}
+      <div class="vfb-stars" role="img" aria-label="${saved.rating} of 5 stars">${[1, 2, 3, 4, 5].map((n) => `<span class="vfb-star${n <= saved.rating ? ' on' : ''}">${STAR(n <= saved.rating)}</span>`).join('')}</div>
+      ${saved.comment ? `<p class="p sm" id="vfb-said">${escape(saved.comment)}</p>` : ''}
+      <div class="vfb-foot"><span class="cap">Saved${saved.updated_at ? ` · ${escape(feedbackDate(saved.updated_at))}` : ''}</span><button class="btn btn-outline btn-sm" type="button" id="vfb-edit">Edit</button></div>
+      ${reply}</section>`;
+    on('vfb-edit', () => drawFeedback(host, videoId, saved, true));
+    return;
+  }
+  host.innerHTML = `<section class="card stack vfb" aria-labelledby="vfb-h">${head}
+    <div class="vfb-stars" role="group" aria-label="Your rating">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="vfb-star" data-star="${n}" aria-label="${n === 1 ? '1 star' : `${n} stars`}" aria-pressed="false">${STAR(false)}</button>`).join('')}</div>
+    <label class="field"><span>Comment (optional)</span><textarea id="vfb-comment" class="input area" rows="3" maxlength="${FEEDBACK_MAX}" placeholder="What helped, or what should change?"></textarea></label>
+    <div class="vfb-foot"><span class="cap" id="vfb-count" aria-live="polite">0 / ${FEEDBACK_MAX}</span><span class="vfb-act">${saved ? '<button class="btn btn-outline btn-sm" type="button" id="vfb-cancel">Cancel</button>' : ''}<button class="btn btn-primary btn-sm" type="button" id="vfb-save" disabled>Save</button></span></div>
+    <p class="cap" id="vfb-msg" role="status"></p>
+    ${reply}</section>`;
+  const box = document.getElementById('vfb-comment');
+  const count = document.getElementById('vfb-count');
+  const save = document.getElementById('vfb-save');
+  const msg = document.getElementById('vfb-msg');
+  const stars = [...host.querySelectorAll('[data-star]')];
+  const paint = () => {
+    stars.forEach((b) => { const n = Number(b.dataset.star); b.classList.toggle('on', n <= rating); b.setAttribute('aria-pressed', String(n <= rating)); b.innerHTML = STAR(n <= rating); });
+    save.disabled = rating < 1;
+  };
+  box.value = saved?.comment || '';
+  count.textContent = `${box.value.length} / ${FEEDBACK_MAX}`;
+  box.oninput = () => { count.textContent = `${box.value.length} / ${FEEDBACK_MAX}`; };
+  stars.forEach((b) => { b.onclick = () => { rating = Number(b.dataset.star); paint(); }; });
+  paint();
+  on('vfb-cancel', () => drawFeedback(host, videoId, saved, false));
+  save.onclick = async () => {
+    if (rating < 1) return;
+    save.disabled = true;
+    msg.textContent = 'Saving…';
+    const comment = box.value.trim();
+    try {
+      const out = await call(`/v1/videos/${encodeURIComponent(videoId)}/feedback`, { method: 'PUT', body: { rating, comment: comment || null } });
+      drawFeedback(host, videoId, out?.feedback || { rating, comment: comment || null }, false);
+      const done = document.querySelector('#vfb .vfb-foot .cap');
+      if (done) done.textContent = 'Thank you. Feedback saved.';
+    } catch (e) {
+      msg.textContent = e.code === 'NOT_WATCHED' ? 'Watch the video first, then give your feedback.' : (e.message || 'Could not save. Try again.');
+      save.disabled = false;
+    }
+  };
+}
+
 // RVM's own stream (#85), and since 3 Dec 2026 Cloudflare R2 (KP): `stream_url` may be a time-limited storage link.
 // A link that lapses (a long pause) or a dropped connection must not end the lesson. The player asks the server
 // whether this playback is still open, opens it again (inside the resume window that spends no view) and carries on
@@ -1615,8 +1688,9 @@ function clockText(s) {
 function mountSelfPlayer(host, session, videoId, nextCard, item) {
   const poster = session.thumbnail_url || item?.thumbnail_url || '';
   const about = item?.description ? `<p class="p sm">${escape(item.description)}</p>` : '';
-  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span><button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span><button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}<div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
   wire();
+  mountFeedback(videoId);
   const box = document.getElementById('pv-box');
   const video = document.getElementById('player-video');
   const wait = document.getElementById('pv-wait');

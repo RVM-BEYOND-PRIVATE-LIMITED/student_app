@@ -1,12 +1,23 @@
 openapi: 3.1.0
 info:
   title: RVM Student API
-  version: 0.44.0
-  x-source-commit: 7ed1e65e7f4c9da12e7490017c5a1b5d2eef7093
+  version: 0.45.0
+  x-source-commit: 7d738b44d08b840122e65862ae82efd760ca305e
   summary: What the RVM student app and its web version call.
   description: |
     The `/v1` surface of Stage 1A: sign-in, linking a student to their admission, consents and
     the age tick, Jobs access, the Campus hand-off and the prompts that come back from Campus.
+
+    Changes in 0.45.0 (feedback on recorded videos, 4 Dec 2026): `GET /v1/videos/{id}/feedback` and
+    `PUT /v1/videos/{id}/feedback`. A student rates a video they have opened (1 to 5 stars) with an optional comment
+    of at most 500 characters; saving again edits it. The answer carries `can_give` (false until the video has been
+    opened once) and the student's own feedback with RVM's reply, if any. Feedback is private to RVM staff: no
+    student sees another's. A video never opened answers 409 `NOT_WATCHED`. Additive: older apps keep working.
+
+    Changes in 0.44.1 (4 Dec 2026): `POST /v1/auth/otp/verify` no longer answers 409
+    `DEVICE_CHANGE_NEEDS_CENTRE` to anyone once migration 20261231000192 is applied: a student who signs in on a
+    new phone, or reinstalls the app, moves the account to it at once, and the old phone's app session ends.
+    The code stays in the list for older servers; apps keep handling it. Nothing else changes.
 
     Changes in 0.44.0 (recorded videos from storage, 3 Dec 2026): every `VideoLibrary` item gains
     `description` and `thumbnail_url` (a picture of the video; a link valid for a few hours, null when there is
@@ -306,10 +317,11 @@ paths:
         refresh token in secure storage. The web version gets the refresh token as an httpOnly
         cookie instead, and `refresh_token` is absent from the reply.
 
-        A linked student signing in on a second phone while the first is still active gets 409
-        `DEVICE_CHANGE_NEEDS_CENTRE`: the centre approves the new phone. While the app is in pilot, a phone on
-        the pilot list is exempt: the new phone replaces the old one at once, the old phone's app session ends,
-        and an open request for that account is cancelled (migration 20261231000183).
+        One phone at a time: signing in on a new phone (or after a reinstall, which makes a new `install_id`)
+        replaces the old one at once, for every account, linked to an admission or not. The old phone's app
+        session ends and an open handset request for that account is cancelled (0.44.1, migration
+        20261231000192). Before that migration a linked student got 409 `DEVICE_CHANGE_NEEDS_CENTRE` and the
+        centre approved the new phone.
 
         0.33.0 (#639): on Android, `device.integrity_token` is checked while Play Integrity is enforced; a phone that
         fails it gets 409 `DEVICE_INTEGRITY_FAILED` (`details.reason`) and nothing is signed in.
@@ -3979,6 +3991,106 @@ paths:
         '426': { $ref: '#/components/responses/UpgradeRequired' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/videos/{id}/feedback:
+    get:
+      tags: [videos]
+      operationId: getMyVideoFeedback
+      summary: My feedback on a video, and RVM's reply
+      description: |
+        0.45.0. Show it under the video. `can_give` is false until I have opened the video once; then the stars
+        and the comment box can be offered. `feedback` is null until I have given it. Only my own feedback is
+        ever returned: no student sees another's.
+      x-status: live
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/AppVersion'
+      responses:
+        '200':
+          description: Mine, with the reply when RVM has answered.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoFeedbackMine' }
+              examples:
+                none: { value: { can_give: true, feedback: null } }
+                replied:
+                  value:
+                    can_give: true
+                    feedback:
+                      rating: 4
+                      comment: 'Clear steps. The audio drops at 12:30.'
+                      reply: 'Thank you. We are fixing the audio.'
+                      replied_at: '2026-12-05T10:15:00Z'
+                      created_at: '2026-12-04T18:02:00Z'
+                      updated_at: '2026-12-04T18:02:00Z'
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [videos]
+      operationId: setMyVideoFeedback
+      summary: Give or edit my feedback on a video
+      description: |
+        0.45.0. One per video: saving again replaces my stars and comment (RVM's reply stays). Only on a video I
+        have opened at least once; otherwise 409 `NOT_WATCHED`. A blank or null comment saves the stars alone.
+        Private to RVM staff.
+      x-status: live
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AppVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VideoFeedbackPut' }
+            examples:
+              stars: { value: { rating: 5 } }
+              comment: { value: { rating: 4, comment: 'Clear steps. The audio drops at 12:30.' } }
+      responses:
+        '200':
+          description: Saved. The answer is what `GET` returns.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoFeedbackMine' }
+              examples:
+                saved:
+                  value:
+                    can_give: true
+                    feedback:
+                      rating: 4
+                      comment: 'Clear steps. The audio drops at 12:30.'
+                      reply: null
+                      replied_at: null
+                      created_at: '2026-12-04T18:02:00Z'
+                      updated_at: '2026-12-04T18:02:00Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`NOT_WATCHED`: open the video first. Or an idempotency conflict.'
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                one: { value: { code: NOT_WATCHED, message: 'Open the video first, then give your feedback.', details: null, request_id: 6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '426': { $ref: '#/components/responses/UpgradeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/me/test-scores:
     get:
       tags: [learning]
@@ -4658,8 +4770,8 @@ components:
             OTP_UNAVAILABLE, LINK_REQUEST_OPEN, ALREADY_ANSWERED, ALREADY_ADMITTED, REGISTRATION_OPEN,
             REGISTRATION_SUBMITTED, REGISTRATION_INCOMPLETE, VIDEO_NOT_STARTED, VIDEO_TOO_SOON, BATCH_FULL,
             ALREADY_CHOSEN, FEE_HOLD, CORRECTION_TOO_OLD, NOT_A_SESSION, CORRECTION_OPEN, COMMUNITY_MUTED,
-            CONSENT_TEXT_OUTDATED, DEVICE_INTEGRITY_FAILED, UPGRADE_REQUIRED, RATE_LIMITED, MODULE_OFF,
-            MAINTENANCE, NOT_READY, INTERNAL.
+            CONSENT_TEXT_OUTDATED, DEVICE_INTEGRITY_FAILED, NOT_WATCHED, UPGRADE_REQUIRED, RATE_LIMITED,
+            MODULE_OFF, MAINTENANCE, NOT_READY, INTERNAL.
           pattern: '^[A-Z][A-Z0-9_]+$'
         message: { type: string }
         details:
@@ -6572,6 +6684,43 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { type: string, enum: [open] }
+
+    VideoFeedbackMine:
+      type: object
+      required: [can_give, feedback]
+      additionalProperties: false
+      properties:
+        can_give:
+          type: boolean
+          description: True once I have opened this video; offer the stars only then.
+        feedback:
+          description: Mine; null until I have given it.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/VideoFeedback'
+
+    VideoFeedback:
+      type: object
+      required: [rating, comment, reply, replied_at, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, 'null'], maxLength: 500 }
+        reply:
+          type: [string, 'null']
+          maxLength: 1000
+          description: RVM's answer; null until RVM replies (RVM may also take it back).
+        replied_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time, description: When I last saved it. }
+
+    VideoFeedbackPut:
+      type: object
+      required: [rating]
+      additionalProperties: false
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: [string, 'null'], maxLength: 500, description: Optional; blank saves the stars alone. }
 
     TestScores:
       type: object

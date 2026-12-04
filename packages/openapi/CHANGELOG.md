@@ -4,6 +4,22 @@ Additive changes stay in v1: new paths, new optional fields, new enum values the
 tolerates. A breaking change is never made in place: it gets a new path and a raised minimum
 app version, and the old path keeps working until that version is enforced.
 
+## 0.45.0 (4 Dec 2026)
+
+Copied from Scheduler_Backend at commit `7d738b44` (branch `hotfix/lms-video-feedback`, KP's
+students' feedback on recorded videos). It covers 0.44.1 and 0.45.0. Additive; older apps ignore
+what they do not know.
+
+- 0.45.0 (feedback on recorded videos): new `GET /v1/videos/{id}/feedback` and
+  `PUT /v1/videos/{id}/feedback`, with the schemas `VideoFeedbackMine`, `VideoFeedback` and
+  `VideoFeedbackPut`. A student rates a video they have opened (1 to 5 stars) with an optional
+  comment of at most 500 characters; saving again edits it. The answer carries `can_give` (false
+  until the video has been opened once) and the student's own feedback with RVM's reply, if any.
+  Feedback is private to RVM staff: no student sees another's. A video never opened answers 409
+  `NOT_WATCHED`, which joins the `Error.code` list.
+- 0.44.1: `POST /v1/auth/otp/verify` no longer answers 409 `DEVICE_CHANGE_NEEDS_CENTRE` once the
+  backend's handset move is applied: a new phone or a reinstall moves the account at once.
+
 ## 0.44.0 (3 Dec 2026)
 
 Copied from Scheduler_Backend at commit `7ed1e65e` (branch `feat/lms-video-pipeline`, the LMS

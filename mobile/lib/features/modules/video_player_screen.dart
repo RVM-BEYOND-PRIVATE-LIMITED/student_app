@@ -21,6 +21,7 @@ import '../../widgets/photo_block.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_page.dart';
 import '../../widgets/student_reveal.dart';
+import 'video_feedback_card.dart';
 
 /// A protected recording (#9 items 5–8, #85). The server creates the play
 /// session and a view is counted only on its side. RVM's own stream plays in
@@ -30,6 +31,8 @@ import '../../widgets/student_reveal.dart';
 /// time-limited Cloudflare R2 link: the player re-opens a lapsed or dropped
 /// one and carries on from the same second, with a seek bar, the video's
 /// picture while it starts and a full-screen mode that keeps the watermark.
+/// Under the player, "Your feedback" (0.45.0): stars, a comment and RVM's
+/// reply, private to RVM ([VideoFeedbackCard]).
 class VideoPlaybackScreen extends StatefulWidget {
   const VideoPlaybackScreen({super.key, required this.video});
 
@@ -592,6 +595,9 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
               ),
             ],
           ),
+          // Built once the playback has started, so the server knows the
+          // video was opened and the stars can be given.
+          if (_videoId.isNotEmpty) VideoFeedbackCard(videoId: _videoId),
         ],
       ),
     );

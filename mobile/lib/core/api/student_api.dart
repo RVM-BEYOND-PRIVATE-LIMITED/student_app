@@ -51,6 +51,13 @@ class StudentApi {
   static const publicVideosPath = '/v1/public/videos';
   static const publicEnquiriesPath = '/v1/public/enquiries';
 
+  /// `GET`/`PUT /v1/videos/{id}/feedback` (0.45.0).
+  static String videoFeedbackPath(String videoId) =>
+      '/v1/videos/${Uri.encodeComponent(videoId)}/feedback';
+
+  /// The most characters a feedback comment may have (the contract's limit).
+  static const videoFeedbackCommentMax = 500;
+
   /// The paths this client calls, for the contract drift test.
   static const paths = {
     '/v1/auth/logout',
@@ -161,6 +168,9 @@ class StudentApi {
     '/v1/quizzes/mock/roles',
     '/v1/undertaking/current',
     '/v1/videos/{id}/extra-view-requests',
+    // 0.45.0: my feedback on a recorded video (stars and a comment) and
+    // RVM's reply, under the player.
+    '/v1/videos/{id}/feedback',
     '/v1/visitor/events',
     '/v1/visitor/lectures',
     '/v1/visitor/lectures/{id}/watched',
@@ -333,6 +343,32 @@ class StudentApi {
     } catch (_) {
       // The next sign-in or token refresh tries again.
     }
+  }
+
+  /// My feedback on a recorded video and RVM's reply (0.45.0). The failure
+  /// comes back instead of being thrown: a server without feedback yet
+  /// answers 503 and the card simply stays hidden.
+  Future<(MyVideoFeedback?, Failure?)> videoFeedbackResult(
+    String videoId,
+  ) async {
+    final (json, failure) = await tryGetJsonResult(videoFeedbackPath(videoId));
+    return (json == null ? null : MyVideoFeedback.fromJson(json), failure);
+  }
+
+  /// Gives or edits my feedback (1 to 5 stars, an optional comment of at most
+  /// 500 characters). Only after I have opened the video: otherwise the
+  /// failure's code is `NOT_WATCHED`.
+  Future<(MyVideoFeedback?, Failure?)> setVideoFeedback(
+    String videoId, {
+    required int rating,
+    String? comment,
+  }) async {
+    final text = comment?.trim() ?? '';
+    final (json, failure) = await tryPutJson(videoFeedbackPath(videoId), {
+      'rating': rating,
+      'comment': text.isEmpty ? null : text,
+    });
+    return (json == null ? null : MyVideoFeedback.fromJson(json), failure);
   }
 
   Future<List<Branch>> branches() async {
