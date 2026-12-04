@@ -20,6 +20,7 @@ class Fees {
     this.plan = const [],
     required this.planPending,
     required this.feeHold,
+    this.followUps,
   });
 
   /// Minimum value: 0
@@ -38,6 +39,14 @@ class Fees {
 
   TodayFeeHold feeHold;
 
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  FeeFollowUps? followUps;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is Fees &&
     other.totalPaise == totalPaise &&
@@ -46,7 +55,8 @@ class Fees {
     other.nextDueDate == nextDueDate &&
     _deepEquality.equals(other.plan, plan) &&
     other.planPending == planPending &&
-    other.feeHold == feeHold;
+    other.feeHold == feeHold &&
+    other.followUps == followUps;
 
   @override
   int get hashCode =>
@@ -57,10 +67,11 @@ class Fees {
     (nextDueDate == null ? 0 : nextDueDate!.hashCode) +
     (plan.hashCode) +
     (planPending.hashCode) +
-    (feeHold.hashCode);
+    (feeHold.hashCode) +
+    (followUps == null ? 0 : followUps!.hashCode);
 
   @override
-  String toString() => 'Fees[totalPaise=$totalPaise, paidPaise=$paidPaise, duePaise=$duePaise, nextDueDate=$nextDueDate, plan=$plan, planPending=$planPending, feeHold=$feeHold]';
+  String toString() => 'Fees[totalPaise=$totalPaise, paidPaise=$paidPaise, duePaise=$duePaise, nextDueDate=$nextDueDate, plan=$plan, planPending=$planPending, feeHold=$feeHold, followUps=$followUps]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -75,6 +86,11 @@ class Fees {
       json[r'plan'] = this.plan;
       json[r'plan_pending'] = this.planPending;
       json[r'fee_hold'] = this.feeHold;
+    if (this.followUps != null) {
+      json[r'follow_ups'] = this.followUps;
+    } else {
+      json[r'follow_ups'] = null;
+    }
     return json;
   }
 
@@ -113,6 +129,7 @@ class Fees {
         plan: AdmissionPlanInner.listFromJson(json[r'plan']),
         planPending: mapValueOfType<bool>(json, r'plan_pending')!,
         feeHold: TodayFeeHold.fromJson(json[r'fee_hold'])!,
+        followUps: FeeFollowUps.fromJson(json[r'follow_ups']),
       );
     }
     return null;

@@ -14,6 +14,8 @@ doc/AdmissionPlanInner.md
 doc/AnnouncementList.md
 doc/AnnouncementListAnnouncementsInner.md
 doc/Attendance.md
+doc/AttendanceBatch.md
+doc/AttendanceCourseToDate.md
 doc/AttendanceSessionsInner.md
 doc/AttendanceSummary.md
 doc/AuthApi.md
@@ -94,6 +96,10 @@ doc/EnquiryReceived.md
 doc/Error.md
 doc/ExtraViewRequest.md
 doc/ExtraViewRequested.md
+doc/FeeFollowUps.md
+doc/FeeFollowUpsItemsInner.md
+doc/FeedbackMine.md
+doc/FeedbackSave.md
 doc/Fees.md
 doc/FreeLectureList.md
 doc/FreeLectureListLecturesInner.md
@@ -227,6 +233,9 @@ doc/Session.md
 doc/SetPushTokenRequest.md
 doc/SignedIn.md
 doc/Stage.md
+doc/StudentFeedback.md
+doc/StudentFeedbackEarlierInner.md
+doc/StudentFeedbackTargetsInner.md
 doc/TermsAccepted.md
 doc/TestScores.md
 doc/TestScoresCoursesInner.md
@@ -293,6 +302,8 @@ lib/model/admission_plan_inner.dart
 lib/model/announcement_list.dart
 lib/model/announcement_list_announcements_inner.dart
 lib/model/attendance.dart
+lib/model/attendance_batch.dart
+lib/model/attendance_course_to_date.dart
 lib/model/attendance_sessions_inner.dart
 lib/model/attendance_summary.dart
 lib/model/batch_choice.dart
@@ -366,6 +377,10 @@ lib/model/enquiry_received.dart
 lib/model/error.dart
 lib/model/extra_view_request.dart
 lib/model/extra_view_requested.dart
+lib/model/fee_follow_ups.dart
+lib/model/fee_follow_ups_items_inner.dart
+lib/model/feedback_mine.dart
+lib/model/feedback_save.dart
 lib/model/fees.dart
 lib/model/free_lecture_list.dart
 lib/model/free_lecture_list_lectures_inner.dart
@@ -491,6 +506,9 @@ lib/model/session.dart
 lib/model/set_push_token_request.dart
 lib/model/signed_in.dart
 lib/model/stage.dart
+lib/model/student_feedback.dart
+lib/model/student_feedback_earlier_inner.dart
+lib/model/student_feedback_targets_inner.dart
 lib/model/terms_accepted.dart
 lib/model/test_scores.dart
 lib/model/test_scores_courses_inner.dart
@@ -528,6 +546,8 @@ test/admission_plan_inner_test.dart
 test/admission_test.dart
 test/announcement_list_announcements_inner_test.dart
 test/announcement_list_test.dart
+test/attendance_batch_test.dart
+test/attendance_course_to_date_test.dart
 test/attendance_sessions_inner_test.dart
 test/attendance_summary_test.dart
 test/attendance_test.dart
@@ -609,6 +629,10 @@ test/enquiry_received_test.dart
 test/error_test.dart
 test/extra_view_request_test.dart
 test/extra_view_requested_test.dart
+test/fee_follow_ups_items_inner_test.dart
+test/fee_follow_ups_test.dart
+test/feedback_mine_test.dart
+test/feedback_save_test.dart
 test/fees_test.dart
 test/free_lecture_list_lectures_inner_test.dart
 test/free_lecture_list_test.dart
@@ -742,6 +766,9 @@ test/session_test.dart
 test/set_push_token_request_test.dart
 test/signed_in_test.dart
 test/stage_test.dart
+test/student_feedback_earlier_inner_test.dart
+test/student_feedback_targets_inner_test.dart
+test/student_feedback_test.dart
 test/terms_accepted_test.dart
 test/test_scores_courses_inner_test.dart
 test/test_scores_test.dart

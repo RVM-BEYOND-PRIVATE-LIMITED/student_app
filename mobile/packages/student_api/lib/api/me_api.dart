@@ -92,7 +92,7 @@ class MeApi {
 
   /// My attendance
   ///
-  /// Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days. 
+  /// Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days; at most 62 days a request. 0.47.0: each batch carries its name, faculty, courses, dates, timing, days, mode, room, branch and the figures from its start to today (`to_date`), and `course_to_date` gives the whole course so far. A batch that ran in the range is listed even with no session in it. Before migration 20261231000196 these are absent. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -143,7 +143,7 @@ class MeApi {
 
   /// My attendance
   ///
-  /// Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days. 
+  /// Each session as present, absent, not_marked or not_counted (before joining or on hold), and the % of marked sessions by the rule of record, per batch and overall. Default: the last 60 days; at most 62 days a request. 0.47.0: each batch carries its name, faculty, courses, dates, timing, days, mode, room, branch and the figures from its start to today (`to_date`), and `course_to_date` gives the whole course so far. A batch that ran in the range is listed even with no session in it. Before migration 20261231000196 these are absent. 
   ///
   /// Parameters:
   ///
@@ -289,6 +289,69 @@ class MeApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'CoinSummary',) as CoinSummary;
+    
+    }
+    return null;
+  }
+
+  /// What I may rate this month, and what I gave
+  ///
+  /// 0.47.0. Behind the switch `student_feedback` (503 `MODULE_OFF` while it is off) and the Registered stage. 409 `NOT_LINKED` until the account is linked to an admission. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> getMyFeedbackWithHttpInfo({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/feedback';
+
+    // ignore: prefer_final_locals
+    Object? postBody;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>[];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'GET',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// What I may rate this month, and what I gave
+  ///
+  /// 0.47.0. Behind the switch `student_feedback` (503 `MODULE_OFF` while it is off) and the Registered stage. 409 `NOT_LINKED` until the account is linked to an admission. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<StudentFeedback?> getMyFeedback({ String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await getMyFeedbackWithHttpInfo(xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'StudentFeedback',) as StudentFeedback;
     
     }
     return null;
@@ -1348,6 +1411,80 @@ class MeApi {
     // FormatException when trying to decode an empty string.
     if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
       return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'DeletionRequested',) as DeletionRequested;
+    
+    }
+    return null;
+  }
+
+  /// Rate a faculty member, a course, the centre or the app
+  ///
+  /// 0.47.0. Once a calendar month per target; saving again in the month edits it. 409 `NOT_YOUR_BATCH` (not one of the current batches), 409 `NO_FACULTY` (the batch has no faculty member set), 409 `NOT_LINKED`. 
+  ///
+  /// Note: This method returns the HTTP [Response].
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [FeedbackSave] feedbackSave (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<Response> saveMyFeedbackWithHttpInfo(String idempotencyKey, FeedbackSave feedbackSave, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    // ignore: prefer_const_declarations
+    final path = r'/v1/me/feedback';
+
+    // ignore: prefer_final_locals
+    Object? postBody = feedbackSave;
+
+    final queryParams = <QueryParam>[];
+    final headerParams = <String, String>{};
+    final formParams = <String, String>{};
+
+    headerParams[r'Idempotency-Key'] = parameterToString(idempotencyKey);
+    if (xAppVersion != null) {
+      headerParams[r'X-App-Version'] = parameterToString(xAppVersion);
+    }
+
+    const contentTypes = <String>['application/json'];
+
+
+    return apiClient.invokeAPI(
+      path,
+      'PUT',
+      queryParams,
+      postBody,
+      headerParams,
+      formParams,
+      contentTypes.isEmpty ? null : contentTypes.first,
+      abortTrigger: abortTrigger,
+    );
+  }
+
+  /// Rate a faculty member, a course, the centre or the app
+  ///
+  /// 0.47.0. Once a calendar month per target; saving again in the month edits it. 409 `NOT_YOUR_BATCH` (not one of the current batches), 409 `NO_FACULTY` (the batch has no faculty member set), 409 `NOT_LINKED`. 
+  ///
+  /// Parameters:
+  ///
+  /// * [String] idempotencyKey (required):
+  ///   A new random value for each action (a UUID is fine), reused only to retry that same action.
+  ///
+  /// * [FeedbackSave] feedbackSave (required):
+  ///
+  /// * [String] xAppVersion:
+  ///   The app's version, for example 1.2.0. The web version sends none.
+  Future<StudentFeedback?> saveMyFeedback(String idempotencyKey, FeedbackSave feedbackSave, { String? xAppVersion, Future<void>? abortTrigger, }) async {
+    final response = await saveMyFeedbackWithHttpInfo(idempotencyKey, feedbackSave, xAppVersion: xAppVersion, abortTrigger: abortTrigger,);
+    if (response.statusCode >= HttpStatus.badRequest) {
+      throw ApiException(response.statusCode, await _decodeBodyBytes(response));
+    }
+    // When a remote server returns no body with a status of 204, we shall not decode it.
+    // At the time of writing this, `dart:convert` will throw an "Unexpected end of input"
+    // FormatException when trying to decode an empty string.
+    if (response.body.isNotEmpty && response.statusCode != HttpStatus.noContent) {
+      return await apiClient.deserializeAsync(await _decodeBodyBytes(response), 'StudentFeedback',) as StudentFeedback;
     
     }
     return null;

@@ -18,7 +18,7 @@ class PaymentsApi {
 
   /// Start a payment
   ///
-  /// The server decides every amount: a joining payment from Rs 1,000 to the course fee; an instalment is the balance due up to `due_date` (any amount sent is ignored); `balance` is everything still due. The non-refundable tick of the current text version is required: `text_version` is the `version` of `GET /v1/me/payment-terms`. The joining limits, with any referral discount already taken off, are the registration's `joining_payment`. Until payments go live the order is a dry run: `mode: dry_run` and `checkout: null`, and no money can be taken. A live order's `checkout` opens Razorpay; only the signed webhook makes the receipt. 
+  /// A joining payment is from Rs 1,000 to the course fee. An instalment pays the balance due up to `due_date`, so a later instalment can be paid early (it pays the earlier ones with it); `balance` is everything still due. Since 0.43.0 an instalment or balance order takes any `amount_paise` from Rs 1 up to the balance instead (omitted, the rule above). The non-refundable tick of the current text version is required: `text_version` is the `version` of `GET /v1/me/payment-terms`. The joining limits, with any referral discount already taken off, are the registration's `joining_payment`. Until payments go live the order is a dry run: `mode: dry_run` and `checkout: null`, and no money can be taken. A live order's `checkout` opens Razorpay; only the signed webhook makes the receipt. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -64,7 +64,7 @@ class PaymentsApi {
 
   /// Start a payment
   ///
-  /// The server decides every amount: a joining payment from Rs 1,000 to the course fee; an instalment is the balance due up to `due_date` (any amount sent is ignored); `balance` is everything still due. The non-refundable tick of the current text version is required: `text_version` is the `version` of `GET /v1/me/payment-terms`. The joining limits, with any referral discount already taken off, are the registration's `joining_payment`. Until payments go live the order is a dry run: `mode: dry_run` and `checkout: null`, and no money can be taken. A live order's `checkout` opens Razorpay; only the signed webhook makes the receipt. 
+  /// A joining payment is from Rs 1,000 to the course fee. An instalment pays the balance due up to `due_date`, so a later instalment can be paid early (it pays the earlier ones with it); `balance` is everything still due. Since 0.43.0 an instalment or balance order takes any `amount_paise` from Rs 1 up to the balance instead (omitted, the rule above). The non-refundable tick of the current text version is required: `text_version` is the `version` of `GET /v1/me/payment-terms`. The joining limits, with any referral discount already taken off, are the registration's `joining_payment`. Until payments go live the order is a dry run: `mode: dry_run` and `checkout: null`, and no money can be taken. A live order's `checkout` opens Razorpay; only the signed webhook makes the receipt. 
   ///
   /// Parameters:
   ///

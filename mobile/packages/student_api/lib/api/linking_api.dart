@@ -144,7 +144,7 @@ class LinkingApi {
 
   /// My fees, plan and fee hold
   ///
-  /// Read live from the centre's records; nothing is stored. `plan_pending` is true until the centre enters the instalment plan. `fee_hold.on_hold` true means classes are closed until the overdue instalment is paid (the app shows the pay screen); fees and payment stay open. 
+  /// Read live from the centre's records; nothing is stored. `plan_pending` is true until the centre enters the instalment plan. `fee_hold.on_hold` true means classes are closed until the overdue instalment is paid (the app shows the pay screen); fees and payment stay open. 0.47.0: `follow_ups`, how many times RVM followed up the fees and each one's date, channel and outcome (newest first, the last 50); never the staff's notes or names. Absent before migration 20261231000196. 
   ///
   /// Note: This method returns the HTTP [Response].
   ///
@@ -184,7 +184,7 @@ class LinkingApi {
 
   /// My fees, plan and fee hold
   ///
-  /// Read live from the centre's records; nothing is stored. `plan_pending` is true until the centre enters the instalment plan. `fee_hold.on_hold` true means classes are closed until the overdue instalment is paid (the app shows the pay screen); fees and payment stay open. 
+  /// Read live from the centre's records; nothing is stored. `plan_pending` is true until the centre enters the instalment plan. `fee_hold.on_hold` true means classes are closed until the overdue instalment is paid (the app shows the pay screen); fees and payment stay open. 0.47.0: `follow_ups`, how many times RVM followed up the fees and each one's date, channel and outcome (newest first, the last 50); never the staff's notes or names. Absent before migration 20261231000196. 
   ///
   /// Parameters:
   ///

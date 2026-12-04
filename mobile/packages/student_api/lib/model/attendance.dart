@@ -17,6 +17,7 @@ class Attendance {
     required this.to,
     required this.overall,
     this.batches = const [],
+    this.courseToDate,
     this.sessions = const [],
   });
 
@@ -26,7 +27,15 @@ class Attendance {
 
   AttendanceSummary overall;
 
-  List<AttendanceSummary> batches;
+  List<AttendanceBatch> batches;
+
+  ///
+  /// Please note: This property should have been non-nullable! Since the specification file
+  /// does not include a default value (using the "default:" property), however, the generated
+  /// source code must fall back to having a nullable type.
+  /// Consider adding a "default:" property in the specification file to hide this note.
+  ///
+  AttendanceCourseToDate? courseToDate;
 
   List<AttendanceSessionsInner> sessions;
 
@@ -36,6 +45,7 @@ class Attendance {
     other.to == to &&
     other.overall == overall &&
     _deepEquality.equals(other.batches, batches) &&
+    other.courseToDate == courseToDate &&
     _deepEquality.equals(other.sessions, sessions);
 
   @override
@@ -45,10 +55,11 @@ class Attendance {
     (to.hashCode) +
     (overall.hashCode) +
     (batches.hashCode) +
+    (courseToDate == null ? 0 : courseToDate!.hashCode) +
     (sessions.hashCode);
 
   @override
-  String toString() => 'Attendance[from=$from, to=$to, overall=$overall, batches=$batches, sessions=$sessions]';
+  String toString() => 'Attendance[from=$from, to=$to, overall=$overall, batches=$batches, courseToDate=$courseToDate, sessions=$sessions]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -56,6 +67,11 @@ class Attendance {
       json[r'to'] = _dateFormatter.format(this.to);
       json[r'overall'] = this.overall;
       json[r'batches'] = this.batches;
+    if (this.courseToDate != null) {
+      json[r'course_to_date'] = this.courseToDate;
+    } else {
+      json[r'course_to_date'] = null;
+    }
       json[r'sessions'] = this.sessions;
     return json;
   }
@@ -88,7 +104,8 @@ class Attendance {
         from: mapDateTime(json, r'from', r'')!,
         to: mapDateTime(json, r'to', r'')!,
         overall: AttendanceSummary.fromJson(json[r'overall'])!,
-        batches: AttendanceSummary.listFromJson(json[r'batches']),
+        batches: AttendanceBatch.listFromJson(json[r'batches']),
+        courseToDate: AttendanceCourseToDate.fromJson(json[r'course_to_date']),
         sessions: AttendanceSessionsInner.listFromJson(json[r'sessions']),
       );
     }

@@ -205,6 +205,10 @@ class ApiClient {
           return AnnouncementListAnnouncementsInner.fromJson(value);
         case 'Attendance':
           return Attendance.fromJson(value);
+        case 'AttendanceBatch':
+          return AttendanceBatch.fromJson(value);
+        case 'AttendanceCourseToDate':
+          return AttendanceCourseToDate.fromJson(value);
         case 'AttendanceSessionsInner':
           return AttendanceSessionsInner.fromJson(value);
         case 'AttendanceSummary':
@@ -351,6 +355,14 @@ class ApiClient {
           return ExtraViewRequest.fromJson(value);
         case 'ExtraViewRequested':
           return ExtraViewRequested.fromJson(value);
+        case 'FeeFollowUps':
+          return FeeFollowUps.fromJson(value);
+        case 'FeeFollowUpsItemsInner':
+          return FeeFollowUpsItemsInner.fromJson(value);
+        case 'FeedbackMine':
+          return FeedbackMine.fromJson(value);
+        case 'FeedbackSave':
+          return FeedbackSave.fromJson(value);
         case 'Fees':
           return Fees.fromJson(value);
         case 'FreeLectureList':
@@ -601,6 +613,12 @@ class ApiClient {
           return SignedIn.fromJson(value);
         case 'Stage':
           return StageTypeTransformer().decode(value);
+        case 'StudentFeedback':
+          return StudentFeedback.fromJson(value);
+        case 'StudentFeedbackEarlierInner':
+          return StudentFeedbackEarlierInner.fromJson(value);
+        case 'StudentFeedbackTargetsInner':
+          return StudentFeedbackTargetsInner.fromJson(value);
         case 'TermsAccepted':
           return TermsAccepted.fromJson(value);
         case 'TestScores':

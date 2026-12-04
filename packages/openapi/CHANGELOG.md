@@ -4,6 +4,26 @@ Additive changes stay in v1: new paths, new optional fields, new enum values the
 tolerates. A breaking change is never made in place: it gets a new path and a raised minimum
 app version, and the old path keeps working until that version is enforced.
 
+## 0.47.0 (4 Dec 2026)
+
+Copied from Scheduler_Backend at commit `47415167` (branch `hotfix/student-portal-gaps`, PR #866; migration
+`20261231000196`). Additive; older apps ignore what they do not know.
+
+- `GET /v1/me/attendance`: each item of `batches` (new schema `AttendanceBatch`) gains the batch's `batch_name`,
+  `faculty_name`, `courses`, `start_date`, `end_date`, `start_time`, `end_time`, `days` (Monday first), `mode`,
+  `room`, `branch_name`, `joined_on` and `to_date` (the batch's figures from its start to today). Every batch that
+  ran in the range is listed, even with no session in it. New `course_to_date`: the whole course so far. Still at
+  most 62 days a request, so the screens move a month at a time.
+- `GET /v1/me/fees` gains `follow_ups` (`FeeFollowUps`): how many times RVM followed up the fees, how many were
+  answered, the last date, and each one's date, channel (`call`, `whatsapp`, `message`, `visit`) and outcome
+  (`answered`, `not_answered`, `called`). Never the staff's notes or names.
+- New `GET`/`PUT /v1/me/feedback` (`getMyFeedback`, `saveMyFeedback`), behind the backend switch `student_feedback`
+  (503 `MODULE_OFF` while off): once a calendar month the student rates each current batch's faculty and course,
+  the centre and the app (1 to 5 stars, a comment of at most 500 characters); saving again in the month edits it.
+  RVM's reply comes back in `mine.reply`. New error codes `NOT_YOUR_BATCH` and `NO_FACULTY`.
+- `POST /v1/me/payment-orders`: the description now states the 0.43.0 rule (any `amount_paise` from Rs 1 up to
+  the balance for an instalment or balance order).
+
 ## 0.46.0 (4 Dec 2026)
 
 Copied from Scheduler_Backend at commit `0b012d9f` (branch `hotfix/student-password-sign-in`

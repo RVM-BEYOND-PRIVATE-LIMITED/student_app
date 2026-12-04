@@ -4,8 +4,10 @@
 against. It is a **copy**: the Student API is built in the backend repository, and the backend's
 contract is the source of truth. This copy never leads.
 
-**Status: 0.46.0 is published** (4 Dec 2026): the whole Stage 1A, Stage 3 and Stage 4 `/v1`
-surface. This copy adds password sign-in, the username and web passkeys (0.46.0), the students'
+**Status: 0.47.0 is published** (4 Dec 2026): the whole Stage 1A, Stage 3 and Stage 4 `/v1`
+surface. This copy adds the student portal gaps (0.47.0: each batch's faculty, courses, name and
+timing with the attendance, the course so far, the fee follow-ups and monthly feedback on the
+faculty, course, centre and app), password sign-in, the username and web passkeys (0.46.0), the students'
 feedback on recorded videos (0.45.0: stars and a comment under the video, with RVM's reply,
 private to RVM) and the handset move (0.44.1). It also carries recorded videos from Cloudflare
 R2 storage (0.44.0: a description and a
