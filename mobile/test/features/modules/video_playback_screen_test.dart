@@ -149,6 +149,49 @@ void main() {
     );
   });
 
+  // student_app #121: the access end under the player and, on the last
+  // view, the one-more-view request from where it is watched.
+  testWidgets('the last view: open till, and ask for one more, once', (
+    tester,
+  ) async {
+    final api = await open(
+      tester,
+      const ModuleReply.ok({
+        'session_id': 's1',
+        'provider': 'vdocipher',
+        'otp': 'o',
+        'playback_info': 'p',
+        'views_left': 0,
+        'resumed': false,
+        'heartbeat_seconds': 15,
+        'last_position_s': 120,
+      }),
+      video: const {
+        'id': 'v1',
+        'title': 'Sketch constraints',
+        'views_left': 1,
+        'access_ends_on': '2027-08-07',
+      },
+      settle: false,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Open till 7 Aug 2027'), findsOneWidget);
+    final ask = find.byKey(const ValueKey('player-ask-view'));
+    await tester.scrollUntilVisible(ask, 100);
+    await tester.tap(ask);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(api.bodiesTo('/v1/videos/v1/extra-view-requests'), [
+      {'reason': 'This is my last view. I need one more.'},
+    ]);
+    expect(find.text('Asked. Your centre will answer.'), findsOneWidget);
+    // The VdoCipher player starts where the student stopped.
+    final player = tester.widget<VdoPlayer>(find.byType(VdoPlayer));
+    expect(
+      player.embedInfo.embedInfoOptions?.startPosition,
+      const Duration(seconds: 120),
+    );
+  });
+
   for (final look in [
     PageLook.englishLarge,
     PageLook.hindiLarge,

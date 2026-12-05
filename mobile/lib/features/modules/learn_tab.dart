@@ -12,15 +12,17 @@ import '../../l10n/tr.dart';
 import '../../router/app_router.dart';
 import '../../theme/student_theme.dart';
 import '../../theme/student_tokens.dart';
-import '../../widgets/photo_block.dart';
+import '../../widgets/headline_text.dart';
 import '../../widgets/states.dart';
 import '../../widgets/student_cards.dart';
+import '../../widgets/student_form.dart';
 import '../../widgets/student_list.dart';
 import '../../widgets/student_page.dart';
 import '../../widgets/student_reveal.dart';
 import '../home/home_parts.dart';
 import 'api_list_screen.dart';
-import 'video_player_screen.dart';
+import 'video_detail_screen.dart';
+import 'video_library.dart';
 
 /// Learn (Pack 03 `student.learning`), the shell's Learn tab: the dark
 /// block with the Videos / Tests / Interview prep switch and the video
@@ -30,6 +32,13 @@ import 'video_player_screen.dart';
 /// "Open till" is the contract's `access_ends_on`, drawn only when the
 /// server sends it (null while the course has no end date). The Video cards
 /// use the last position to tell watched from unwatched.
+///
+/// Finding a video (student_app #121, KP 5 Dec 2026): a search over the
+/// titles, courses, modules and descriptions; "Continue watching" from
+/// `GET /v1/me/videos/continue` (at most three, hidden while searching);
+/// then every video grouped by course and module, each with its picture,
+/// how far I got and its state. A video opens its own page
+/// ([VideoDetailScreen]) with the rules, the feedback and Play.
 class LearnTab extends StatefulWidget {
   const LearnTab({super.key});
 
@@ -40,6 +49,17 @@ class LearnTab extends StatefulWidget {
 class _LearnTabState extends State<LearnTab> {
   int _tab = 0;
   late Future<_LearnData> _future = _load().observed();
+  final _search = TextEditingController();
+  String _query = '';
+
+  /// How many "Continue watching" videos the tab lists.
+  static const continueShown = 3;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<_LearnData> _load() async {
     final api = getIt<StudentApi>();
@@ -58,6 +78,7 @@ class _LearnTabState extends State<LearnTab> {
       read('/v1/interview-packs'),
       read('/v1/quizzes/daily'),
       read('/v1/quizzes/mock/roles'),
+      read('/v1/me/videos/continue'),
     ]);
     return _LearnData(
       videos: values[0],
@@ -66,17 +87,14 @@ class _LearnTabState extends State<LearnTab> {
       packs: values[2],
       daily: values[3],
       mock: values[4],
+      continueWatching: values[5],
     );
   }
 
   void _reload() => setState(() => _future = _load().observed());
 
-  Future<void> _play(Map<String, dynamic> video) async {
-    if (!await confirmCountedPlay(context, video)) return;
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => VideoPlaybackScreen(video: video)),
-    );
+  Future<void> _open(Map<String, dynamic> video) async {
+    await openVideoPage(context, video);
     if (mounted) _reload();
   }
 
@@ -233,36 +251,9 @@ class _LearnTabState extends State<LearnTab> {
           ),
           const SizedBox(height: StudentPageBody.gap),
         ],
-        if (videos.isNotEmpty) ...[
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  tr(context, "This week's videos", 'इस हफ़्ते के वीडियो'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
-          for (final video in videos)
-            Padding(
-              padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-              child: _VideoRow(video: video, onTap: () => _play(video)),
-            ),
-          const SizedBox(height: RvmSpacing.xs),
-          StudentNote(
-            tr(
-              context,
-              'Each video plays once. A view counts after the first 5%. If '
-                  'the app closes, you can carry on within 60 minutes. Need it '
-                  'again? Ask your centre.',
-              'हर वीडियो एक बार चलता है। पहले 5% के बाद एक व्यू गिना जाता है। '
-                  'ऐप बंद हो जाए तो 60 मिनट में आगे बढ़ सकते हैं। फिर चाहिए? '
-                  'अपने सेंटर से कहें।',
-            ),
-          ),
-        ] else
+        if (videos.isNotEmpty)
+          ..._library(context, data, videos)
+        else
           // Say why the list is empty, rather than leaving a blank tab.
           StudentSectionEmpty(
             key: const ValueKey('learn-videos-empty'),
@@ -287,6 +278,119 @@ class _LearnTabState extends State<LearnTab> {
           ),
       ],
     );
+  }
+
+  /// The search, Continue watching and the grouped library.
+  List<Widget> _library(
+    BuildContext context,
+    _LearnData data,
+    List<Map<String, dynamic>> videos,
+  ) {
+    final text = Theme.of(context).textTheme;
+    final palette = context.palette;
+    final searching = _query.trim().isNotEmpty;
+    final started = searching
+        ? const <Map<String, dynamic>>[]
+        : videoList(data.continueWatching).take(continueShown).toList();
+    final found = videos.where((video) => videoMatches(video, _query)).toList();
+    final groups = groupVideos(context, found);
+    final manyCourses = groups.length > 1;
+    Widget row(Map<String, dynamic> video, {bool showModule = false}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
+          child: VideoListRow(
+            video: video,
+            showModule: showModule,
+            onTap: () => _open(video),
+          ),
+        );
+    return [
+      StudentField(
+        key: const ValueKey('learn-video-search-field'),
+        label: tr(context, 'Search videos', 'वीडियो खोजें'),
+        child: TextField(
+          key: const ValueKey('learn-video-search'),
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: searching
+                ? IconButton(
+                    tooltip: tr(context, 'Clear the search', 'खोज हटाएँ'),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      _search.clear();
+                      setState(() => _query = '');
+                    },
+                  )
+                : null,
+          ),
+          onChanged: (value) => setState(() => _query = value),
+        ),
+      ),
+      const SizedBox(height: StudentPageBody.gap),
+      if (started.isNotEmpty) ...[
+        WholeWordsText(
+          tr(context, 'Continue watching', 'आगे देखें'),
+          key: const ValueKey('learn-continue'),
+          style: text.titleLarge,
+        ),
+        const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+        for (final video in started) row(video, showModule: true),
+        const SizedBox(height: StudentPageBody.gap - RvmSpacing.sm),
+      ],
+      WholeWordsText(
+        searching
+            ? tr(
+                context,
+                found.length == 1
+                    ? '1 video found'
+                    : '${found.length} videos found',
+                '${found.length} वीडियो मिले',
+              )
+            : tr(context, 'All videos', 'सभी वीडियो'),
+        style: text.titleLarge,
+      ),
+      const SizedBox(height: RvmSpacing.sm + RvmSpacing.xs),
+      if (found.isEmpty)
+        StudentSectionEmpty(
+          key: const ValueKey('learn-videos-no-match'),
+          icon: Icons.search_off_rounded,
+          message: tr(
+            context,
+            'No video matches "${_query.trim()}". Try another word.',
+            '"${_query.trim()}" से कोई वीडियो नहीं मिला। दूसरा शब्द आज़माएँ।',
+          ),
+        )
+      else
+        for (final group in groups) ...[
+          if (manyCourses) ...[
+            WholeWordsText(group.course, style: text.titleMedium),
+            const SizedBox(height: RvmSpacing.sm),
+          ],
+          for (final module in group.modules) ...[
+            WholeWordsText(
+              '${module.module} · ${tr(context, module.videos.length == 1 ? '1 video' : '${module.videos.length} videos', '${module.videos.length} वीडियो')}',
+              style: text.labelLarge?.copyWith(color: palette.fg2),
+            ),
+            const SizedBox(height: RvmSpacing.sm),
+            for (final video in module.videos) row(video),
+            const SizedBox(height: RvmSpacing.xs),
+          ],
+        ],
+      const SizedBox(height: RvmSpacing.xs),
+      StudentNote(
+        tr(
+          context,
+          'A view counts after the first 5%. If the app closes, you can '
+              'carry on within 60 minutes. Need a video again? Open it and '
+              'ask your centre for one more view.',
+          'पहले 5% के बाद एक व्यू गिना जाता है। ऐप बंद हो जाए तो 60 मिनट '
+              'में आगे देख सकते हैं। वीडियो फिर चाहिए? उसे खोलें और सेंटर से '
+              'एक और व्यू माँगें।',
+        ),
+      ),
+    ];
   }
 
   Widget _testsTab(BuildContext context, _LearnData data) {
@@ -437,6 +541,7 @@ class _LearnData {
     this.packs,
     this.daily,
     this.mock,
+    this.continueWatching,
   });
 
   final Map<String, dynamic>? videos;
@@ -447,6 +552,9 @@ class _LearnData {
   final Map<String, dynamic>? packs;
   final Map<String, dynamic>? daily;
   final Map<String, dynamic>? mock;
+
+  /// `GET /v1/me/videos/continue`: started and not finished, newest first.
+  final Map<String, dynamic>? continueWatching;
 
   bool get any =>
       videos != null ||
@@ -531,11 +639,11 @@ class _LearnHero extends StatelessWidget {
                                   StudentRadii.full,
                                 ),
                               ),
-                              child: Text(
+                              // Whole words at any text size (#121's
+                              // large-text check): smaller, never cut.
+                              child: WholeWordsText(
                                 tr(context, _labels[i].$1, _labels[i].$2),
                                 textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: text.labelSmall?.copyWith(
                                   color: i == tab
                                       ? palette.shell
@@ -570,11 +678,7 @@ class _LearnHero extends StatelessWidget {
                     ),
                   ),
                   if (openTill.isNotEmpty) ...[
-                    Container(
-                      width: 1,
-                      height: 40,
-                      color: palette.shellBorder,
-                    ),
+                    Container(width: 1, height: 40, color: palette.shellBorder),
                     Expanded(
                       child: _HeroCount(
                         value: openTill,
@@ -607,99 +711,15 @@ class _HeroCount extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          WholeWordsText(
             value,
             style: text.headlineMedium?.copyWith(color: palette.onShell),
           ),
-          Text(
+          WholeWordsText(
             label,
             style: text.labelSmall?.copyWith(color: palette.shellMuted),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// One video in the pack's Learn list: the dark photo block with a play or
-/// a check, the title and the module · duration · views-left caption.
-class _VideoRow extends StatelessWidget {
-  const _VideoRow({required this.video, required this.onTap});
-
-  final Map<String, dynamic> video;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final palette = context.palette;
-    final watched = (video['last_position_s'] as num?) != null;
-    final locked = video['locked_reason'] != null;
-    final duration = video['duration_s'];
-    final accessEnd = _shortDate(context, video['access_ends_on']);
-    final caption = [
-      if (video['module_name'] != null) '${video['module_name']}',
-      if (duration is num)
-        '${(duration / 60).round()} ${tr(context, 'min', 'मिनट')}',
-      if (locked)
-        tr(context, 'Locked', 'बंद')
-      else
-        tr(
-          context,
-          '${video['views_left'] ?? 0} view left',
-          '${video['views_left'] ?? 0} बार देख सकते हैं',
-        ),
-      if (accessEnd.isNotEmpty)
-        tr(context, 'Open till $accessEnd', '$accessEnd तक खुला'),
-    ].join(' · ');
-    return Material(
-      color: palette.surface,
-      borderRadius: BorderRadius.circular(StudentRadii.card),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(RvmSpacing.sm),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 88,
-                height: 64,
-                child: StudentPhotoBlock(
-                  height: 64,
-                  child: Center(
-                    child: Icon(
-                      watched ? Icons.check_rounded : Icons.play_arrow_rounded,
-                      color: palette.onPhoto,
-                      size: 28,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: RvmSpacing.sm + RvmSpacing.xs),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${video['title'] ?? ''}',
-                      style: text.titleSmall,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      caption,
-                      style: text.bodySmall?.copyWith(color: palette.fg2),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

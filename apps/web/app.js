@@ -309,6 +309,7 @@ function setupAction(el) {
       if (action === 'pay') return openPayPanel(el.dataset.due ? { purpose: 'instalment', dueDate: el.dataset.due, amount: Number(el.dataset.amount || 0) } : { purpose: 'balance', full: el.dataset.full === '1' });
       if (action === 'receipt') return downloadReceipt(id);
       if (action === 'video') return openVideo(id);
+      if (action === 'extra-view') return askExtraView(el, id);
       if (action === 'group') return renderCommunityGroup(id, el.dataset.name);
       if (action === 'post') return renderCommunityPost(id, el.dataset.group, el.dataset.name);
       if (action === 'join-meet') return window.open(el.dataset.url, '_blank', 'noopener');
@@ -1178,18 +1179,33 @@ function wireAttendance() {
 
 // ── Learn (web.student_learning) ──────────────────────────────────────────
 async function renderLearn() {
-  const [videos, tests, packs, fees] = await Promise.all([
+  const [videos, tests, packs, fees, started] = await Promise.all([
     callOrError('/v1/me/videos'), safeCall('/v1/me/test-scores'),
-    safeCall('/v1/interview-packs'), safeCall('/v1/me/fees'),
+    safeCall('/v1/interview-packs'), safeCall('/v1/me/fees'), safeCall('/v1/me/videos/continue'),
   ]);
   if (current !== 'learn') return; // left for another screen while this one loaded
-  const locked = videos?.videos?.[0]?.locked_reason;
-  const fmtLen = (s) => {
-    const n = Number(s || 0);
-    if (!n) return '—';
-    return n >= 3600 ? `${Math.round(n / 360) / 10} h` : `${Math.max(1, Math.round(n / 60))} min`;
-  };
-  const videoRows = (videos?.videos || []).map((v) => `<tr><td><button type="button" style="background:none;border:0;padding:0;text-align:left" ${v.locked_reason ? 'disabled' : `data-action="video" data-id="${escape(v.id)}"`}><span class="t">${escape(v.title)}</span><span class="s">${escape(v.course?.name || v.kind || 'Course video')}</span></button></td><td>${escape(fmtLen(v.duration_s))}</td><td><span class="pill">${escape(v.locked_reason ? serverText(v.locked_reason) : `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></td></tr>`).join('');
+  const library = videos?.videos || [];
+  const locked = library.some((v) => v.locked_reason === 'FEE_PENDING');
+  // Finding a video (student_app #121): every video grouped by course, then module, with its picture, how far I
+  // got and its state in plain words. Every row opens the video's page, a locked one too: the page says why and
+  // offers what can be done (pay, or ask for one more view, also offered here on the row).
+  const groups = videoGroups(library);
+  const manyCourses = groups.length > 1;
+  const videoRows = groups.map((g, gi) => g.modules.map((m, mi) => {
+    const key = `${gi}-${mi}`;
+    const label = [manyCourses ? g.course : '', m.module].filter(Boolean).join(' · ');
+    return `<tr class="vgrp" data-grp="${key}"><th colspan="4">${escape(label)} <span class="muted">· ${m.videos.length} video${m.videos.length === 1 ? '' : 's'}</span></th></tr>${m.videos.map((v) => {
+      const state = videoState(v);
+      const at = Number(v.last_position_s || 0);
+      const p = videoProgress(v);
+      const sub = at > 0 && p !== null && p < 0.95 ? `Stopped at ${videoClock(at)}` : (v.description || '');
+      const ask = videoNeedsView(v) ? `<button type="button" class="btn btn-text btn-sm" data-action="extra-view" data-id="${escape(v.id)}">Ask for one more view</button>` : '';
+      return `<tr data-vq="${escape(videoHaystack(v))}" data-g="${key}"><td><button type="button" class="vcell" data-action="video" data-id="${escape(v.id)}"><span class="th">${videoThumb(v)}</span><span class="grow"><span class="t">${escape(v.title)}</span>${sub ? `<span class="s">${escape(sub)}</span>` : ''}</span></button></td><td class="vlen">${escape(videoLength(v.duration_s))}</td><td><span class="pill ${state.tone}">${escape(state.label)}</span>${ask}</td><td class="vlen">${escape(v.access_ends_on ? feedbackDate(v.access_ends_on) : '—')}</td></tr>`;
+    }).join('')}`;
+  }).join('')).join('');
+  const resume = (started?.videos || []).slice(0, 3);
+  const continueCard = resume.length ? `<section id="vcont" class="stack" style="gap:8px"><h2 class="h3">Continue watching</h2><div class="card tight">${resume.map((v) => videoRow(v, `Stopped at ${videoClock(v.last_position_s)} of ${videoLength(v.duration_s)}`)).join('')}</div></section>` : '';
+  const search = library.length ? `<label class="field"><span>Search videos</span><input id="vid-q" class="input" type="search" autocomplete="off" spellcheck="false" placeholder="Title, course, module or topic" /></label>` : '';
   const testRows = (tests?.tests || []).map((t) => `<tr><td><span class="t">${escape(t.module_name || 'Test')}</span><span class="s">${escape(dayText(t.test_date))}</span></td><td>${t.absent ? 'Absent' : `${escape(t.marks ?? '—')}/${escape(t.max_marks ?? '—')}`}</td><td><span class="pill">${escape(serverText(t.status || 'done'))}</span></td></tr>`).join('');
   const packRows = (packs?.roles || []).flatMap((r) => (r.packs || []).map((p) => `<button class="row" data-action="pack" data-id="${escape(p.id)}"><span class="ic"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6zM14 3v5h5"></path></svg></span><span class="grow"><span class="t">${escape(p.title)}</span><span class="s">${escape(r.name)}</span></span><span class="end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"></path></svg></span></button>`)).join('');
   const packTable = (packs?.roles || []).flatMap((r) => (r.packs || []).map((p) => `<tr><td><button type="button" style="background:none;border:0;padding:0;text-align:left" data-action="pack" data-id="${escape(p.id)}"><span class="t">${escape(p.title)}</span><span class="s">${escape(r.name)}</span></button></td><td><span class="pill">PDF</span></td></tr>`)).join('');
@@ -1202,8 +1218,10 @@ async function renderLearn() {
     `<div class="w-split">
       <div class="w-wide">
         <div class="tabs">${tab('videos', 'Videos')}${tab('tests', 'Tests')}${tab('interview', 'Interview prep')}</div>
-        ${pane('videos', `${locked ? `<div class="card note"><div class="hstack between wrap" style="gap:12px"><span><b>Videos open at full fee.</b> ${escape(money(fees?.due_paise))} left.</span><button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(fees?.due_paise))}</button></div></div>` : ''}<div class="w-scroll"><table class="w-table"><thead><tr><th>Video</th><th>Length</th><th>Views</th></tr></thead><tbody>${videoRows || `<tr><td colspan="3"><span class="cap muted">${escape(videosEmpty(videos))}</span></td></tr>`}</tbody></table></div>
-          <div class="card note"><p class="p sm"><b>Each video plays once.</b> A view counts after the first 5%; carry on within 60 minutes after a break. On the web the same watermark and one active session apply.</p></div>`)}
+        ${pane('videos', `<div class="stack" style="gap:16px">${locked ? `<div class="card note"><div class="hstack between wrap" style="gap:12px"><span><b>Videos open at full fee.</b> ${escape(money(fees?.due_paise))} left.</span><button class="btn btn-primary btn-sm" data-screen="fees">Pay ${escape(money(fees?.due_paise))}</button></div></div>` : ''}${search}${continueCard}
+          ${library.length ? '<h2 class="h3" id="vid-head">All videos</h2>' : ''}
+          <div class="w-scroll"><table class="w-table" id="vid-table"><thead><tr><th>Video</th><th>Length</th><th>Views</th><th>Open till</th></tr></thead><tbody>${videoRows || `<tr><td colspan="4"><span class="cap muted">${escape(videosEmpty(videos))}</span></td></tr>`}<tr id="vid-none" hidden><td colspan="4"><span class="cap muted"></span></td></tr></tbody></table></div>
+          <div class="card note"><p class="p sm"><b>How views work.</b> A view counts after the first 5%; carry on within 60 minutes after a break without using another. Need a video again? Ask your centre for one more view. On the web the same watermark and one active session apply.</p></div></div>`)}
         ${pane('tests', `<h2 class="h3">Test marks</h2><div class="card"><div class="mini"><div><b>${escape(tests?.overall_pct ?? '—')}</b><span>Course score</span></div><div><b>${escape(count)} of ${escape(tests?.tests_planned ?? count)}</b><span>Tests</span></div></div></div>
           <div class="w-scroll"><table class="w-table"><thead><tr><th>Test</th><th>Marks</th><th>Status</th></tr></thead><tbody>${testRows || '<tr><td colspan="3"><span class="cap muted">No tests yet.</span></td></tr>'}</tbody></table></div>`)}
         ${pane('interview', `<div class="w-scroll"><table class="w-table"><thead><tr><th>Interview pack</th><th></th></tr></thead><tbody>${packTable || '<tr><td colspan="2"><span class="cap muted">Interview prep opens once you are a registered student.</span></td></tr>'}</tbody></table></div>`)}
@@ -1218,6 +1236,8 @@ async function renderLearn() {
       </aside>
     </div>`));
   wire();
+  const query = document.getElementById('vid-q');
+  if (query) query.oninput = () => filterVideos(query.value);
   document.querySelectorAll('[data-tab]').forEach((el) => {
     el.onclick = () => {
       learnTab = el.dataset.tab;
@@ -2296,7 +2316,110 @@ function showPlaybackEnded(reason) {
 const thumbImg = (v) => (v?.thumbnail_url ? `<img src="${escape(v.thumbnail_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '');
 
 function videoRow(v, label) {
-  return `<button type="button" class="vid" data-action="video" data-id="${escape(v.id)}"><span class="th">${thumbImg(v)}<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span><span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(label || `${v.views_left ?? 0} view${v.views_left === 1 ? '' : 's'} left`)}</span></span></button>`;
+  return `<button type="button" class="vid" data-action="video" data-id="${escape(v.id)}"><span class="th">${videoThumb(v)}</span><span class="grow"><span class="t">${escape(v.title)}</span><span class="s">${escape(label || videoState(v).label)}</span></span></button>`;
+}
+
+// ── The video library's rules (student_app #121, KP 5 Dec 2026) ───────────
+// The same words as the Android app (mobile/lib/features/modules/video_library.dart): a video's state for its pill,
+// why a locked video does not play, where I stopped, and the groups by course and module. The server decides every
+// rule (views, access, locks); these only say it plainly.
+const VIDEO_LOCKS = {
+  FEE_PENDING: ['Opens when fees are paid', 'Clear your fees to watch this.'],
+  NOT_YOUR_COURSE: ['Not in your course', 'This video is for another course.'],
+  ACCESS_ENDED: ['Access ended', 'Your access to this video has ended.'],
+  NO_VIEWS_LEFT: ['No views left', 'No views are left for this video.'],
+  NOT_LINKED: ['Link your account', 'Link your account to your admission first.'],
+};
+const ICON_LOCK = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>';
+const ICON_PLAY_SM = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>';
+const videoViews = (v) => Number(v?.views_left ?? 0) || 0;
+const videoPlayable = (v) => !v?.locked_reason && videoViews(v) > 0;
+const videoNeedsView = (v) => v?.locked_reason === 'NO_VIEWS_LEFT' || (!v?.locked_reason && videoViews(v) <= 0);
+const videoLockLine = (code) => VIDEO_LOCKS[code]?.[1] || 'This video is locked.';
+function videoState(v) {
+  const lock = v?.locked_reason || (videoViews(v) <= 0 ? 'NO_VIEWS_LEFT' : null);
+  if (lock) return { label: VIDEO_LOCKS[lock]?.[0] || 'Locked', tone: lock === 'FEE_PENDING' || lock === 'NO_VIEWS_LEFT' ? 'badp' : '' };
+  const n = videoViews(v);
+  return { label: `${n} view${n === 1 ? '' : 's'} left`, tone: 'good' };
+}
+/** How far I got, 0 to 1, or null before a start (or when the length is not known). */
+function videoProgress(v) {
+  const at = Number(v?.last_position_s);
+  const length = Number(v?.duration_s);
+  if (v?.last_position_s == null || !Number.isFinite(at) || !(length > 0)) return null;
+  return Math.min(1, Math.max(0, at / length));
+}
+function videoClock(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+function videoLength(seconds) {
+  const n = Number(seconds || 0);
+  if (!n) return '—';
+  return n >= 3600 ? `${Math.round(n / 360) / 10} h` : `${Math.max(1, Math.round(n / 60))} min`;
+}
+const videoCourse = (v) => v?.course?.name || (v?.kind === 'class_recording' ? 'Class recordings' : 'Other videos');
+const videoModule = (v) => String(v?.module_name || '').trim() || 'More videos';
+const videoHaystack = (v) => [v?.title, v?.course?.name, v?.module_name, v?.description].filter(Boolean).join(' ').toLowerCase();
+/** Courses, then modules, in the order the server first lists them; each keeps the server's order of its videos. */
+function videoGroups(list) {
+  const courses = new Map();
+  for (const v of list) {
+    const modules = courses.get(videoCourse(v)) || new Map();
+    courses.set(videoCourse(v), modules);
+    modules.set(videoModule(v), [...(modules.get(videoModule(v)) || []), v]);
+  }
+  return [...courses].map(([course, modules]) => ({ course, modules: [...modules].map(([module, videos]) => ({ module, videos })) }));
+}
+/** The picture, the play mark (a lock when it cannot play) and, once started, how far I got along its foot. */
+function videoThumb(v) {
+  const p = videoProgress(v);
+  return `${thumbImg(v)}${videoPlayable(v) ? ICON_PLAY_SM : ICON_LOCK}${p ? `<b class="vprog" style="width:${Math.round(p * 100)}%"></b>` : ''}`;
+}
+/** The Learn search: every word somewhere in the title, course, module or description; empty groups hide. */
+function filterVideos(text) {
+  const words = String(text || '').toLowerCase().split(' ').map((w) => w.trim()).filter(Boolean);
+  let shown = 0;
+  const groups = new Set();
+  document.querySelectorAll('#vid-table tr[data-vq]').forEach((tr) => {
+    const ok = words.every((w) => tr.dataset.vq.includes(w));
+    tr.hidden = !ok;
+    if (ok) { shown += 1; groups.add(tr.dataset.g); }
+  });
+  document.querySelectorAll('#vid-table tr[data-grp]').forEach((tr) => { tr.hidden = !groups.has(tr.dataset.grp); });
+  const none = document.getElementById('vid-none');
+  if (none) {
+    none.hidden = shown > 0;
+    none.querySelector('span').textContent = `No video matches "${String(text || '').trim()}". Try another word.`;
+  }
+  const resume = document.getElementById('vcont');
+  if (resume) resume.hidden = words.length > 0;
+  const head = document.getElementById('vid-head');
+  if (head) head.textContent = words.length ? `${shown} video${shown === 1 ? '' : 's'} found` : 'All videos';
+}
+/** Beside the player: the views left and the access end and, on the last view, the one-more-view request. */
+function playerFacts(session, item) {
+  const left = Number(session?.views_left ?? 1);
+  const id = currentVideoId || item?.id;
+  const facts = [`Views left: ${session?.views_left ?? '—'}`, item?.access_ends_on ? `Open till ${feedbackDate(item.access_ends_on)}` : ''].filter(Boolean).join(' · ');
+  return `<p class="p sm">${escape(facts)}</p>${left <= 0 && id ? `<div class="card note"><p class="p sm">This is your last view of this video. Need it again for a test? Ask your centre for one more.</p></div><button class="btn btn-outline btn-md btn-block" data-action="extra-view" data-id="${escape(id)}">Ask for one more view</button>` : ''}`;
+}
+/** Asks the centre for one more view of a video (#185's desk decides it). An open request already counts as asked. */
+async function askExtraView(button, id, reason = 'I need one more view.') {
+  if (!id || !button) return;
+  button.disabled = true;
+  try {
+    await call(`/v1/videos/${encodeURIComponent(id)}/extra-view-requests`, { method: 'POST', body: { reason } });
+    button.textContent = 'Asked. Your centre will answer.';
+    toast('Asked your centre. They will answer.');
+  } catch (e) {
+    if (e.code === 'REQUEST_OPEN') { button.textContent = 'Already asked. Your centre will answer.'; return; }
+    button.disabled = false;
+    toast(e.message, 'bad');
+  }
 }
 
 async function openVideo(videoId, start = false, knownTitle = '') {
@@ -2307,24 +2430,49 @@ async function openVideo(videoId, start = false, knownTitle = '') {
     const at = list.findIndex((v) => v.id === videoId);
     const video = at >= 0 ? list[at] : null;
     const next = at >= 0 ? list.slice(at + 1, at + 3) : [];
-    const views = video?.views_left;
+    const views = videoViews(video);
     const locked = video?.locked_reason;
+    const playable = video ? videoPlayable(video) : false;
+    const state = videoState(video);
+    const p = videoProgress(video);
+    const stoppedAt = Number(video?.last_position_s || 0) > 0 && p !== null && p < 0.95 ? video.last_position_s : null;
+    const caption = video ? [videoCourse(video), video.module_name, video.duration_s ? videoLength(video.duration_s) : ''].filter(Boolean).join(' · ') : '';
+    // The video's page (student_app #121): the view rules in plain words before anything is spent, my feedback and
+    // RVM's reply (no view needed to read them), and the one main action: Start, Pay, or Ask for one more view.
+    const rules = video ? `<div class="card stack" id="vrules"><h2 class="h3">How this video plays</h2><span class="pill ${state.tone}">${escape(state.label)}</span>
+        ${!locked && views > 0 ? `<p class="p sm">You have ${views} view${views === 1 ? '' : 's'} left. A view is used once 5% has played.</p>` : ''}
+        ${video.access_ends_on ? `<p class="p sm">Open till ${escape(feedbackDate(video.access_ends_on))}.</p>` : ''}
+        ${stoppedAt !== null ? `<p class="p sm">You stopped at ${escape(videoClock(stoppedAt))}. Playing carries on from there.</p>` : ''}
+        ${!locked && views > 0 ? '<p class="p sm">If the tab closes, carry on within 60 minutes without using another view.</p>' : ''}
+        ${locked || views <= 0 ? `<div class="card note"><p class="p sm">${escape(videoLockLine(locked || 'NO_VIEWS_LEFT'))}</p></div>` : ''}
+        ${videoNeedsView(video) ? '<p class="p sm">Need it again for a test? Ask your centre for one more view.</p>' : ''}</div>` : '';
+    const action = playable
+      ? `<button class="btn btn-primary btn-lg btn-block" id="video-start">${ICON_PLAY_SM}<span>${stoppedAt !== null ? 'Carry on watching' : 'Start'} · uses my ${views === 1 ? '1 view' : 'next view'}</span></button>`
+      : locked === 'FEE_PENDING'
+        ? '<button class="btn btn-primary btn-lg btn-block" data-screen="fees">Pay fees</button>'
+        : video && videoNeedsView(video)
+          ? `<button class="btn btn-primary btn-lg btn-block" data-action="extra-view" data-id="${escape(video.id)}">Ask for one more view</button>`
+          : '';
     view(shell(video?.title || 'Video',
       `<button class="btn btn-outline btn-sm" data-screen="learn"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5M11 6l-6 6 6 6"></path></svg><span>Back to videos</span></button>`,
       `<div class="w-split"><div class="w-wide">
-        <div class="player">${video?.thumbnail_url ? `<img class="pv-poster" src="${escape(video.thumbnail_url)}" alt="" decoding="async" referrerpolicy="no-referrer">` : ''}<span class="play" style="position:relative;transform:none;width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg></span></div>
-        <p class="cap">${escape(video?.course?.name || 'Course video')}</p>
+        <div class="player">${video?.thumbnail_url ? `<img class="pv-poster" src="${escape(video.thumbnail_url)}" alt="" decoding="async" referrerpolicy="no-referrer">` : ''}<span class="play" style="position:relative;transform:none;width:64px;height:64px;border-radius:999px;background:var(--gradient-primary);color:var(--color-on-primary);display:flex;align-items:center;justify-content:center">${playable ? '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg>' : ICON_LOCK}</span>${p ? `<b class="vprog" style="width:${Math.round(p * 100)}%"></b>` : ''}</div>
+        <p class="cap">${escape(caption || 'Course video')}</p>
         ${video?.description ? `<p class="p sm">${escape(video.description)}</p>` : ''}
-        ${locked ? `<div class="card bad"><div class="stack"><span class="pill">${escape(serverText(locked))}</span><p class="p sm">This video opens when the full fee is paid.</p></div></div>` : ''}
+        ${rules}
+        <div id="vfb"></div>
         <h2 class="h3">Up next</h2>
         <div class="card tight">${next.map((v) => videoRow(v)).join('') || '<p class="p sm muted" style="padding:8px">No other videos.</p>'}</div>
       </div><aside class="w-panel">
-        <h2 class="h3">This video plays once</h2>
-        <p class="p sm">Your view counts after the first 5% is watched. If the tab closes, carry on within 60 minutes without losing it.</p>
-        ${locked ? '<button class="btn btn-primary btn-lg btn-block" data-screen="fees">Pay</button>' : `<button class="btn btn-primary btn-lg btn-block" id="video-start"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l13 8-13 8z"></path></svg><span>Start · uses my ${views === 1 ? '1 view' : 'next view'}</span></button>`}
+        <h2 class="h3">${playable ? 'Ready to play' : 'Not playable now'}</h2>
+        <p class="p sm">${playable ? 'Your view counts after the first 5% is watched. If the tab closes, carry on within 60 minutes without losing it.' : escape(videoLockLine(locked || 'NO_VIEWS_LEFT'))}</p>
+        ${action}
+        <button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button>
       </aside></div>`));
     wire();
     on('video-start', () => openVideo(videoId, true, video?.title || ''));
+    // My feedback and RVM's reply, readable before playing (shown only once I have opened the video).
+    mountFeedback(videoId);
     return;
   }
 
@@ -2347,7 +2495,7 @@ async function openVideo(videoId, start = false, knownTitle = '') {
 
     if (session.provider === 'vdocipher') {
       const query = new URLSearchParams({ otp: session.otp || '', playbackInfo: session.playback_info || '' });
-      host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><iframe id="player-video" src="https://player.vdocipher.com/v2/?${query.toString()}" title="Video" allow="encrypted-media; fullscreen" allowfullscreen style="border:0;width:100%;height:100%;border-radius:inherit"></iframe></div><p class="cap" id="player-message"></p><div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+      host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player"><iframe id="player-video" src="https://player.vdocipher.com/v2/?${query.toString()}" title="Video" allow="encrypted-media; fullscreen" allowfullscreen style="border:0;width:100%;height:100%;border-radius:inherit"></iframe></div><p class="cap" id="player-message"></p><div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p>${playerFacts(session, at >= 0 ? list[at] : null)}<button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
       wire();
       mountFeedback(videoId);
       const iframe = document.getElementById('player-video');
@@ -2479,7 +2627,7 @@ function clockText(s) {
 function mountSelfPlayer(host, session, videoId, nextCard, item) {
   const poster = session.thumbnail_url || item?.thumbnail_url || '';
   const about = item?.description ? `<p class="p sm">${escape(item.description)}</p>` : '';
-  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span><button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}<div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p><button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span><button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}<div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p>${playerFacts(session, item)}<button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
   wire();
   mountFeedback(videoId);
   const box = document.getElementById('pv-box');

@@ -14,7 +14,7 @@ import '../../widgets/fade_button.dart';
 import '../../widgets/headline_text.dart';
 import '../../widgets/student_cards.dart';
 import '../../widgets/student_list.dart';
-import '../modules/video_player_screen.dart';
+import '../modules/video_detail_screen.dart';
 import 'home_parts.dart';
 
 /// The data Home needs beyond today's class and attendance, each read from
@@ -159,11 +159,7 @@ Future<HomeExtras> loadHomeExtras(StudentApi api) async {
 /// most three, with See all to the Videos list. Nothing shows while there
 /// are none (Learn says why).
 class HomeVideosCard extends StatelessWidget {
-  const HomeVideosCard({
-    super.key,
-    required this.extras,
-    this.onPlayed,
-  });
+  const HomeVideosCard({super.key, required this.extras, this.onPlayed});
 
   final HomeExtras extras;
 
@@ -194,13 +190,10 @@ class HomeVideosCard extends StatelessWidget {
       final at = video['last_position_s'];
       final locked = video['locked_reason'] != null;
       return [
-        if ('${video['module_name'] ?? ''}'.isNotEmpty) '${video['module_name']}',
+        if ('${video['module_name'] ?? ''}'.isNotEmpty)
+          '${video['module_name']}',
         if (at is num && at > 0)
-          tr(
-            context,
-            'Stopped at ${minutes(at)}',
-            '${minutes(at)} पर रुके',
-          )
+          tr(context, 'Stopped at ${minutes(at)}', '${minutes(at)} पर रुके')
         else if (minutes(video['duration_s']).isNotEmpty)
           minutes(video['duration_s']),
         if (locked) tr(context, 'Locked', 'बंद'),
@@ -247,14 +240,10 @@ class HomeVideosCard extends StatelessWidget {
                 key: ValueKey('home-video-${video['id']}'),
                 title: titles[i],
                 lines: [lines[i]],
+                // The video's own page: its rules, feedback and Play
+                // (student_app #121).
                 onTap: () async {
-                  if (!await confirmCountedPlay(context, video)) return;
-                  if (!context.mounted) return;
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => VideoPlaybackScreen(video: video),
-                    ),
-                  );
+                  await openVideoPage(context, video);
                   onPlayed?.call();
                 },
                 showDivider: i < videos.length - 1,

@@ -543,3 +543,16 @@ button.vfb-star:focus-visible{outline:2px solid var(--color-primary);outline-off
   .att-daycard{animation:none}
   .att-d:active,.att-batch:active,.stars button.star:hover svg,.stars button.star:active svg{transform:none}
 }
+
+/* The video library (student_app #121): pictures in the table, how far I got, course and module groups. */
+.vcell{display:flex;gap:var(--space-3);align-items:center;width:100%;background:none;border:0;padding:0;text-align:left;color:inherit}
+.vcell .th{flex:0 0 auto;position:relative;overflow:hidden;width:96px;height:54px;border-radius:var(--radius-md);background:var(--color-photo);color:var(--color-on-photo);display:flex;align-items:center;justify-content:center}
+.vcell .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vcell .th svg{position:relative;filter:drop-shadow(0 1px 2px color-mix(in srgb,var(--color-photo) 80%,transparent))}
+.vcell .t{display:block;font-weight:700} .vcell .s{display:block;font-size:12px;color:var(--color-text-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vprog{position:absolute;left:0;bottom:0;height:4px;background:var(--color-primary);border-radius:0 2px 2px 0}
+.w-table tr.vgrp th{background:var(--color-bg);color:var(--color-text);font-size:13px;padding-top:18px;border-top:1px solid var(--color-border)}
+.w-table td .pill+.btn{display:flex;margin-top:4px;padding-left:0}
+#vrules .pill{align-self:flex-start} #vrules .card.note{padding:var(--space-3)}
+.w-table td.vlen{white-space:nowrap}
+@media (max-width:640px){#vid-table{min-width:0} #vid-table tbody,#vid-table tr,#vid-table td,#vid-table th{display:block} #vid-table thead,#vid-table tr[hidden],#vid-table td.vlen,#vid-table tr[data-vq] td:nth-child(4){display:none} #vid-table .vcell .th{width:72px;height:41px} #vid-table td{padding:10px 12px} #vid-table tr[data-vq] td:nth-child(3){border-top:0;padding-top:0;padding-left:calc(12px + 72px + var(--space-3))} #vid-table td .pill+.btn{display:inline-flex;margin:0 0 0 var(--space-2)}}
