@@ -1,12 +1,19 @@
 openapi: 3.1.0
 info:
   title: RVM Student API
-  version: 0.47.0
-  x-source-commit: 474151676b2a204360cdb2accbf804c36c7f6239
+  version: 0.48.0
+  x-source-commit: 76c27b5f88d525f2172ed2f2598f298d850cea09
   summary: What the RVM student app and its web version call.
   description: |
     The `/v1` surface of Stage 1A: sign-in, linking a student to their admission, consents and
     the age tick, Jobs access, the Campus hand-off and the prompts that come back from Campus.
+
+    Changes in 0.48.0 (captions for our own videos, student_app #123, 5 Dec 2026; migration 20261231000211):
+      - `PlaybackStarted` gains `captions` when `provider` is `self`: one item per language the video has, each with
+        `lang` (`en` or `hi`), `label` (the language's own name, to show in the on/off control) and `vtt` (the
+        captions as WebVTT text, at most 512 KB). An empty list: the video has no captions. Load the text as the
+        player's caption track; the student turns it on and off. Absent for `vdocipher` (VdoCipher shows its own).
+    Additive: older apps ignore the new field.
 
     Changes in 0.47.0 (the student portal gaps, KP 4 Dec 2026; migration 20261231000196; the switch `student_feedback`):
       - `GET /v1/me/attendance`: each item of `batches` gains the batch's `batch_name`, `faculty_name`, `courses`,
@@ -4287,7 +4294,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PlaybackStarted' }
               examples:
-                own: { value: { session_id: 7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, provider: self, stream_url: 'https://student-api.example.org/v1/playback/sessions/7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b/stream?t=1800002400.example', watermark_text: 'Asha Verma 4821', otp: null, playback_info: null, heartbeat_seconds: 15, resumed: false, views_left: 1, expires_in: 2400, last_position_s: 250 } }
+                own: { value: { session_id: 7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, provider: self, stream_url: 'https://student-api.example.org/v1/playback/sessions/7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b/stream?t=1800002400.example', watermark_text: 'Asha Verma 4821', otp: null, playback_info: null, heartbeat_seconds: 15, resumed: false, views_left: 1, expires_in: 2400, last_position_s: 250, thumbnail_url: null, captions: [{ lang: en, label: English, vtt: "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nWelcome to the course.\n" }] } }
                 vdocipher: { value: { session_id: 7a1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b, provider: vdocipher, otp: 'example-otp', playback_info: 'example-info', heartbeat_seconds: 15, resumed: false, views_left: 1, expires_in: 300, last_position_s: null } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404':
@@ -7458,6 +7465,27 @@ components:
         thumbnail_url:
           oneOf: [{ type: 'null' }, { type: string, format: uri }]
           description: The poster to show until the first picture is ready (0.44.0). Null when the video has none.
+        captions:
+          type: array
+          maxItems: 2
+          description: |
+            Captions (0.48.0), only when `provider` is `self`: one item per language, English first. Empty when the
+            video has none. Show an on/off control only when the list is not empty; off by default.
+          items: { $ref: '#/components/schemas/PlaybackCaption' }
+
+    PlaybackCaption:
+      type: object
+      required: [lang, label, vtt]
+      additionalProperties: false
+      properties:
+        lang: { type: string, enum: [en, hi] }
+        label:
+          type: string
+          description: The language's own name, for the on/off control (English, or हिन्दी for Hindi).
+        vtt:
+          type: string
+          maxLength: 524288
+          description: WebVTT text, starting `WEBVTT`; each cue is a start and end time and its lines (only <i>, <b> and <u> as markup).
 
     PlaybackBeat:
       type: object

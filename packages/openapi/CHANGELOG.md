@@ -4,6 +4,16 @@ Additive changes stay in v1: new paths, new optional fields, new enum values the
 tolerates. A breaking change is never made in place: it gets a new path and a raised minimum
 app version, and the old path keeps working until that version is enforced.
 
+## 0.48.0 (5 Dec 2026)
+
+Copied from Scheduler_Backend at commit `76c27b5f` (branch `hotfix/lms-captions`, PR #896; migration
+`20261231000211`). Additive; older apps ignore what they do not know.
+
+- `POST /v1/playback/sessions`: a playback of an own video (`provider: self`) gains `captions` (new schema
+  `PlaybackCaption`): at most two, English (`en`) first, then Hindi (`hi`), each with its `label` to show and
+  its `vtt` text (plain WebVTT, at most 512 KB, only `<i>`, `<b>` and `<u>` as markup). Empty when the video has
+  none, and on a server before the migration. VdoCipher playbacks keep VdoCipher's own captions (student_app #123).
+
 ## 0.47.0 (4 Dec 2026)
 
 Copied from Scheduler_Backend at commit `47415167` (branch `hotfix/student-portal-gaps`, PR #866; migration
