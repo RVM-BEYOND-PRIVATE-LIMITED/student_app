@@ -25,6 +25,7 @@ class PlaybackStarted {
     required this.expiresIn,
     required this.lastPositionS,
     this.thumbnailUrl,
+    this.captions = const [],
   });
 
   String sessionId;
@@ -70,6 +71,9 @@ class PlaybackStarted {
   /// The poster to show until the first picture is ready (0.44.0). Null when the video has none.
   String? thumbnailUrl;
 
+  /// Captions (0.48.0), only when `provider` is `self`: one item per language, English first. Empty when the video has none. Show an on/off control only when the list is not empty; off by default. 
+  List<PlaybackCaption> captions;
+
   @override
   bool operator ==(Object other) => identical(this, other) || other is PlaybackStarted &&
     other.sessionId == sessionId &&
@@ -83,7 +87,8 @@ class PlaybackStarted {
     other.viewsLeft == viewsLeft &&
     other.expiresIn == expiresIn &&
     other.lastPositionS == lastPositionS &&
-    other.thumbnailUrl == thumbnailUrl;
+    other.thumbnailUrl == thumbnailUrl &&
+    _deepEquality.equals(other.captions, captions);
 
   @override
   int get hashCode =>
@@ -99,10 +104,11 @@ class PlaybackStarted {
     (viewsLeft.hashCode) +
     (expiresIn.hashCode) +
     (lastPositionS == null ? 0 : lastPositionS!.hashCode) +
-    (thumbnailUrl == null ? 0 : thumbnailUrl!.hashCode);
+    (thumbnailUrl == null ? 0 : thumbnailUrl!.hashCode) +
+    (captions.hashCode);
 
   @override
-  String toString() => 'PlaybackStarted[sessionId=$sessionId, provider=$provider, streamUrl=$streamUrl, watermarkText=$watermarkText, otp=$otp, playbackInfo=$playbackInfo, heartbeatSeconds=$heartbeatSeconds, resumed=$resumed, viewsLeft=$viewsLeft, expiresIn=$expiresIn, lastPositionS=$lastPositionS, thumbnailUrl=$thumbnailUrl]';
+  String toString() => 'PlaybackStarted[sessionId=$sessionId, provider=$provider, streamUrl=$streamUrl, watermarkText=$watermarkText, otp=$otp, playbackInfo=$playbackInfo, heartbeatSeconds=$heartbeatSeconds, resumed=$resumed, viewsLeft=$viewsLeft, expiresIn=$expiresIn, lastPositionS=$lastPositionS, thumbnailUrl=$thumbnailUrl, captions=$captions]';
 
   Map<String, dynamic> toJson() {
     final json = <String, dynamic>{};
@@ -146,6 +152,7 @@ class PlaybackStarted {
     } else {
       json[r'thumbnail_url'] = null;
     }
+      json[r'captions'] = this.captions;
     return json;
   }
 
@@ -189,6 +196,7 @@ class PlaybackStarted {
         expiresIn: mapValueOfType<int>(json, r'expires_in')!,
         lastPositionS: mapValueOfType<int>(json, r'last_position_s'),
         thumbnailUrl: mapValueOfType<String>(json, r'thumbnail_url'),
+        captions: PlaybackCaption.listFromJson(json[r'captions']),
       );
     }
     return null;

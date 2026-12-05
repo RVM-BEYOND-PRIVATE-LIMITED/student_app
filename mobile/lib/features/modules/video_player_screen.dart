@@ -38,6 +38,11 @@ import 'video_library.dart';
 /// the student stopped (its own controls carry the quality choice, and
 /// captions where the video has them), and under the player the views
 /// left, the access end and, on the last view, the one-more-view request.
+///
+/// Captions (contract 0.48.0, student_app #123): a playback of an own video
+/// may carry WebVTT captions, English and Hindi. The CC button in the strip
+/// goes Off, then each language, then Off again; the words sit over the
+/// picture above the strip, in full screen too. VdoCipher shows its own.
 class VideoPlaybackScreen extends StatefulWidget {
   const VideoPlaybackScreen({super.key, required this.video});
 
@@ -89,6 +94,16 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
 
   /// The video came with no id: there is nothing to ask the server for.
   bool _unavailable = false;
+
+  /// The playback's captions (0.48.0), English first; empty when it has none.
+  List<PlaybackCaptionText> _captions = const [];
+
+  /// The captions shown: 'off' or a language code. Kept while the app runs,
+  /// so the next video starts the same way.
+  static String _ccChoice = 'off';
+
+  String get _cc =>
+      _captions.any((c) => c.lang == _ccChoice) ? _ccChoice : 'off';
 
   String get _videoId => '${widget.video['id'] ?? ''}';
 
@@ -180,6 +195,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     final session = sessionData ?? const <String, dynamic>{};
     setState(() {
       _session = session;
+      _captions = PlaybackCaptionText.listOf(session['captions']);
       _starting = false;
       _lastBeat = DateTime.now();
     });
@@ -202,6 +218,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     if (uri == null || !uri.hasScheme) return false;
     final controller = VideoPlayerController.networkUrl(
       uri,
+      closedCaptionFile: _captionFile(),
       videoPlayerOptions: VideoPlayerOptions(
         mixWithOthers: false,
         allowBackgroundPlayback: false,
@@ -328,6 +345,8 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
         return;
       }
       _session = next;
+      final captions = PlaybackCaptionText.listOf(next['captions']);
+      if (captions.isNotEmpty) _captions = captions;
       _lastBeat = DateTime.now();
       if (!await _startSelf(next, at: at)) again = true;
     } finally {
@@ -486,6 +505,24 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       return;
     }
     // The VdoCipher player owns its controls; a tap on our page does nothing.
+  }
+
+  /// The chosen language's captions for the player, or none when off.
+  Future<ClosedCaptionFile>? _captionFile() {
+    final choice = _cc;
+    if (choice == 'off') return null;
+    final vtt = _captions.firstWhere((c) => c.lang == choice).vtt;
+    return Future.value(WebVTTCaptionFile(vtt));
+  }
+
+  /// CC: Off, then each language, then Off again.
+  Future<void> _nextCaptions() async {
+    final order = ['off', ..._captions.map((c) => c.lang)];
+    _ccChoice = order[(order.indexOf(_cc) + 1) % order.length];
+    setState(() {});
+    try {
+      await _video?.setClosedCaptionFile(_captionFile());
+    } catch (_) {}
   }
 
   /// Full screen: the phone turns sideways and the bars hide; the watermark
@@ -775,6 +812,15 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
                   ),
                 ),
               ),
+            if (_cc != 'off' && value.caption.text.trim().isNotEmpty)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 58,
+                child: IgnorePointer(
+                  child: _CaptionLine(value.caption.text.trim(), large: _full),
+                ),
+              ),
             Positioned(
               left: 0,
               right: 0,
@@ -825,6 +871,7 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
               ),
               const SizedBox(width: 10),
               Text(_clock(value.duration), style: style),
+              if (_captions.isNotEmpty) _ccButton(style),
               IconButton(
                 onPressed: () => unawaited(_setFull(!_full)),
                 tooltip: fullLabel,
@@ -843,12 +890,144 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     );
   }
 
+  /// The CC button: dim while off; while on, the icon in the accent and,
+  /// with two languages, the language's letters (never orange text).
+  Widget _ccButton(TextStyle style) {
+    final palette = context.palette;
+    final choice = _cc;
+    final on = choice != 'off';
+    final label = on
+        ? tr(
+            context,
+            'Captions: ${_labelOf(choice)}',
+            'कैप्शन: ${_labelOf(choice)}',
+          )
+        : tr(context, 'Captions off', 'कैप्शन बंद');
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        toggled: on,
+        label: label,
+        excludeSemantics: true,
+        child: InkResponse(
+          onTap: () => unawaited(_nextCaptions()),
+          radius: 24,
+          child: SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    on
+                        ? Icons.closed_caption_rounded
+                        : Icons.closed_caption_off_outlined,
+                    color: on
+                        ? palette.accent
+                        : palette.onPhoto.withValues(alpha: 0.75),
+                  ),
+                  if (on && _captions.length > 1) ...[
+                    const SizedBox(width: 3),
+                    Text(
+                      choice.toUpperCase(),
+                      style: style.copyWith(fontSize: 11),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _labelOf(String lang) => _captions
+      .firstWhere(
+        (c) => c.lang == lang,
+        orElse: () => PlaybackCaptionText(lang: lang, label: lang, vtt: ''),
+      )
+      .label;
+
   static String _clock(Duration d) {
     final s = d.inSeconds < 0 ? 0 : d.inSeconds;
     final h = s ~/ 3600;
     final m = (s % 3600) ~/ 60;
     final sec = (s % 60).toString().padLeft(2, '0');
     return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+  }
+}
+
+/// One caption, centred over the picture: the photo colour under the words,
+/// larger in full screen. Never above 1.6x text, so it keeps to the frame.
+class _CaptionLine extends StatelessWidget {
+  const _CaptionLine(this.text, {required this.large});
+
+  final String text;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.6,
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: palette.photo.withValues(alpha: 0.82),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: palette.onPhoto,
+              fontSize: large ? 20 : 15,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A caption file from the playback (0.48.0): its language, the label to
+/// show and the WebVTT text. Only English and Hindi, at most two.
+class PlaybackCaptionText {
+  const PlaybackCaptionText({
+    required this.lang,
+    required this.label,
+    required this.vtt,
+  });
+
+  final String lang;
+  final String label;
+  final String vtt;
+
+  static List<PlaybackCaptionText> listOf(Object? raw) {
+    if (raw is! List) return const [];
+    final out = <PlaybackCaptionText>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final lang = '${item['lang'] ?? ''}';
+      final vtt = '${item['vtt'] ?? ''}';
+      if ((lang != 'en' && lang != 'hi') || !vtt.startsWith('WEBVTT')) continue;
+      if (out.any((c) => c.lang == lang)) continue;
+      final label = '${item['label'] ?? ''}'.trim();
+      out.add(
+        PlaybackCaptionText(
+          lang: lang,
+          label: label.isEmpty ? lang : label,
+          vtt: vtt,
+        ),
+      );
+    }
+    return out.take(2).toList();
   }
 }
 

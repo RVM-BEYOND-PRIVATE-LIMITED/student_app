@@ -509,6 +509,8 @@ class ApiClient {
           return PlaybackBeat.fromJson(value);
         case 'PlaybackBeatReply':
           return PlaybackBeatReply.fromJson(value);
+        case 'PlaybackCaption':
+          return PlaybackCaption.fromJson(value);
         case 'PlaybackEnd':
           return PlaybackEnd.fromJson(value);
         case 'PlaybackEnded':

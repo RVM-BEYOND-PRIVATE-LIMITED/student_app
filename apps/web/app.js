@@ -2616,6 +2616,82 @@ const ICON_PAUSE = '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 
 const ICON_FULL = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>';
 const ICON_SHRINK = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path></svg>';
 
+// Captions (contract 0.48.0, student_app #123): a playback of an own video may carry WebVTT captions, English and
+// Hindi, English first. The page draws them over the picture, above the control strip, so they look the same in full
+// screen and never sit under the controls. CC (or the C key) goes Off, then each language, then Off again; the choice
+// is kept on this browser. Older servers send no captions, and then there is no CC button.
+const CC_KEY = 'student.cc';
+let captionUrls = [];
+
+function releaseCaptions() {
+  captionUrls.forEach((url) => URL.revokeObjectURL(url));
+  captionUrls = [];
+}
+
+function playbackCaptions(session) {
+  const list = Array.isArray(session?.captions) ? session.captions : [];
+  return list.filter((c) => c && typeof c.lang === 'string' && typeof c.vtt === 'string' && c.vtt.startsWith('WEBVTT')).slice(0, 2);
+}
+
+function savedCaptions(list) {
+  let saved = null;
+  try { saved = localStorage.getItem(CC_KEY); } catch { /* Storage blocked: captions start off. */ }
+  return list.some((c) => c.lang === saved) ? saved : 'off';
+}
+
+function mountCaptions(video, list) {
+  const out = document.getElementById('pv-cc');
+  const btn = document.getElementById('pv-cc-btn');
+  if (!out || !btn || !list.length) return () => {};
+  releaseCaptions();
+  const tracks = list.map((c) => {
+    const el = document.createElement('track');
+    el.kind = 'captions';
+    el.srclang = c.lang;
+    el.label = c.label || c.lang;
+    const url = URL.createObjectURL(new Blob([c.vtt], { type: 'text/vtt' }));
+    captionUrls.push(url);
+    el.src = url;
+    video.appendChild(el);
+    return el;
+  });
+  let choice = savedCaptions(list);
+  const draw = () => {
+    if (!document.getElementById('pv-cc')) return;
+    const at = tracks.find((t) => t.srclang === choice);
+    const cues = at?.track?.activeCues ? [...at.track.activeCues] : [];
+    out.replaceChildren(...cues.map((cue) => {
+      const line = document.createElement('span');
+      // The browser's own reading of the cue: text with only <i>, <b>, <u>, never markup from the file as HTML.
+      if (typeof cue.getCueAsHTML === 'function') line.append(cue.getCueAsHTML()); else line.textContent = cue.text || '';
+      return line;
+    }));
+    out.hidden = !cues.length;
+  };
+  const apply = () => {
+    // Hidden, not showing: the browser reads the cues and the page draws them.
+    tracks.forEach((t) => { if (t.track) t.track.mode = t.srclang === choice ? 'hidden' : 'disabled'; });
+    const on = choice !== 'off';
+    const label = on ? (list.find((c) => c.lang === choice)?.label || choice) : '';
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', on ? `Captions: ${label}. Press to change.` : 'Captions off. Press to show captions.');
+    btn.title = on ? `Captions: ${label}` : 'Captions off';
+    btn.innerHTML = `<span>CC</span>${on && list.length > 1 ? `<small>${escape(choice.toUpperCase())}</small>` : ''}`;
+    draw();
+  };
+  tracks.forEach((t) => t.track?.addEventListener('cuechange', draw));
+  // A re-opened playback keeps the tracks; the browser may reset a track's mode with the new file.
+  video.addEventListener('loadedmetadata', apply);
+  apply();
+  return () => {
+    const order = ['off', ...list.map((c) => c.lang)];
+    choice = order[(order.indexOf(choice) + 1) % order.length];
+    try { localStorage.setItem(CC_KEY, choice); } catch { /* Not kept on this browser; it still changes now. */ }
+    apply();
+  };
+}
+
 function clockText(s) {
   const n = Math.max(0, Math.floor(Number(s) || 0));
   const h = Math.floor(n / 3600);
@@ -2627,7 +2703,9 @@ function clockText(s) {
 function mountSelfPlayer(host, session, videoId, nextCard, item) {
   const poster = session.thumbnail_url || item?.thumbnail_url || '';
   const about = item?.description ? `<p class="p sm">${escape(item.description)}</p>` : '';
-  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span><button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}<div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p>${playerFacts(session, item)}<button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
+  const captions = playbackCaptions(session);
+  const ccButton = captions.length ? '<button id="pv-cc-btn" class="pv-icon pv-cc-btn" type="button" aria-pressed="false" aria-label="Captions">CC</button>' : '';
+  host.innerHTML = `<div class="w-split"><div class="w-wide"><div class="player" id="pv-box" tabindex="0" aria-label="Video player. Space plays or pauses, the arrow keys move 10 seconds, F is full screen."><video id="player-video" playsinline preload="auto"${poster ? ` poster="${escape(poster)}"` : ''} controlslist="nodownload noremoteplayback noplaybackrate" disablepictureinpicture disableremoteplayback></video><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="wm" data-wm></span><span class="pv-wait" id="pv-wait" role="status" hidden>Loading…</span><div class="pv-cc" id="pv-cc" hidden></div><button id="player-toggle" class="play pv-toggle" type="button" aria-label="Play">${ICON_PLAY}</button><div class="ctrl"><span id="pv-cur">0:00</span><div class="pv-track" id="pv-seek" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="bar"><b id="pv-buf"></b><i id="pv-prog"></i></div></div><span id="pv-dur">0:00</span>${ccButton}<button id="pv-full" class="pv-icon" type="button" aria-label="Full screen">${ICON_FULL}</button></div></div><p class="cap" id="player-message" aria-live="polite"></p>${about}<div id="vfb"></div>${nextCard}</div><aside class="w-panel"><h2 class="h3">View in use</h2><p class="p sm">Opening this video in another tab or browser stops this one. Screen recording shows only the watermark.</p>${playerFacts(session, item)}<button class="btn btn-dark btn-md btn-block" id="player-pause">${ICON_PAUSE}<span>Pause</span></button><button class="btn btn-outline btn-md btn-block" data-screen="learn">Back to videos</button></aside></div>`;
   wire();
   mountFeedback(videoId);
   const box = document.getElementById('pv-box');
@@ -2775,6 +2853,7 @@ function mountSelfPlayer(host, session, videoId, nextCard, item) {
     else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(-10); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(10); }
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); void toggleFull(); }
+    else if ((e.key === 'c' || e.key === 'C') && captions.length) { e.preventDefault(); nextCaptions(); }
     else if (e.key === 'Escape' && box.classList.contains('is-max')) { box.classList.remove('is-max'); drawFull(); }
   });
 
@@ -2784,6 +2863,8 @@ function mountSelfPlayer(host, session, videoId, nextCard, item) {
   on('player-toggle', toggle);
   on('player-pause', toggle);
   on('pv-full', () => { void toggleFull(); });
+  const nextCaptions = mountCaptions(video, captions);
+  on('pv-cc-btn', nextCaptions);
 
   video.addEventListener('loadedmetadata', () => {
     // The same second after a re-open, or where the student stopped last time; never the very end.
@@ -2951,6 +3032,7 @@ function startHeartbeat(session, readPosition, pause, onClosed) {
 
 function stopPlayback(end = true) {
   stopUndertaking();
+  releaseCaptions();
   const media = document.getElementById('player-video');
   if (media instanceof HTMLVideoElement) {
     try { media.pause(); media.removeAttribute('src'); media.load(); } catch { /* Already released. */ }

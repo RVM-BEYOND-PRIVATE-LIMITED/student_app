@@ -31,6 +31,23 @@ const _session = {
   'last_position_s': 120,
 };
 
+/// The same playback with captions (0.48.0): English and Hindi.
+const _captioned = {
+  ..._session,
+  'captions': [
+    {
+      'lang': 'en',
+      'label': 'English',
+      'vtt': 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nDraw the first line.\n',
+    },
+    {
+      'lang': 'hi',
+      'label': 'हिन्दी',
+      'vtt': 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nपहली लाइन बनाइए।\n',
+    },
+  ],
+};
+
 /// The video platform under the player: every stream opens as a 10-minute
 /// 1280x720 video; a test can make one fail (a lapsed storage link answers
 /// 403) and move where it is.
@@ -133,9 +150,12 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  Future<ModuleApi> open(WidgetTester tester) async {
+  Future<ModuleApi> open(
+    WidgetTester tester, {
+    Map<String, Object?> session = _session,
+  }) async {
     final api = ModuleApi({});
-    api.writeReplies[_sessions] = const ModuleReply.ok(_session);
+    api.writeReplies[_sessions] = ModuleReply.ok(session);
     await openModule(
       tester,
       const VideoPlaybackScreen(video: _video),
@@ -166,6 +186,74 @@ void main() {
     expect(find.text('Lines, arcs and the first constraints.'), findsOneWidget);
     expect(find.text('Asha 7703'), findsOneWidget);
     await close(tester);
+  });
+
+  testWidgets('no captions: no CC button', (tester) async {
+    await open(tester);
+    expect(find.byTooltip('Captions off'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('captions (0.48.0): CC goes Off, English, Hindi, Off; the words '
+      'follow the video, and a re-open keeps the choice', (tester) async {
+    await open(tester, session: _captioned);
+    players.positions[0] = const Duration(seconds: 2);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('Captions off'), findsOneWidget);
+    expect(find.text('Draw the first line.'), findsNothing);
+
+    await tester.tap(find.byTooltip('Captions off'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('Captions: English'), findsOneWidget);
+    expect(find.text('Draw the first line.'), findsOneWidget);
+    expect(find.text('EN'), findsOneWidget);
+
+    // A lapsed link: the new player carries the same captions.
+    players.positions[0] = const Duration(seconds: 2);
+    players.fail(0);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    players.positions[1] = const Duration(seconds: 3);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(players.opened, hasLength(2));
+    expect(find.text('Draw the first line.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Captions: English'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('Captions: हिन्दी'), findsOneWidget);
+    expect(find.text('पहली लाइन बनाइए।'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Captions: हिन्दी'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('Captions off'), findsOneWidget);
+    expect(find.text('पहली लाइन बनाइए।'), findsNothing);
+
+    // After the line ends nothing is shown, even with captions on.
+    await tester.tap(find.byTooltip('Captions off'));
+    players.positions[1] = const Duration(seconds: 9);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Draw the first line.'), findsNothing);
+    // Back to off for the next test (the choice is kept while the app runs).
+    await tester.tap(find.byTooltip('Captions: English'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byTooltip('Captions: हिन्दी'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await close(tester);
+  });
+
+  test('a playback\'s captions are read safely: English and Hindi only, '
+      'WebVTT only, one each, at most two', () {
+    expect(PlaybackCaptionText.listOf(null), isEmpty);
+    expect(PlaybackCaptionText.listOf('x'), isEmpty);
+    final list = PlaybackCaptionText.listOf([
+      {'lang': 'fr', 'label': 'Français', 'vtt': 'WEBVTT\n'},
+      {'lang': 'en', 'label': '', 'vtt': 'WEBVTT\n'},
+      {'lang': 'en', 'label': 'English again', 'vtt': 'WEBVTT\n'},
+      {'lang': 'hi', 'label': 'हिन्दी', 'vtt': 'not a caption file'},
+      'junk',
+    ]);
+    expect(list.map((c) => (c.lang, c.label)), [('en', 'en')]);
   });
 
   testWidgets('full screen hides the bar and the words; the button and Back '

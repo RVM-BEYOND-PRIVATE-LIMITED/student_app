@@ -438,6 +438,16 @@ details > summary.row::-webkit-details-marker { display: none; }
 #pv-box .pv-track .bar i{position:relative}
 #pv-box .pv-icon{flex:0 0 auto;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--color-on-photo);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 #pv-box .pv-icon:hover,#pv-box .pv-icon:focus-visible{background:color-mix(in srgb,var(--color-on-photo) 16%,transparent)}
+/* Captions (contract 0.48.0): drawn over the picture, above the control strip; larger in full screen. */
+#pv-box .pv-cc{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:2;width:max-content;max-width:88%;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;pointer-events:none}
+#pv-box .pv-cc span{padding:2px 10px;border-radius:6px;background:color-mix(in srgb,var(--color-photo) 82%,transparent);color:var(--color-on-photo);font-size:clamp(14px,2.1vw,22px);font-weight:600;line-height:1.4;white-space:pre-line;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#pv-box:fullscreen .pv-cc,#pv-box.is-max .pv-cc{bottom:76px}
+#pv-box:fullscreen .pv-cc span,#pv-box.is-max .pv-cc span{font-size:clamp(18px,2.6vw,34px)}
+#pv-box .pv-cc-btn{width:auto;min-width:32px;padding:0 7px;gap:3px;font-family:var(--font-mono);font-size:11px;font-weight:800;letter-spacing:.02em}
+#pv-box .pv-cc-btn span{padding:1px 4px;border:1.5px solid currentColor;border-radius:4px;line-height:1.1}
+#pv-box .pv-cc-btn small{font-size:10px;font-weight:800}
+#pv-box .pv-cc-btn:not(.is-on){opacity:.7}
+#pv-box .pv-cc-btn.is-on span{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}
 #pv-box:fullscreen{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
 #pv-box:-webkit-full-screen{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
 #pv-box.is-max{position:fixed;inset:0;z-index:1000;width:100vw;height:100dvh;aspect-ratio:auto;border-radius:0}
