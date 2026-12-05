@@ -4,14 +4,12 @@ import 'dart:math' as math;
 import 'package:core_network/core_network.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 import 'package:vdocipher_flutter/vdocipher_flutter.dart';
 
 import '../../core/api/student_api.dart';
 import '../../core/security/secure_screen.dart';
 import '../../features/security/device_refused_screen.dart';
-import '../../router/app_router.dart';
 import '../../injection.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/tr.dart';
@@ -19,9 +17,11 @@ import '../../theme/student_tokens.dart';
 import '../../widgets/headline_text.dart';
 import '../../widgets/photo_block.dart';
 import '../../widgets/states.dart';
+import '../../widgets/student_cards.dart';
 import '../../widgets/student_page.dart';
 import '../../widgets/student_reveal.dart';
 import 'video_feedback_card.dart';
+import 'video_library.dart';
 
 /// A protected recording (#9 items 5–8, #85). The server creates the play
 /// session and a view is counted only on its side. RVM's own stream plays in
@@ -33,6 +33,11 @@ import 'video_feedback_card.dart';
 /// picture while it starts and a full-screen mode that keeps the watermark.
 /// Under the player, "Your feedback" (0.45.0): stars, a comment and RVM's
 /// reply, private to RVM ([VideoFeedbackCard]).
+///
+/// student_app #121 (KP 5 Dec 2026): a VdoCipher playback also starts where
+/// the student stopped (its own controls carry the quality choice, and
+/// captions where the video has them), and under the player the views
+/// left, the access end and, on the last view, the one-more-view request.
 class VideoPlaybackScreen extends StatefulWidget {
   const VideoPlaybackScreen({super.key, required this.video});
 
@@ -86,6 +91,27 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
   bool _unavailable = false;
 
   String get _videoId => '${widget.video['id'] ?? ''}';
+
+  /// Where this playback starts: the second the server says the student
+  /// stopped at last time, 0 for the start.
+  int get _resumeAt => (_session?['last_position_s'] as num?)?.toInt() ?? 0;
+  bool _asking = false;
+  bool _asked = false;
+
+  Future<void> _ask() async {
+    setState(() => _asking = true);
+    final open = await askForExtraView(
+      context,
+      _videoId,
+      reason: 'This is my last view. I need one more.',
+    );
+    if (!mounted) return;
+    setState(() {
+      _asking = false;
+      _asked = open;
+    });
+  }
+
   bool get _isSelf => '${_session?['provider'] ?? 'vdocipher'}' == 'self';
 
   @override
@@ -548,6 +574,10 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     final text = Theme.of(context).textTheme;
     final video = _video?.value;
     final about = '${widget.video['description'] ?? ''}'.trim();
+    final accessEnd = videoDate(context, widget.video['access_ends_on']);
+    final lastView =
+        _videoId.isNotEmpty &&
+        ((_session?['views_left'] as num?)?.toInt() ?? 1) <= 0;
     return VideoFrameLayout(
       aspectRatio: _isSelf && video != null && video.isInitialized
           ? video.aspectRatio
@@ -560,9 +590,14 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
               embedInfo: EmbedInfo.streaming(
                 otp: '${_session?['otp'] ?? ''}',
                 playbackInfo: '${_session?['playback_info'] ?? ''}',
-                embedInfoOptions: const EmbedInfoOptions(
+                embedInfoOptions: EmbedInfoOptions(
                   autoplay: true,
                   allowAdbDebugging: false,
+                  // Where the student stopped last time (0.38.0), as the
+                  // own stream does.
+                  startPosition: _resumeAt > 0
+                      ? Duration(seconds: _resumeAt)
+                      : null,
                 ),
               ),
               onPlayerCreated: _onVdoCreated,
@@ -585,6 +620,10 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
               StudentParagraph(
                 '${tr(context, 'Views left', 'बचे व्यू')}: ${_session?['views_left'] ?? 0}',
               ),
+              if (accessEnd.isNotEmpty)
+                StudentParagraph(
+                  tr(context, 'Open till $accessEnd', '$accessEnd तक खुला'),
+                ),
               WholeWordsText(
                 tr(
                   context,
@@ -593,6 +632,36 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
                 ),
                 style: text.labelSmall,
               ),
+              // The last view: ask for one more now, from where it is
+              // watched, rather than finding out afterwards.
+              if (lastView) ...[
+                StudentNote(
+                  tr(
+                    context,
+                    'This is your last view of this video. Need it again '
+                        'for a test? Ask your centre for one more.',
+                    'इस वीडियो का यह आपका आखिरी व्यू है। टेस्ट के लिए फिर '
+                        'चाहिए? सेंटर से एक और व्यू माँगें।',
+                  ),
+                ),
+                OutlinedButton(
+                  key: const ValueKey('player-ask-view'),
+                  onPressed: _asked || _asking ? null : _ask,
+                  child: Text(
+                    _asked
+                        ? tr(
+                            context,
+                            'Asked. Your centre will answer.',
+                            'कह दिया। सेंटर जवाब देगा।',
+                          )
+                        : tr(
+                            context,
+                            'Ask for one more view',
+                            'एक और व्यू माँगें',
+                          ),
+                  ),
+                ),
+              ],
             ],
           ),
           // Built once the playback has started, so the server knows the
@@ -913,117 +982,4 @@ class _PlayerSkeleton extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// The confirm sheet before a counted play (#9 item 4), and the "one more
-/// view" request when the server refuses (#9 item 9).
-Future<bool> confirmCountedPlay(
-  BuildContext context,
-  Map<String, dynamic> video,
-) async {
-  final views = (video['views_left'] as num?)?.toInt() ?? 0;
-  final locked = video['locked_reason'];
-  if (views <= 0 || locked != null) {
-    final feePending = locked == 'FEE_PENDING';
-    final noViews = locked == 'NO_VIEWS_LEFT' || (locked == null && views <= 0);
-    final reason = switch (locked) {
-      'FEE_PENDING' => tr(
-        context,
-        'Clear your fees to watch this.',
-        'इसे देखने के लिए फीस चुकाएँ।',
-      ),
-      'NOT_YOUR_COURSE' => tr(
-        context,
-        'This video is for another course.',
-        'यह वीडियो दूसरे कोर्स का है।',
-      ),
-      'ACCESS_ENDED' => tr(
-        context,
-        'Your access to this video has ended.',
-        'इस वीडियो तक पहुँच खत्म हो गई।',
-      ),
-      'NO_VIEWS_LEFT' => tr(
-        context,
-        'No views are left for this video.',
-        'इस वीडियो के व्यू खत्म हो गए।',
-      ),
-      'NOT_LINKED' => tr(
-        context,
-        'Link your account to your admission first.',
-        'पहले अपना खाता अपने प्रवेश से जोड़ें।',
-      ),
-      _ => tr(context, 'This video is locked.', 'यह वीडियो लॉक है।'),
-    };
-    final ask = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr(context, 'Video locked', 'वीडियो लॉक')),
-        content: Text(reason),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(tr(context, 'Close', 'बंद')),
-          ),
-          if (feePending)
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(tr(context, 'Pay fees', 'फीस जमा करें')),
-            )
-          else if (noViews)
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(
-                tr(context, 'Ask for one more view', 'एक और व्यू माँगें'),
-              ),
-            ),
-        ],
-      ),
-    );
-    if (ask == true && feePending && context.mounted) {
-      context.push(Routes.fees).ignore();
-      return false;
-    }
-    if (ask == true && noViews) {
-      final (_, failure) = await getIt<StudentApi>().tryPostJson(
-        '/v1/videos/${video['id']}/extra-view-requests',
-        {'reason': 'I need one more view.'},
-      );
-      if (!context.mounted) return false;
-      if (failure != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(failureLine(failure, context.l10n))),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              tr(context, 'Asked your centre.', 'सेंटर से कह दिया।'),
-            ),
-          ),
-        );
-      }
-    }
-    return false;
-  }
-  return await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(tr(context, 'Play this video?', 'यह वीडियो चलाएँ?')),
-          content: Text(
-            '${tr(context, 'This play uses one view.', 'इस बार एक व्यू लगेगा।')} '
-            '${tr(context, 'Views left', 'बचे व्यू')}: $views',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr(context, 'Cancel', 'रद्द')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(tr(context, 'Play', 'चलाएँ')),
-            ),
-          ],
-        ),
-      ) ??
-      false;
 }

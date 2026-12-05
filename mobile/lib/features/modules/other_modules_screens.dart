@@ -34,7 +34,7 @@ import 'api_list_screen.dart';
 import '../join/join_screen.dart';
 import 'learning_quizzes.dart';
 import 'module_dialog.dart';
-import 'video_player_screen.dart';
+import 'video_detail_screen.dart';
 import '../visitor/visitor_actions.dart';
 import '../visitor/visitor_quiz_screen.dart';
 
@@ -1971,6 +1971,7 @@ class _VisitorScreenState extends State<VisitorScreen> {
       final short = '${course['short_name'] ?? ''}'.trim();
       return short.isEmpty ? '${course['name'] ?? ''}' : short;
     }
+
     List<String> lines(Map<String, dynamic> course) => [
       money((course['price_paise'] as num?)?.toInt() ?? 0),
       if (course['summary'] != null) '${course['summary']}',
@@ -2967,6 +2968,7 @@ class _LearningScreenState extends State<LearningScreen> {
           ? views
           : '$views · ${tr(context, 'Open till $accessEnd', '$accessEnd तक खुला')}';
     }
+
     return _section(tr(context, 'Videos', 'वीडियो'), [
       for (final (i, video) in rows.indexed)
         StudentListRow(
@@ -2991,12 +2993,9 @@ class _LearningScreenState extends State<LearningScreen> {
     return MaterialLocalizations.of(context).formatMediumDate(parsed);
   }
 
+  /// The video's own page: its rules, feedback and Play (student_app #121).
   Future<void> _play(Map<String, dynamic> video) async {
-    if (!await confirmCountedPlay(context, video)) return;
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => VideoPlaybackScreen(video: video)),
-    );
+    await openVideoPage(context, video);
     if (mounted) _reload();
   }
 
@@ -3294,9 +3293,7 @@ class _CommunityNewPostScreenState extends State<CommunityNewPostScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
-              title: Text(
-                tr(context, 'Choose from gallery', 'गैलरी से चुनें'),
-              ),
+              title: Text(tr(context, 'Choose from gallery', 'गैलरी से चुनें')),
               onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
             ),
           ],
@@ -3332,7 +3329,8 @@ class _CommunityNewPostScreenState extends State<CommunityNewPostScreen> {
     final path = picked.path;
     final name = picked.name.toLowerCase();
     final isImage = [name, path.toLowerCase()].any(
-      (value) => value.endsWith('.jpg') ||
+      (value) =>
+          value.endsWith('.jpg') ||
           value.endsWith('.jpeg') ||
           value.endsWith('.png'),
     );
